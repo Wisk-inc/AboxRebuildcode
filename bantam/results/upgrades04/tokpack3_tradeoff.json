@@ -1,0 +1,63 @@
+{
+ "command": "/usr/local/bin/python3 experiments/tokpack3_tradeoff.py --src /tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/tp3/train.npy --out results/upgrades04/tokpack3_tradeoff.json",
+ "piece_tokens": 8388608,
+ "model_bytes": 2020492,
+ "rows": [
+  {
+   "format": "v2",
+   "chunk": 16384,
+   "segment": null,
+   "stream_bits_per_token": 5.9047136306762695,
+   "dict_bytes": 1048576,
+   "seconds": 82.18586134910583
+  },
+  {
+   "format": "v2",
+   "chunk": 65536,
+   "segment": null,
+   "stream_bits_per_token": 5.8690185546875,
+   "dict_bytes": 1048576,
+   "seconds": 84.66060972213745
+  },
+  {
+   "format": "v3",
+   "chunk": 16384,
+   "segment": 64,
+   "stream_bits_per_token": 4.939576148986816,
+   "dict_bytes": 1048576,
+   "seconds": 78.72440814971924
+  },
+  {
+   "format": "v3",
+   "chunk": 16384,
+   "segment": 128,
+   "stream_bits_per_token": 4.889854431152344,
+   "dict_bytes": 1048576,
+   "seconds": 98.2528862953186
+  },
+  {
+   "format": "v3",
+   "chunk": 16384,
+   "segment": 256,
+   "stream_bits_per_token": 4.865741729736328,
+   "dict_bytes": 1048576,
+   "seconds": 84.20355224609375
+  },
+  {
+   "format": "v3",
+   "chunk": 16384,
+   "segment": 1024,
+   "stream_bits_per_token": 4.847768783569336,
+   "dict_bytes": 1048576,
+   "seconds": 81.04743719100952
+  },
+  {
+   "format": "v3",
+   "chunk": 65536,
+   "segment": 128,
+   "stream_bits_per_token": 4.863770484924316,
+   "dict_bytes": 1048576,
+   "seconds": 91.70169830322266
+  }
+ ]
+}

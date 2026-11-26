@@ -1,0 +1,20 @@
+{
+ "command": "tokpack.write(first 16777216 train tokens, 4096, version=2 / version=3 defaults)",
+ "tokens": 16777216,
+ "v2": {
+  "payload_bytes": 12943325,
+  "bits_per_token": 6.171858310699463,
+  "dict_bytes": 1048576,
+  "model_bytes": 0,
+  "write_seconds": 103.41604900360107,
+  "exact_round_trip": true
+ },
+ "v3": {
+  "payload_bytes": 11827211,
+  "bits_per_token": 5.63965368270874,
+  "dict_bytes": 1048576,
+  "model_bytes": 1274744,
+  "write_seconds": 95.0190315246582,
+  "exact_round_trip": true
+ }
+}

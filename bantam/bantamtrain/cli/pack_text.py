@@ -1,6 +1,6 @@
 """Deduplicate a pre-tokenized corpus and pack it into TokPack files.
 
-    bantam pack-text --data DIR [--dedup 1] [--threshold 0.8]
+    bantam pack-text --data DIR [--dedup 1] [--threshold 0.8] [--format 3]
 
 Reads DIR/train.bin, DIR/val.bin, DIR/meta.json (from prepare-text), writes
 DIR/train.tokpack, DIR/val.tokpack, DIR/pack_stats.json. Validation is never
@@ -14,6 +14,8 @@ document in RAM (MinHash signatures go to a temporary file in DIR) and the
 TokPack writer holds one chunk plus the dictionary sample, so corpora much
 larger than RAM can be packed. Each pack stores a document index and the
 prep_id of the data it was made from, which readers check against meta.json.
+--format 3 writes TokPack v3 (context-rank transform, smaller files; see tokpack.py);
+it also holds the first --model_tokens tokens of each split in RAM to build its model.
 """
 import argparse
 import hashlib
@@ -66,13 +68,14 @@ def check_manifest(data, meta, arrays):
                 raise SystemExit(f"{data}/{name} changed since prepare-text (blake2b mismatch)")
 
 
-def pack(path, blocks, vocab, eos, chunk, level, extra):
-    """Two streaming passes over blocks() (frequencies, then encoding) into a TokPack."""
+def pack(path, blocks, vocab, eos, chunk, level, extra, **v3):
+    """Two streaming passes over blocks() (frequencies, then encoding) into a TokPack.
+    v3: version=3 and segment / model_tokens (see TokPackWriter)."""
     counts = np.zeros(vocab, np.int64)
     for blk in blocks():
         counts += np.bincount(blk.astype(np.int64), minlength=vocab)[:vocab]
     with tokpack.TokPackWriter(path, vocab, counts, chunk=chunk, level=level, eos_id=eos,
-                               extra=extra) as w:
+                               extra=extra, **v3) as w:
         for blk in blocks():
             w.append(blk)
     return w.result
@@ -91,7 +94,15 @@ def main(argv=None):
     ap.add_argument("--threshold", type=float, default=0.8)
     ap.add_argument("--chunk", type=int, default=16384)
     ap.add_argument("--level", type=int, default=19)
+    ap.add_argument("--format", type=int, default=2, choices=[2, 3],
+                    help="TokPack format: 2 (default) or 3 (context-rank transform, smaller)")
+    ap.add_argument("--segment", type=int, default=128,
+                    help="--format 3: tokens per independently decodable segment")
+    ap.add_argument("--model_tokens", type=int, default=1 << 25,
+                    help="--format 3: tokens of each split the context model is built from")
     args = ap.parse_args(argv)
+    v3 = {} if args.format == 2 else {"version": 3, "segment": args.segment,
+                                      "model_tokens": args.model_tokens}
 
     meta = json.load(open(os.path.join(args.data, "meta.json")))
     eos, vocab = meta["eos_id"], meta["vocab_size"]
@@ -127,7 +138,7 @@ def main(argv=None):
         source = {"prep_id": meta.get("prep_id"), "split": name, "bin_tokens": int(len(arr)),
                   "dedup": bool(args.dedup and name == "train")}
         nbytes = pack(path, lambda: kept_blocks(arr, eos, keep), vocab, eos, args.chunk,
-                      args.level, {"source": source})
+                      args.level, {"source": source}, **v3)
         dt = time.time() - t0
         tp = tokpack.TokPack(path)
         n = len(tp)
@@ -149,6 +160,9 @@ def main(argv=None):
                        "write_seconds": dt, "stream_tokens_per_s": n_read / read_dt,
                        "docs": tp.h["doc_index"]["n_docs"],
                        "doc_index_bytes": tp.h["doc_index"]["bytes"]}
+        if args.format == 3:
+            stats[name].update(format=3, segment=args.segment, model_bytes=tp.h["model_bytes"],
+                               model=tp.h["model"])
         if name == "train" and "dedup" in stats:
             stats["dedup"]["train_tokens_after"] = n
         print(name, json.dumps(stats[name], indent=1))

@@ -11,6 +11,14 @@ Format v2 (default, b"ZTPK2\\0"):
     16K-token chunks reach 5.96 bits/token (0.75 B/token) with a 1 MB
     dictionary vs 7.08 bits/token without one, and decompress in 0.05 ms.
 
+Format v3 (opt-in, b"ZTPK3\\0", `version=3`): the rank remap is replaced by a
+    context-rank transform (bantamtrain.data.ctx_codec): each token becomes its
+    rank in a static order-2 / order-1 successor list stored in the file, which
+    restarts every `segment` tokens so a chunk decodes as independent numpy lanes.
+    LEB128 + zstd-19 with a shared dictionary as in v2. On the 116.8M-token
+    TinyStories train split (4096 vocab) see docs/METHOD.md for the measured size
+    and decode speed.
+
 Format v1 (b"ZTPK1\\0", read-only): rank remap -> byte-plane shuffle -> zstd.
     Kept so old files still load. The byte shuffle turned out to *hurt*
     (8.55 bits/token vs 7.86 for plain zstd on uint16), which is why v2
@@ -20,7 +28,8 @@ Layout (little endian)
     magic | u32 header_len | header JSON
     | u64[n_chunks + 1] byte offsets (relative to data start)
     | u16/u32[vocab] rank -> token id table
-    | (v2) zstd dictionary bytes
+    | (v3) context model bytes (header["model_bytes"])
+    | (v2, v3) zstd dictionary bytes
     | chunk payloads
     | (optional) document index: zstd-compressed u64 document lengths (EOS
       included), header["doc_index"] = {eos_id, n_docs, bytes}
@@ -45,9 +54,12 @@ import zstandard as zstd
 
 MAGIC_V1 = b"ZTPK1\0"
 MAGIC_V2 = b"ZTPK2\0"
+MAGIC_V3 = b"ZTPK3\0"
+_MAGICS = {MAGIC_V1: 1, MAGIC_V2: 2, MAGIC_V3: 3}
 MAX_VOCAB = 1 << 21          # LEB128 ranks use at most three bytes
 _HEADER_KEYS = ("version", "n_tokens", "vocab", "chunk", "n_chunks", "codec", "dict_bytes",
-                "table_dtype", "pipeline", "doc_index")
+                "table_dtype", "pipeline", "doc_index", "segment", "model_bytes", "model")
+_V3_BATCH = 16               # v3 chunks decoded per batched call (16 x 128 lanes)
 _BLOCK = 1 << 22             # tokens per block when streaming a source
 
 
@@ -171,14 +183,18 @@ class BinFile:
 
 
 class TokPackWriter:
-    """Streaming v2 writer: append token blocks, close() writes `path` atomically.
+    """Streaming writer (v2, or v3 with version=3): append token blocks, close() writes
+    `path` atomically.
 
     `counts` is the frequency table of the tokens that will be appended
     (`count_tokens`); it fixes the rank remap before the first chunk is encoded.
     Payloads and the document index go to side files and are spliced in by
-    close(), so memory is O(chunk + dict_sample_tokens) whatever the corpus size.
-    With `eos_id` set the pack also stores a document index (see TokPack.docs);
-    `extra` adds JSON fields to the header (e.g. {"source": {...}}).
+    close(), so memory is O(chunk + dict_sample_tokens) whatever the corpus size
+    (v3: plus the first `model_tokens` tokens, held until the context model is built
+    from them, and that model). With `eos_id` set the pack also stores a document
+    index (see TokPack.docs); `extra` adds JSON fields to the header (e.g.
+    {"source": {...}}). v3 only: `segment` (transform restart interval, tokens) and
+    `model_opts` (ContextModel.build thresholds).
 
         with TokPackWriter(path, vocab, counts, eos_id=eos) as w:
             for block in blocks:
@@ -186,12 +202,22 @@ class TokPackWriter:
     """
 
     def __init__(self, path, vocab, counts, chunk=16384, level=19, dict_size=1 << 20,
-                 dict_sample_tokens=2_000_000, threads=0, eos_id=None, extra=None):
+                 dict_sample_tokens=2_000_000, threads=0, eos_id=None, extra=None, version=2,
+                 segment=128, model_tokens=1 << 25, model_opts=None):
         vocab = int(vocab)
         if not 1 <= vocab <= MAX_VOCAB:
             raise ValueError(f"vocab must be in [1, {MAX_VOCAB}], got {vocab}")
         if chunk < 1:
             raise ValueError(f"chunk must be >= 1, got {chunk}")
+        if version not in (2, 3):
+            raise ValueError(f"TokPack writes format 2 or 3, got {version}")
+        if version == 3 and (int(segment) < 1 or int(model_tokens) < 0):
+            raise ValueError(f"segment must be >= 1 and model_tokens >= 0, got {segment}, "
+                             f"{model_tokens}")
+        self.version = version
+        self.segment, self.model_tokens = int(segment), int(model_tokens)
+        self.model_opts = dict(model_opts or {})
+        self.model, self.model_bytes = None, b""
         counts = np.asarray(counts, dtype=np.int64).reshape(-1)
         if len(counts) > vocab:
             raise ValueError(f"counts has {len(counts)} entries for vocab {vocab}")
@@ -212,8 +238,12 @@ class TokPackWriter:
         self.want_dict = self.dict_size >= 4096 and n >= 8 * chunk
         self.dict_sample_tokens = dict_sample_tokens
         self.dict_bytes = b""
-        self.cctx = None if self.want_dict else zstd.ZstdCompressor(level=level, threads=threads)
-        self.held, self.n_held = [], 0           # ranks kept until the dictionary is trained
+        # v3 holds tokens until the context model (and dictionary) are built
+        self._hold = dict_sample_tokens if version == 2 else max(dict_sample_tokens,
+                                                                 self.model_tokens, 1)
+        self.cctx = None if self.want_dict or version == 3 else \
+            zstd.ZstdCompressor(level=level, threads=threads)
+        self.held, self.n_held = [], 0           # ranks (v3: tokens) kept until training
         self.buf = np.empty(chunk, np.uint32)    # the chunk being filled
         self.fill = 0
         self.n = 0
@@ -247,27 +277,44 @@ class TokPackWriter:
                     self.n_docs += int(e.size)
                     self.last_eos = int(e[-1])
             self.n += len(blk)
-            ranks = self.tok_to_rank[blk]
+            # (v3 copies: held tokens must not alias the caller's buffer)
+            syms = self.tok_to_rank[blk] if self.version == 2 else \
+                blk.astype(token_dtype(self.vocab))
             if self.cctx is None:                  # still sampling for the dictionary
-                self.held.append(ranks)
-                self.n_held += len(ranks)
-                if self.n_held >= self.dict_sample_tokens:
+                self.held.append(syms)
+                self.n_held += len(syms)
+                if self.n_held >= self._hold:
                     self._train_dict()
             else:
-                self._feed(ranks)
+                self._feed(syms)
         return self.n
+
+    def _build_model(self, sample):
+        """v3: context model from the held tokens; returns the dictionary sample's codes."""
+        from .ctx_codec import ContextModel
+        m = ContextModel.build(sample[:self.model_tokens], self.rank_to_tok, self.segment,
+                               **self.model_opts)
+        self.model_bytes = m.to_bytes(level=self.level)
+        # encode with the model as a reader will rebuild it from the file
+        self.model = ContextModel.from_bytes(self.model_bytes, self.rank_to_tok, self.segment)
+        ds = sample[:self.dict_sample_tokens]
+        parts = [self.model.encode(ds[s:s + self.chunk]) for s in range(0, len(ds), self.chunk)]
+        return np.concatenate(parts) if parts else np.zeros(0, np.int64)
 
     def _train_dict(self):
         sample = np.concatenate(self.held) if self.held else np.zeros(0, np.uint32)
-        sample = sample[:self.dict_sample_tokens]
-        samples = [leb128_encode(sample[s:s + 4096]).tobytes()
-                   for s in range(0, len(sample), 4096)]
-        try:
-            d = zstd.train_dictionary(self.dict_size, samples, level=self.level,
-                                      threads=self.threads or 1)
-            self.dict_bytes = d.as_bytes()
-        except zstd.ZstdError:
-            self.dict_bytes = b""
+        if self.version == 3:
+            sample = self._build_model(sample)          # v3: the dictionary sees codes
+        if self.version == 2 or self.want_dict:
+            sample = sample[:self.dict_sample_tokens]
+            samples = [leb128_encode(sample[s:s + 4096]).tobytes()
+                       for s in range(0, len(sample), 4096)]
+            try:
+                d = zstd.train_dictionary(self.dict_size, samples, level=self.level,
+                                          threads=self.threads or 1)
+                self.dict_bytes = d.as_bytes()
+            except zstd.ZstdError:
+                self.dict_bytes = b""
         zd = zstd.ZstdCompressionDict(self.dict_bytes) if self.dict_bytes else None
         self.cctx = zstd.ZstdCompressor(level=self.level, dict_data=zd, threads=self.threads)
         held, self.held, self.n_held = self.held, [], 0
@@ -285,13 +332,15 @@ class TokPackWriter:
                 self._emit()
 
     def _emit(self):
-        p = self.cctx.compress(leb128_encode(self.buf[:self.fill]).tobytes())
+        syms = self.buf[:self.fill] if self.version == 2 else self.model.encode(self.buf[:self.fill])
+        p = self.cctx.compress(leb128_encode(syms).tobytes())
         self._payload.write(p)
         self.offsets.append(self.offsets[-1] + len(p))
         self.fill = 0
 
     def close(self):
-        """Finish the file; returns the payload bytes (chunks + dictionary), like write()."""
+        """Finish the file; returns the payload bytes (chunks + dictionary, v3: + model), like
+        write()."""
         if self.closed:
             raise ValueError("TokPackWriter is closed")
         tmp = self.path + ".tmp"
@@ -300,11 +349,19 @@ class TokPackWriter:
                 self._train_dict()
             if self.fill:
                 self._emit()
-            header = {"version": 2, "n_tokens": self.n, "vocab": self.vocab, "chunk": self.chunk,
-                      "n_chunks": len(self.offsets) - 1, "codec": f"zstd-{self.level}",
-                      "dict_bytes": len(self.dict_bytes),
+            header = {"version": self.version, "n_tokens": self.n, "vocab": self.vocab,
+                      "chunk": self.chunk, "n_chunks": len(self.offsets) - 1,
+                      "codec": f"zstd-{self.level}", "dict_bytes": len(self.dict_bytes),
                       "table_dtype": "u16" if self.vocab <= 65536 else "u32",
                       "pipeline": "rank-remap|leb128|zstd+dict"}
+            if self.version == 3:
+                m = self.model
+                header.update(pipeline="ctx-rank(o2,o1)|leb128|zstd+dict", segment=self.segment,
+                              model_bytes=len(self.model_bytes),
+                              model={"contexts": int(len(m.ctx_a)), "order2_entries":
+                                     int(len(m.succ2)), "order1_entries": int(len(m.succ1)),
+                                     "hash_bits": m.hbits,
+                                     "sample_tokens": int(min(self.n, self.model_tokens))})
             if self._docs is not None:
                 self._docs.write(self._doc_z.flush())
                 header["doc_index"] = {"eos_id": int(self.eos_id), "n_docs": self.n_docs,
@@ -312,12 +369,13 @@ class TokPackWriter:
             header.update(self.extra)
             hb = json.dumps(header).encode()
             with open(tmp, "wb") as f:
-                f.write(MAGIC_V2)
+                f.write(MAGIC_V2 if self.version == 2 else MAGIC_V3)
                 f.write(struct.pack("<I", len(hb)))
                 f.write(hb)
                 f.write(np.asarray(self.offsets, dtype=np.uint64).tobytes())
                 f.write(self.rank_to_tok.astype(np.uint16 if self.vocab <= 65536 else np.uint32)
                         .tobytes())
+                f.write(self.model_bytes)
                 f.write(self.dict_bytes)
                 for side in (self._payload, self._docs):
                     if side is not None:
@@ -330,7 +388,7 @@ class TokPackWriter:
             raise
         finally:
             self._cleanup()
-        self.result = self.offsets[-1] + len(self.dict_bytes)
+        self.result = self.offsets[-1] + len(self.dict_bytes) + len(self.model_bytes)
         return self.result
 
     def abort(self):
@@ -346,18 +404,20 @@ class TokPackWriter:
 
 
 def write(path, tokens, vocab, chunk=16384, level=19, dict_size=1 << 20,
-          dict_sample_tokens=2_000_000, threads=0, eos_id=None, extra=None):
-    """Write a v2 TokPack. Returns the total payload bytes (chunks + dictionary).
+          dict_sample_tokens=2_000_000, threads=0, eos_id=None, extra=None, version=2,
+          segment=128, model_tokens=1 << 25, model_opts=None):
+    """Write a TokPack (v2; v3 with version=3). Returns the total payload bytes (chunks +
+    dictionary, v3: + context model).
 
     `tokens` may be an array, np.memmap or anything with len() and slicing: it is
     read in blocks twice (frequencies, then encoding), so memory stays
-    O(chunk + dict_sample_tokens). eos_id / extra: see TokPackWriter.
+    O(chunk + dict_sample_tokens) (v3: + model_tokens). Other arguments: see TokPackWriter.
     """
     if not hasattr(tokens, "__len__") or isinstance(tokens, (list, tuple)):
         tokens = _as_tokens(tokens)
     counts = count_tokens(tokens, vocab)
     with TokPackWriter(path, vocab, counts, chunk, level, dict_size, dict_sample_tokens,
-                       threads, eos_id, extra) as w:
+                       threads, eos_id, extra, version, segment, model_tokens, model_opts) as w:
         for blk in _blocks(tokens):
             w.append(blk)
     return w.result
@@ -403,7 +463,9 @@ class TokPack:
     (the copy reopens the file, e.g. in a DataLoader worker). Returned arrays are
     read-only views, like np.memmap(mode="r"): copy before modifying. With
     `verify` (default) a pack that does not match its directory's meta.json
-    raises StalePackError.
+    raises StalePackError. v3 packs decode many chunks (reads spanning chunks,
+    stream()) or many windows (read_many) in one batched call, which is several
+    times faster than one chunk at a time.
     """
 
     def __init__(self, path, cache_chunks=64, verify=True):
@@ -420,9 +482,9 @@ class TokPack:
     def _open(self):
         self.mm = np.memmap(self.path, dtype=np.uint8, mode="r")
         magic = bytes(self.mm[:6])
-        if magic not in (MAGIC_V1, MAGIC_V2):
+        if magic not in _MAGICS:
             raise ValueError(f"{self.path} is not a TokPack file")
-        self.version = 2 if magic == MAGIC_V2 else 1
+        self.version = _MAGICS[magic]
         hlen = struct.unpack("<I", bytes(self.mm[6:10]))[0]
         self.h = json.loads(bytes(self.mm[10:10 + hlen]))
         pos = 10 + hlen
@@ -442,6 +504,10 @@ class TokPack:
             w = np.dtype(tdt).itemsize
             self.rank_to_tok = np.frombuffer(self.mm[pos:pos + w * v].tobytes(), dtype=tdt)
             pos += w * v
+            nm = self.h.get("model_bytes", 0) if self.version == 3 else 0
+            self.model_bytes = nm
+            self._model_buf = self.mm[pos:pos + nm].tobytes() if nm else None
+            pos += nm
             nd = self.h["dict_bytes"]
             self.dict_bytes = nd
             self._dict = self.mm[pos:pos + nd].tobytes() if nd else None
@@ -452,6 +518,7 @@ class TokPack:
         self.n = self.h["n_tokens"]
         self.chunk = self.h["chunk"]
         self.out_dtype = np.uint16 if v <= 65536 else np.uint32
+        self._model = None
         self.cache = OrderedDict()
         self._lock = threading.Lock()
         self._tl = threading.local()
@@ -480,7 +547,69 @@ class TokPack:
 
     @property
     def compressed_bytes(self):
-        return int(self.offsets[-1]) + self.dict_bytes
+        return int(self.offsets[-1]) + self.dict_bytes + getattr(self, "model_bytes", 0)
+
+    @property
+    def model(self):
+        """The v3 context model (built on first use; None for v1/v2)."""
+        if self.version != 3:
+            return None
+        if self._model is None:
+            from .ctx_codec import ContextModel
+            m = ContextModel.from_bytes(self._model_buf, self.rank_to_tok, self.h["segment"])
+            with self._lock:
+                if self._model is None:
+                    self._model = m
+        return self._model
+
+    def _codes(self, i, lo=0, hi=None):
+        """v3: transform codes [lo, hi) of chunk i (only those bytes are varint-decoded)."""
+        a = self.data_start + int(self.offsets[i])
+        b = self.data_start + int(self.offsets[i + 1])
+        n = min(self.chunk, self.n - i * self.chunk)
+        raw = np.frombuffer(self.dctx.decompress(self.mm[a:b].tobytes()), np.uint8)
+        hi = n if hi is None else min(hi, n)
+        if lo == 0 and hi == n:
+            return leb128_decode(raw, n)
+        ends = np.flatnonzero(raw < 128)               # last byte of every varint
+        if len(ends) != n:
+            raise ValueError(f"corrupt TokPack chunk: decoded {len(ends)} values, expected {n}")
+        return leb128_decode(raw[(ends[lo - 1] + 1 if lo else 0):ends[hi - 1] + 1], hi - lo)
+
+    def _decode_v3(self, ids):
+        """v3: decode chunks `ids` in one batched call (lanes = all their segments) and cache
+        them; returns {i: array}."""
+        got, todo = {}, []
+        with self._lock:
+            for i in ids:
+                arr = self.cache.get(i)
+                if arr is not None:
+                    self.cache.move_to_end(i)
+                    got[i] = arr
+                elif i not in todo:
+                    todo.append(i)
+        if not todo:
+            return got
+        m, rows, lens = self.h["segment"], [], []
+        for i in todo:
+            c = self._codes(i)
+            lens.append(len(c))
+            pad = np.zeros(-(-len(c) // m) * m, np.int32)
+            pad[:len(c)] = c
+            rows.append(pad.reshape(-1, m))
+        flat = self.model.decode_lanes(np.concatenate(rows)).reshape(-1)
+        pos = 0
+        for i, n, r in zip(todo, lens, rows):
+            arr = flat[pos:pos + n].astype(self.out_dtype)
+            pos += r.size
+            arr.flags.writeable = False
+            got[i] = arr
+        with self._lock:
+            for i in todo:
+                self.cache[i] = got[i]
+            while len(self.cache) > self.cache_chunks:
+                self.cache.popitem(last=False)
+        return got
 
     def _chunk(self, i):
         with self._lock:
@@ -488,6 +617,8 @@ class TokPack:
             if arr is not None:
                 self.cache.move_to_end(i)
                 return arr
+        if self.version == 3:
+            return self._decode_v3([i])[i]
         a = self.data_start + int(self.offsets[i])
         b = self.data_start + int(self.offsets[i + 1])
         n = min(self.chunk, self.n - i * self.chunk)
@@ -514,7 +645,14 @@ class TokPack:
         if start < 0 or end > self.n:
             raise IndexError(f"read({start}, {length}) outside [0, {self.n})")
         c0, c1 = start // self.chunk, (end - 1) // self.chunk
-        parts = [self._chunk(i) for i in range(c0, c1 + 1)]
+        if self.version == 3 and c1 > c0:                 # batch the chunks of a long read
+            parts = []
+            for g in range(c0, c1 + 1, _V3_BATCH):
+                ids = list(range(g, min(g + _V3_BATCH, c1 + 1)))
+                got = self._decode_v3(ids)
+                parts += [got[i] for i in ids]
+        else:
+            parts = [self._chunk(i) for i in range(c0, c1 + 1)]
         if len(parts) == 1:
             joined = parts[0]
         else:
@@ -542,6 +680,63 @@ class TokPack:
         lo, hi = min(idx[0], idx[-1]), max(idx[0], idx[-1]) + 1
         return self.read(lo, hi - lo)[idx[0] - lo::step]
 
+    def read_many(self, starts, length):
+        """Tokens [s, s + length) for every s in `starts` as one (len(starts), length) array
+        (a fresh, writable copy). Equal to np.stack([read(s, length) for s in starts]); for v3
+        packs the windows that miss the cache are decoded together and only the segments they
+        cover are decoded, so a batch of random training windows costs about one
+        segment-length decode loop instead of one full chunk per window."""
+        starts = np.asarray(starts, dtype=np.int64).reshape(-1)
+        length = int(length)
+        out = np.empty((len(starts), max(length, 0)), self.out_dtype)
+        if length <= 0 or len(starts) == 0:
+            return out
+        if int(starts.min()) < 0 or int(starts.max()) + length > self.n:
+            raise IndexError(f"read_many(..., {length}) outside [0, {self.n})")
+        if self.version != 3:
+            for k, s in enumerate(starts):
+                out[k] = self.read(s, length)
+            return out
+        C, m = self.chunk, self.h["segment"]
+        with self._lock:
+            cached = {i: self.cache[i] for i in
+                      set((starts // C).tolist()) | set(((starts + length - 1) // C).tolist())
+                      if i in self.cache}
+        need = OrderedDict()                       # (chunk, segment) -> lane index
+        jr = {}                                    # chunk -> (first, last) segment needed
+        spans = []
+        for s in starts.tolist():
+            e = s + length
+            sp = []
+            for i in range(s // C, (e - 1) // C + 1):
+                lo, hi = max(s, i * C) - i * C, min(e, (i + 1) * C) - i * C
+                sp.append((i, lo, hi))
+                if i not in cached:
+                    j0, j1 = lo // m, (hi - 1) // m
+                    for j in range(j0, j1 + 1):
+                        need.setdefault((i, j), len(need))
+                    a, b = jr.get(i, (j0, j1))
+                    jr[i] = (min(a, j0), max(b, j1))
+            spans.append(sp)
+        if need:
+            codes = {i: self._codes(i, a * m, (b + 1) * m) for i, (a, b) in jr.items()}
+            rows = np.zeros((len(need), m), np.int32)
+            for (i, j), k in need.items():
+                c = codes[i][(j - jr[i][0]) * m:(j - jr[i][0] + 1) * m]
+                rows[k, :len(c)] = c
+            dec = self.model.decode_lanes(rows)
+        for k, sp in enumerate(spans):
+            p = 0
+            for i, lo, hi in sp:
+                if i in cached:
+                    out[k, p:p + hi - lo] = cached[i][lo:hi]
+                else:
+                    j0, j1 = lo // m, (hi - 1) // m
+                    seg = dec[[need[(i, j)] for j in range(j0, j1 + 1)]].reshape(-1)
+                    out[k, p:p + hi - lo] = seg[lo - j0 * m:hi - j0 * m]
+                p += hi - lo
+        return out
+
     def stream(self, seq, seed=0, buffer_chunks=32):
         """Yield every full length-`seq` window of the grid [g*seq, (g+1)*seq) once, shuffled.
 
@@ -558,7 +753,10 @@ class TokPack:
         order = rng.permutation(self.h["n_chunks"])
         pool = []
         per_chunk = max(1, self.chunk // seq)
-        for i in order:
+        batch = max(1, min(_V3_BATCH, self.cache_chunks // 2))
+        for k, i in enumerate(order):
+            if self.version == 3 and k % batch == 0:          # decode the next chunks together
+                self._decode_v3([int(j) for j in order[k:k + batch]])
             lo = -(-int(i) * self.chunk // seq)                # first window starting in chunk i
             hi = min(n_win, -(-(int(i) + 1) * self.chunk // seq))
             if lo >= hi:

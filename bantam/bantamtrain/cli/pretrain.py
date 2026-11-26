@@ -101,8 +101,10 @@ class ChunkStream:
             self.set_position(0, self.epochs + 1)
         i = self.pos + self.rank * batch
         self.pos += need
-        chunk = np.stack([self.data[s:s + self.seq + self.pad]
-                          for s in self.starts[i:i + batch]]).astype(np.int64)
+        rows, L = self.starts[i:i + batch], self.seq + self.pad
+        many = getattr(self.data, "read_many", None)     # TokPack: same tokens, batched decode
+        chunk = (many(rows, L) if many is not None else
+                 np.stack([self.data[s:s + L] for s in rows])).astype(np.int64)
         return torch.from_numpy(chunk)
 
     @property
