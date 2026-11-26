@@ -117,5 +117,27 @@
     124645727
    ]
   }
+ },
+ "cli_check": {
+  "what": "the same fine-tune (run F) with --ckpt_delta_base 1: its state.pt decoded and compared with run F's; sizes of both",
+  "command": "HF_HUB_OFFLINE=1 python3 -m bantamtrain finetune --model HuggingFaceTB/SmolLM2-135M --jsonl <scratch>/dolly400.jsonl --prompt_col instruction --response_col response --lora 0 --state_bits 8 --seq 128 --batch 2 --lr 2e-5 --max_steps 20 --save_every 10 --stop_step 10 --eval_every 0 --threads 1 --ckpt_codec floatzip --ckpt_delta_base 1 --save_peft 0 --out <scratch>/ft_delta",
+  "bytes": {
+   "floatzip": 435007224,
+   "floatzip_delta_base": 291477782,
+   "torch.save": 544799912
+  },
+  "delta_tensors": 272,
+  "tensors": 1633,
+  "decoded_equal_to_run_F": {
+   "trainable": true,
+   "opt": true,
+   "data": true,
+   "step": true
+  },
+  "load_state_s": {
+   "floatzip": 1.3358962709999105,
+   "floatzip_delta_base": 1.5798788370002512
+  },
+  "peak_rss_MB_of_the_run": 1532
  }
 }

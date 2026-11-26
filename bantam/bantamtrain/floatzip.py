@@ -17,10 +17,14 @@ plane; a plane that a sample shows to be incompressible is not compressed at all
 gets within 1-2 % of the order-0 entropy where zstd -1's match finder costs ~10 % on exponent
 bytes, but runs at 50-130 MB/s instead of a few hundred.
 
-Delta: with ref=, a tensor whose tree path, dtype and shape match one in the reference file
-is XORed with it bit for bit before the planes are split (ZipNN's delta), when a sample says
-that is smaller; unchanged high bits (sign, exponent, leading mantissa bits) become zeros.
-Loading needs the reference file (found next to the file, checked by its id).
+Delta: with ref=, a tensor whose tree path and shape match one in the reference is XORed
+with it bit for bit before the planes are split (ZipNN's delta), when a sample says that is
+smaller; unchanged high bits (sign, exponent, leading mantissa bits) become zeros. The
+reference is an earlier floatzip file (found next to the file, checked by its id) or, with
+SafetensorsRef, a base model's .safetensors files (e.g. for a full fine-tune); a reference
+float tensor of another dtype is first rounded to the tensor's dtype. Every delta tensor
+also stores the CRC32 of its decoded bits, so a changed reference raises instead of
+decoding wrong values.
 
 File: magic "BTFZ1\\0", the plane streams, a JSON header (tree, tensor table, plane sizes and
 CRC32s, reference), then <u64 header offset, <u32 header length, <u32 header CRC32 and the
@@ -321,9 +325,21 @@ def _delta_pays(u, r, fmt, level, coder):
     return size(u[:k] ^ r[:k]) < 0.97 * size(u[:k])
 
 
+def _le_crc(u):
+    return zlib.crc32(u if sys.byteorder == "little" or u.dtype.itemsize == 1 else u.byteswap())
+
+
+def _ref_as(ref, dtype):
+    """The reference tensor in the dtype it is XORed in (floats of another dtype rounded)."""
+    if ref.dtype != dtype and ref.is_floating_point() and dtype.is_floating_point:
+        return ref.to(dtype)
+    return ref
+
+
 def encode(t, write, ref=None, level=1, coder="zstd", threads=0):
     """Write tensor t's plane streams with write(bytes) -> offset; returns its descriptor.
-    ref: a tensor of the same dtype and shape to XOR against when that is smaller."""
+    ref: a tensor of the same shape (and dtype, or another float dtype) to XOR against when
+    that is smaller."""
     if coder not in CODERS:
         raise ValueError(f"coder must be one of {CODERS}, got {coder!r}")
     dt = str(t.dtype).split(".")[-1]
@@ -331,9 +347,10 @@ def encode(t, write, ref=None, level=1, coder="zstd", threads=0):
         raise TypeError(f"floatzip cannot store a {t.dtype} / {t.layout} tensor")
     fmt = _layout(t.dtype)[2]
     u = _bits(t)
-    r = None
-    if ref is not None and ref.dtype == t.dtype and tuple(ref.shape) == tuple(t.shape):
-        r = _bits(ref)
+    r, ref_dtype = None, None
+    if ref is not None and tuple(ref.shape) == tuple(t.shape) and _ref_as(ref, t.dtype).dtype == t.dtype:
+        ref_dtype = str(ref.dtype).split(".")[-1]
+        r = _bits(_ref_as(ref, t.dtype))
         if not len(u) or not _delta_pays(u, r, fmt, level, coder):
             r = None
     segs = []
@@ -345,7 +362,10 @@ def encode(t, write, ref=None, level=1, coder="zstd", threads=0):
             planes.append({"m": m, "n": len(p), "c": len(blob), "off": write(blob),
                            "crc": zlib.crc32(p)})
         segs.append(planes)
-    return {"dtype": dt, "shape": list(t.shape), "delta": r is not None, "segs": segs}
+    d = {"dtype": dt, "shape": list(t.shape), "delta": r is not None, "segs": segs}
+    if r is not None:
+        d.update(ref_dtype=ref_dtype, tcrc=_le_crc(u))
+    return d
 
 
 def decode(d, read, ref=None):
@@ -361,9 +381,10 @@ def decode(d, read, ref=None):
     out = np.empty(n, nu)
     rb = None
     if d.get("delta"):
-        _check(ref is not None and ref.dtype == dtype and list(ref.shape) == shape,
-               "delta without a matching reference tensor")
-        rb = _bits(ref)
+        _check(ref is not None and list(ref.shape) == shape
+               and str(ref.dtype).split(".")[-1] == d.get("ref_dtype", d["dtype"])
+               and _ref_as(ref, dtype).dtype == dtype, "delta without a matching reference tensor")
+        rb = _bits(_ref_as(ref, dtype))
     pos, segs = 0, d.get("segs")
     _check(isinstance(segs, list) and segs, "segments")
     for planes in segs:
@@ -385,6 +406,9 @@ def decode(d, read, ref=None):
         out[pos:pos + k] = x
         pos += k
     _check(pos == n, "tensor length")
+    if "tcrc" in d and _le_crc(out) != d["tcrc"]:
+        raise ValueError("floatzip: a delta tensor does not match its reference (checksum of the "
+                         "decoded values); the reference changed since the file was written")
     t = torch.from_numpy(out.view(ns)).view(base)
     if dtype.is_complex:
         return torch.view_as_complex(t.reshape(*shape, 2))
@@ -512,17 +536,33 @@ class Reader:
             return f.read(n)
         return read
 
+    # the delta-reference interface (shared with SafetensorsRef)
+    def ref_key(self, path):
+        return path if path in self.paths else None
+
+    def ref_has(self, key):
+        return key in self.paths
+
+    def ref_get(self, key):
+        return self.tensor(self.paths[key], cache=False)
+
+    def ref_info(self, dst):
+        return {"file": os.path.relpath(os.path.abspath(self.path), os.path.dirname(os.path.abspath(dst))),
+                "id": self.id}
+
     def ref_reader(self, ref=None):
-        """The Reader of this file's delta reference (None if it has none)."""
+        """This file's delta reference, a Reader or SafetensorsRef (None if it has none)."""
         info = self.header.get("ref")
         if not info:
             return None
-        if isinstance(ref, Reader):
+        if isinstance(ref, (Reader, SafetensorsRef)):
             r = ref
+        elif self._ref is not None and ref is None:
+            return self._ref
+        elif info.get("kind") == "safetensors":
+            r = SafetensorsRef(info.get("files", []) if ref is None else ref, info.get("prefix", "/"))
         elif ref is not None:
             r = Reader(ref)
-        elif self._ref is not None:
-            return self._ref
         else:
             p = os.path.join(os.path.dirname(os.path.abspath(self.path)), info["file"])
             if not os.path.exists(p):
@@ -547,8 +587,10 @@ class Reader:
             rt = None
             if e.get("delta"):
                 rr = self.ref_reader(ref)
-                _check(rr is not None and e.get("path") in rr.paths, "delta without reference")
-                rt = rr.tensor(rr.paths[e["path"]], cache=False)
+                key = e.get("ref_key", e.get("path"))
+                _check(rr is not None and rr.ref_has(key), f"delta of {e.get('path')} "
+                       "without its reference tensor")
+                rt = rr.ref_get(key)
             if f is None:
                 with open(self.path, "rb") as fh:
                     t = decode(e, self._read(fh), rt)
@@ -571,16 +613,61 @@ class Reader:
         return _unpack(self.header["tree"], tensors)
 
 
+class SafetensorsRef:
+    """.safetensors files (e.g. a fine-tune's base model) as a delta reference. Tree path
+    `prefix + name` refers to the tensor `name`, or to `name` without its first component
+    (`transformer.h.0.attn.c_attn.weight` -> `h.0.attn.c_attn.weight`). Its id hashes each
+    file's size and header (names, dtypes, shapes, offsets); the values are checked by the
+    per-tensor checksums of the delta file."""
+
+    def __init__(self, files, prefix="/"):
+        import hashlib
+        from safetensors import safe_open
+        self.files = [os.path.abspath(f) for f in ([files] if isinstance(files, (str, os.PathLike))
+                                                   else files)]
+        self.prefix, self._open, self.where = prefix, safe_open, {}
+        self.path = ", ".join(self.files)
+        h = hashlib.sha256()
+        for f in self.files:
+            if not os.path.exists(f):
+                raise FileNotFoundError(f"delta reference {f} is missing (pass ref=)")
+            with open(f, "rb") as fh:
+                n = struct.unpack("<Q", fh.read(8))[0]
+                h.update(struct.pack("<QQ", os.path.getsize(f), n) + fh.read(n))
+            with safe_open(f, "pt") as st:
+                self.where.update({k: f for k in st.keys()})
+        self.id = "safetensors:" + h.hexdigest()[:32]
+
+    def ref_key(self, path):
+        if not path.startswith(self.prefix):
+            return None
+        name = path[len(self.prefix):]
+        for k in (name, name.split(".", 1)[-1]):
+            if k in self.where:
+                return k
+        return None
+
+    def ref_has(self, key):
+        return key in self.where
+
+    def ref_get(self, key):
+        with self._open(self.where[key], "pt") as st:
+            return st.get_tensor(key)
+
+    def ref_info(self, dst):
+        return {"kind": "safetensors", "files": self.files, "prefix": self.prefix, "id": self.id}
+
+
 def save(path, obj, ref=None, level=1, coder="zstd", threads=0):
     """Write obj (nested dict / list / tuple of tensors, numbers, strings, None, bytes) to
-    `path`; returns the file size. ref: a floatzip file (path or Reader) in the same run to
-    store tensors as XOR deltas against; level / threads: zstd's; coder: 'zstd' or 'huff'."""
+    `path`; returns the file size. ref: a floatzip file (path or Reader) or a SafetensorsRef
+    to store tensors as XOR deltas against; level / threads: zstd's; coder: 'zstd' or 'huff'."""
     if coder not in CODERS:
         raise ValueError(f"coder must be one of {CODERS}, got {coder!r}")
     tensors = []
     tree = _pack(obj, tensors, "")
-    rr = None if ref is None else (ref if isinstance(ref, Reader) else Reader(ref))
-    if rr is not None and os.path.abspath(rr.path) == os.path.abspath(path):
+    rr = None if ref is None else (ref if isinstance(ref, (Reader, SafetensorsRef)) else Reader(ref))
+    if isinstance(rr, Reader) and os.path.abspath(rr.path) == os.path.abspath(path):
         raise ValueError(f"{path}: a delta cannot overwrite its own reference")
     entries, first = [], {}
     with open(path, "wb") as f:
@@ -600,15 +687,15 @@ def save(path, obj, ref=None, level=1, coder="zstd", threads=0):
                 continue
             if key is not None:
                 first[key] = i
-            rt = rr.get(p) if rr is not None and p in rr.paths else None
-            entries.append({"path": p, **encode(t, write, rt, level, coder, threads)})
+            rk = rr.ref_key(p) if rr is not None else None
+            d = encode(t, write, None if rk is None else rr.ref_get(rk), level, coder, threads)
+            if d["delta"]:
+                d["ref_key"] = rk
+            entries.append({"path": p, **d})
         header = json.dumps({
             "format": "floatzip", "version": VERSION, "id": uuid.uuid4().hex, "coder": coder,
             "level": level, "byteorder": "little", "tree": tree, "tensors": entries,
-            "ref": None if rr is None else {
-                "file": os.path.relpath(os.path.abspath(rr.path),
-                                        os.path.dirname(os.path.abspath(path))),
-                "id": rr.id}}).encode()
+            "ref": None if rr is None else rr.ref_info(path)}).encode()
         hoff = pos[0]
         f.write(header)
         f.write(TRAILER.pack(hoff, len(header), zlib.crc32(header)))
@@ -618,7 +705,8 @@ def save(path, obj, ref=None, level=1, coder="zstd", threads=0):
 
 def load(path, ref=None):
     """floatzip file -> the saved object tree (tensors on the CPU). ref: the delta reference
-    (path or Reader) when it is not next to the file under the name it was saved with."""
+    (a path or Reader; safetensors file paths or a SafetensorsRef) when it is not where it was
+    when the file was written."""
     return Reader(path).load(ref)
 
 

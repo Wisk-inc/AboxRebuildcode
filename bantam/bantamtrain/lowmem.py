@@ -229,8 +229,8 @@ CKPT_CODECS = ("torch", "floatzip", "floatzip-huff")
 def save_checkpoint(obj, path, codec="torch", ref=None):
     """Write a checkpoint atomically (a temporary file, then a rename). codec: 'torch'
     (torch.save), or 'floatzip' / 'floatzip-huff' (bantamtrain.floatzip: lossless, smaller,
-    plain tensors and containers only; ref: a floatzip file to store tensors as deltas
-    against). Returns the file size."""
+    plain tensors and containers only; ref: a floatzip file or floatzip.SafetensorsRef to
+    store tensors as deltas against). Returns the file size."""
     if codec not in CKPT_CODECS:
         raise ValueError(f"checkpoint codec must be one of {CKPT_CODECS}, got {codec!r}")
     tmp = f"{path}.tmp"

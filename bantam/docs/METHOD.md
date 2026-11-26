@@ -1179,10 +1179,17 @@ dicts, lists, tuples, tensors and scalars.
   their meaning; versions 1 and 2 still load, and the default `codec="zstd"` still
   writes the same version-2 bytes (tested against the 0.3.0 code).
 - **Delta.** `floatzip.save(path, obj, ref=earlier_file)` XORs each tensor with the
-  tensor at the same tree path in `earlier_file` (same dtype and shape) when a sample
-  shows that is smaller, as ZipNN does for checkpoints and fine-tuned models.
-  Unchanged high bits become zeros. Loading needs the reference file, found next to
-  the file and checked by a random id written into each header.
+  tensor at the same tree path in `earlier_file` (same shape; a float reference of
+  another dtype is first rounded to the tensor's) when a sample shows that is smaller,
+  as ZipNN does for checkpoints and fine-tuned models. Unchanged high bits become zeros.
+  The reference can also be a base model's `.safetensors` files
+  (`floatzip.SafetensorsRef`). Loading needs the reference: an earlier file is found
+  next to the delta and checked by a random id in its header, safetensors files at the
+  path they had; every delta tensor also stores the CRC32 of its decoded bits, so a
+  changed reference raises an error instead of decoding wrong values.
+  `bantam finetune --ckpt_delta_base 1` (with a floatzip codec) stores the trainable
+  tensors that match the base model's safetensors, which is full fine-tuning, as deltas
+  against them; the base files must stay in place to resume.
 
 Measured (one 4-core CPU sandbox, 1 thread per process, size over raw tensor bytes;
 all lossless rows verified bit for bit after decoding;
@@ -1215,10 +1222,13 @@ rounding) against its base `model.safetensors`, 23 % of the weights had changed 
 delta took 0.15 of the raw weight bytes (0.22 of standalone floatzip); the whole
 checkpoint with 8-bit AdamW state was 0.53 of torch.save instead of 0.80.
 
+With `--ckpt_delta_base 1` that fine-tune's checkpoint was 291 MB (435 MB with plain
+floatzip, 545 MB with torch.save) and decoded to the same values.
+
 What this does not do: no GPU decoder (DFloat11's kernel decodes on the fly during
-inference; here everything decodes on the CPU), and the delta is not wired into the
-CLI. A checkpoint is overwritten in place, so a delta would need its reference kept
-on disk next to it.
+inference; here everything decodes on the CPU). `bantam pretrain` has no delta option:
+its checkpoint is overwritten in place, so a delta would need a second, full file kept
+next to it, and between its checkpoints the delta saved 0-9 %.
 
 
 ---

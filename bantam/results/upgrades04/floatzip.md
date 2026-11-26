@@ -86,8 +86,8 @@ At this learning rate most weights move by more than their low mantissa bits bet
 checkpoints, and the momentum codes are uncorrelated after a few dozen steps (beta 0.95),
 so a delta saves 4 % at a 25-step gap on average and nothing at 200 steps; it helps more
 as the cosine schedule decays (12 % of the weights at the last checkpoint). The delta is
-therefore kept as a library call (`floatzip.save(path, obj, ref=earlier)`) and not wired
-into `--ckpt_codec`. Source: [floatzip_delta.json](floatzip_delta.json).
+therefore kept as a library call (`floatzip.save(path, obj, ref=earlier)`) and
+`bantam pretrain` has no delta option. Source: [floatzip_delta.json](floatzip_delta.json).
 
 ## Delta of a full fine-tune against its base model
 
@@ -105,6 +105,12 @@ AdamW, lr 2e-5, 10 of 20 steps, 400 dolly examples), its checkpoint compared wit
 | whole checkpoint, floatzip with the weights as delta vs base | 291,450,938 | | 0.535 |
 
 23.0 % of the weights differ from the base after 10 steps and 0.51 % changed sign or exponent. This is one short run: with stochastic rounding every step flips more low bits, so the delta grows with training. Source: [floatzip_ftdelta.json](floatzip_ftdelta.json).
+
+The same run with `bantam finetune --ckpt_codec floatzip --ckpt_delta_base 1` (the delta
+taken against the base `model.safetensors` in the HF cache directly) wrote a 291.5 MB
+checkpoint instead of 435.0 MB (545.0 MB with torch.save), and its decoded contents equal
+those of the run without the flag (`cli_check` in the JSON). The run's peak RSS was the
+same (1532 vs 1530 MB): base tensors are read one at a time from the memory-mapped file.
 
 ## Resume from a floatzip checkpoint (real data)
 

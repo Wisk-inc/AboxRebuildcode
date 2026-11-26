@@ -186,6 +186,40 @@ def test_delta_against_a_previous_checkpoint(tmp_path):
     assert fz.stats(tmp_path / "c.fz")["delta_tensors"] == 0
 
 
+def test_delta_against_a_base_models_safetensors(tmp_path):
+    from safetensors.torch import save_file
+    g = torch.Generator().manual_seed(0)
+    base = {"model.w": torch.randn(128, 256, generator=g) * 0.02, "h.0.b": torch.randn(4096, generator=g),
+            "n": torch.arange(10)}
+    save_file(base, str(tmp_path / "model.safetensors"))
+    ref = fz.SafetensorsRef([tmp_path / "model.safetensors"], prefix="/trainable/")
+    tuned = {"model.w": base["model.w"] + 1e-6 * torch.randn(128, 256, generator=g),   # fp32 vs fp32
+             "transformer.h.0.b": (base["h.0.b"] + 1e-3).to(torch.bfloat16),           # prefix, cast
+             "n": torch.arange(10), "new": torch.randn(64)}
+    ck = {"trainable": tuned, "step": 3, "opt": {"m": torch.randn(64)}}
+    full = fz.save(tmp_path / "full.fz", ck)
+    n = fz.save(tmp_path / "d.fz", ck, ref=ref)
+    st = fz.stats(tmp_path / "d.fz")
+    assert st["delta_tensors"] == 2 and n < 0.7 * full
+    keys = {e["path"]: e.get("ref_key") for e in fz.Reader(tmp_path / "d.fz").header["tensors"]}
+    assert keys["/trainable/transformer.h.0.b"] == "h.0.b" and keys["/trainable/new"] is None
+    back = fz.load(tmp_path / "d.fz")                     # the base found where it was
+    assert all(torch.equal(back["trainable"][k], v) for k, v in tuned.items())
+    # same names and shapes, other values: the per-tensor checksum catches it
+    save_file({**base, "model.w": base["model.w"] + 1}, str(tmp_path / "model.safetensors"))
+    with pytest.raises(ValueError, match="does not match its reference"):
+        fz.load(tmp_path / "d.fz")
+    os.remove(tmp_path / "model.safetensors")
+    with pytest.raises(FileNotFoundError, match="model.safetensors"):
+        fz.load(tmp_path / "d.fz")
+    save_file(base, str(tmp_path / "moved.safetensors"))
+    back = fz.load(tmp_path / "d.fz", ref=[tmp_path / "moved.safetensors"])
+    assert torch.equal(back["trainable"]["model.w"], tuned["model.w"])
+    save_file({"model.w": base["model.w"]}, str(tmp_path / "other.safetensors"))
+    with pytest.raises(ValueError, match="not the file it was written against"):
+        fz.load(tmp_path / "d.fz", ref=[tmp_path / "other.safetensors"])
+
+
 def test_corrupt_files_raise(tmp_path):
     path = tmp_path / "c.fz"
     fz.save(path, {"w": torch.randn(64, 64), "i": torch.arange(100)}, coder="huff")

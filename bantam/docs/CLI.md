@@ -330,6 +330,7 @@ lines for chat data.
 | `--save_merged` | 0 | 1: also `save_pretrained()` the merged model to `<out>/merged`. With `--quant`, the adapters are merged into a freshly loaded float base |
 | `--save_every N` | 0 | write a resumable checkpoint to `<out>/checkpoint` every N steps |
 | `--ckpt_codec C` | `torch` | format of `<out>/checkpoint/state.pt`: `torch`, `floatzip` or `floatzip-huff`, as in `pretrain`; `--resume` reads any of them |
+| `--ckpt_delta_base` | 0 | 1 (needs a floatzip `--ckpt_codec`): store the trainable tensors that match the base model's `.safetensors` (full fine-tuning, `--lora 0`) as XOR deltas against them. The base files (local dir or HF cache) must stay where they are to `--resume`; a changed base is detected and refused |
 | `--resume DIR` | `''` | continue from a checkpoint dir (or its `state.pt`); refused if training options differ |
 | `--stop_step N` | 0 | stop after N steps (for tests) |
 

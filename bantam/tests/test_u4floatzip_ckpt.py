@@ -145,3 +145,29 @@ def test_finetune_resume_from_a_floatzip_checkpoint_matches_uninterrupted(tmp_pa
     c = run(tmp_path / "part", "--resume", ck)
     assert [t["loss"] for t in a["train"]] == [t["loss"] for t in c["train"]]
     assert [e["eval_loss"] for e in a["evals"]] == [e["eval_loss"] for e in c["evals"]]
+
+
+def test_finetune_checkpoint_as_delta_against_the_base_model(tmp_path):
+    model_dir = save_model_dir(tmp_path / "m", "chatml")
+    assert os.path.exists(os.path.join(model_dir, "model.safetensors"))
+    d = write_jsonl(tmp_path / "d.jsonl", rows(24))
+    common = ("--lora", 0, "--max_steps", 6, "--eval_every", 3, "--lr", 1e-5)   # bf16 weights
+
+    def run(out, *extra):
+        ft.main(run_args(model_dir, d, out, *common, *extra))
+        return json.load(open(os.path.join(out, "log.json")))
+    a = run(tmp_path / "full")
+    run(tmp_path / "plain", "--save_every", 3, "--stop_step", 3, "--ckpt_codec", "floatzip")
+    run(tmp_path / "part", "--save_every", 3, "--stop_step", 3, "--ckpt_codec", "floatzip",
+        "--ckpt_delta_base", 1)
+    ck = tmp_path / "part" / "checkpoint"
+    st = floatzip.stats(ck / "state.pt")
+    assert st["delta_tensors"] > 0                         # fp32 base rounded to bf16, then XOR
+    plain = tmp_path / "plain" / "checkpoint"
+    assert os.path.getsize(ck / "state.pt") < 0.8 * os.path.getsize(plain / "state.pt")
+    assert _same(ft.load_state(str(ck))["trainable"], ft.load_state(str(plain))["trainable"])
+    c = run(tmp_path / "part", "--resume", ck)
+    assert [t["loss"] for t in a["train"]] == [t["loss"] for t in c["train"]]
+    assert [e["eval_loss"] for e in a["evals"]] == [e["eval_loss"] for e in c["evals"]]
+    with pytest.raises(SystemExit):
+        ft.main(run_args(model_dir, d, tmp_path / "x", *common, "--ckpt_delta_base", 1))   # codec torch

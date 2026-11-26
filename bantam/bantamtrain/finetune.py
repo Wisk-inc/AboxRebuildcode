@@ -879,7 +879,26 @@ def save_state(out, model, opt, rt, step, data, log, times, args):
              "opt": opt.state_dict(), "data": data,
              "scaler": rt.scaler.state_dict() if rt.scaler is not None else None}
     from .lowmem import save_checkpoint
-    save_checkpoint(state, os.path.join(d, "state.pt"), getattr(args, "ckpt_codec", "torch"))
+    ref = _delta_base(args.model) if getattr(args, "ckpt_delta_base", 0) else None
+    save_checkpoint(state, os.path.join(d, "state.pt"), getattr(args, "ckpt_codec", "torch"), ref)
+
+
+def _delta_base(model):
+    """--ckpt_delta_base: the base model's .safetensors files (a local dir, or the HF cache)
+    as the floatzip delta reference of the trainable tensors; None if there are none."""
+    import glob
+    from . import floatzip
+    d = model
+    if not os.path.isdir(d):
+        try:
+            from huggingface_hub import snapshot_download
+            d = snapshot_download(model, allow_patterns=["*.safetensors"], local_files_only=True)
+        except Exception as e:  # noqa: BLE001 - offline, not cached, no hub: store plain
+            print(f"[finetune] --ckpt_delta_base: no local safetensors for {model} ({e}); "
+                  "checkpoint stored without a delta", flush=True)
+            return None
+    files = sorted(glob.glob(os.path.join(d, "*.safetensors")))
+    return floatzip.SafetensorsRef(files, prefix="/trainable/") if files else None
 
 
 def load_state(path):
@@ -973,6 +992,10 @@ def main(argv=None):
     ap.add_argument("--ckpt_codec", default="torch", choices=("torch", "floatzip", "floatzip-huff"),
                     help="checkpoint format: torch.save, or floatzip[-huff] (lossless bit-plane "
                          "compression; --resume reads either)")
+    ap.add_argument("--ckpt_delta_base", type=int, default=0,
+                    help="1 (with --ckpt_codec floatzip*): store trainable tensors that match the base "
+                         "model's .safetensors (full fine-tuning) as XOR deltas against it; the base "
+                         "files must stay in place for --resume")
     ap.add_argument("--resume", default="", help="resume from a checkpoint dir (or its state.pt)")
     ap.add_argument("--stop_step", type=int, default=0, help="stop after this many steps (tests)")
     args = ap.parse_args(argv)
@@ -984,6 +1007,8 @@ def main(argv=None):
         ap.error("--dora / --lora_plus need --lora > 0")
     if args.resume and args.eval_only:
         ap.error("--resume continues training; --eval_only does not train")
+    if args.ckpt_delta_base and args.ckpt_codec == "torch":
+        ap.error("--ckpt_delta_base needs --ckpt_codec floatzip or floatzip-huff")
     if not args.duty > 0:
         ap.error(f"--duty must be in (0, 1], got {args.duty}")
     if args.examples_per_step < 0:
