@@ -878,15 +878,17 @@ def save_state(out, model, opt, rt, step, data, log, times, args):
              "trainable": {n: p.detach().cpu() for n, p in model.named_parameters() if p.requires_grad},
              "opt": opt.state_dict(), "data": data,
              "scaler": rt.scaler.state_dict() if rt.scaler is not None else None}
-    tmp = os.path.join(d, "state.pt.tmp")
-    torch.save(state, tmp)
-    os.replace(tmp, os.path.join(d, "state.pt"))
+    from .lowmem import save_checkpoint
+    save_checkpoint(state, os.path.join(d, "state.pt"), getattr(args, "ckpt_codec", "torch"))
 
 
 def load_state(path):
-    """torch.load(weights_only=True); 8-bit optimizer state objects (lowmem.QState) are
-    allowlisted for optimizers whose state_dict still holds them."""
-    from . import lowmem
+    """torch.load(weights_only=True), or floatzip for --ckpt_codec floatzip[-huff]; 8-bit
+    optimizer state objects (lowmem.QState) are allowlisted for optimizers whose state_dict
+    still holds them."""
+    from . import floatzip, lowmem
+    if floatzip.is_floatzip(_state_path(path)):
+        return floatzip.load(_state_path(path))
     safe = [c for c in (getattr(lowmem, "QState", None),) if c is not None]
     allow = getattr(torch.serialization, "safe_globals", None)       # torch >= 2.5
     with allow(safe) if allow is not None else contextlib.nullcontext():
@@ -968,6 +970,9 @@ def main(argv=None):
                          "-1: auto (on when bantamtrain.lora.save_peft_adapter exists)")
     ap.add_argument("--save_every", type=int, default=0,
                     help="write a resumable checkpoint to <out>/checkpoint every N steps")
+    ap.add_argument("--ckpt_codec", default="torch", choices=("torch", "floatzip", "floatzip-huff"),
+                    help="checkpoint format: torch.save, or floatzip[-huff] (lossless bit-plane "
+                         "compression; --resume reads either)")
     ap.add_argument("--resume", default="", help="resume from a checkpoint dir (or its state.pt)")
     ap.add_argument("--stop_step", type=int, default=0, help="stop after this many steps (tests)")
     args = ap.parse_args(argv)

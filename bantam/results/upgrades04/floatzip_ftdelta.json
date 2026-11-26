@@ -1,0 +1,121 @@
+{
+ "command": "python3 experiments/floatzip_eval.py ftdelta --base /root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors --ckpt /tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ft/checkpoint --out results/upgrades04/floatzip_ftdelta.json --tmp /tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/tmp",
+ "versions": {
+  "python": "3.13.18",
+  "torch": "2.15.0+cpu",
+  "numpy": "2.5.3",
+  "zstandard": "0.25.0",
+  "zstd_lib": "1.5.7",
+  "machine": "x86_64",
+  "cpus": 4,
+  "threads": 1
+ },
+ "base": "/root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors",
+ "ckpt": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ft/checkpoint",
+ "step": 10,
+ "args": {
+  "model": "HuggingFaceTB/SmolLM2-135M",
+  "lora": 0,
+  "lr": 2e-05,
+  "optim": "adamw",
+  "state_bits": 8,
+  "param_dtype": "auto",
+  "seq": 128,
+  "batch": 2,
+  "max_steps": 20,
+  "ckpt_codec": "floatzip"
+ },
+ "trainable_tensors": 272,
+ "not_in_base": [],
+ "trainable_dtypes": [
+  "torch.bfloat16"
+ ],
+ "values_changed_frac": 0.23047081854241872,
+ "sign_or_exponent_changed_frac": 0.005104389541425742,
+ "sizes": {
+  "trainable_raw": 269030016,
+  "base_file": 269060552,
+  "trainable_full": 183841425,
+  "trainable_delta": 40285320,
+  "ck_torch": 544799912,
+  "ck_raw": 544394452,
+  "ck_full": 435007224,
+  "ck_delta": 291450938
+ },
+ "encode_full_plus_delta_s": 4.100158989999727,
+ "ratios": {
+  "trainable_delta_vs_full": 0.21913080797758178,
+  "trainable_delta_vs_raw": 0.14974284505116336,
+  "trainable_full_vs_raw": 0.6833491211627479,
+  "ck_delta_vs_torch": 0.5349687684971579,
+  "ck_full_vs_torch": 0.7984715386664747
+ },
+ "delta_parts": {
+  "by_key": {
+   "trainable": [
+    269030016,
+    40191729
+   ],
+   "opt": [
+    275359380,
+    250701894
+   ],
+   "data": [
+    5056,
+    2624
+   ]
+  },
+  "by_dtype": {
+   "bfloat16": [
+    269030016,
+    40191729
+   ],
+   "int8": [
+    134526720,
+    121456606
+   ],
+   "float32": [
+    6305940,
+    4602185
+   ],
+   "uint8": [
+    134531776,
+    124645727
+   ]
+  }
+ },
+ "full_parts": {
+  "by_key": {
+   "trainable": [
+    269030016,
+    183746990
+   ],
+   "opt": [
+    275359380,
+    250701894
+   ],
+   "data": [
+    5056,
+    2624
+   ]
+  },
+  "by_dtype": {
+   "bfloat16": [
+    269030016,
+    183746990
+   ],
+   "int8": [
+    134526720,
+    121456606
+   ],
+   "float32": [
+    6305940,
+    4602185
+   ],
+   "uint8": [
+    134531776,
+    124645727
+   ]
+  }
+ }
+}

@@ -1,0 +1,1328 @@
+{
+ "command": "python3 experiments/floatzip_eval.py ckpt --src muon_s8_fp32w=/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/snaps/ck_017.ckpt --src muon_s32_fp32w=/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_muon32.ckpt --src muon_s8_bf16w=/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_bf16_s8.ckpt --src adamw_s32_fp32w=/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_adamw32.ckpt --out results/upgrades04/floatzip_ckpt.json --tmp /tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/tmp",
+ "versions": {
+  "python": "3.13.18",
+  "torch": "2.15.0+cpu",
+  "numpy": "2.5.3",
+  "zstandard": "0.25.0",
+  "zstd_lib": "1.5.7",
+  "machine": "x86_64",
+  "cpus": 4,
+  "threads": 1
+ },
+ "conditions": "1 thread per process (OMP_NUM_THREADS=1), shared 4-core machine, one method per subprocess",
+ "sources": {
+  "muon_s8_fp32w": {
+   "path": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/snaps/ck_017.ckpt",
+   "file_bytes": 30086638,
+   "methods": {
+    "source": {
+     "method": "source",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/snaps/ck_017.ckpt",
+     "raw_bytes": 30032476,
+     "peak_rss_MB": 252.51953125,
+     "rss": {
+      "source_loaded_MB": null,
+      "save_peak_MB": null,
+      "load_peak_MB": 252.5078125
+     }
+    },
+    "entropy": {
+     "method": "entropy",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/snaps/ck_017.ckpt",
+     "raw_bytes": 30032476,
+     "values": 5801255,
+     "exp_entropy_bits": 2.6399445670102124,
+     "other_bytes": 6827456,
+     "bound_bytes": 26145594.952386353,
+     "peak_rss_MB": 266.13671875
+    },
+    "torch": {
+     "method": "torch",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/snaps/ck_017.ckpt",
+     "raw_bytes": 30032476,
+     "bytes": 30077945,
+     "ratio": 1.0015139943839462,
+     "encode": {
+      "s": [
+       0.0209,
+       0.0215,
+       0.0358
+      ],
+      "min": 0.020925891999922897,
+      "median": 0.021535393000249314,
+      "max": 0.03576627899974483,
+      "MBps": 1394.5636376198156
+     },
+     "decode": {
+      "s": [
+       0.101,
+       0.0325,
+       0.0229
+      ],
+      "min": 0.022915836999800376,
+      "median": 0.032470414000272285,
+      "max": 0.10099065299982612,
+      "MBps": 924.9181731944705
+     },
+     "exact": true,
+     "peak_rss_MB": 283.70703125,
+     "rss": {
+      "source_loaded_MB": 252.7421875,
+      "save_peak_MB": 252.64453125,
+      "load_peak_MB": 252.515625
+     }
+    },
+    "zstd-1": {
+     "method": "zstd-1",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/snaps/ck_017.ckpt",
+     "input_bytes": 30086638,
+     "bytes": 28077096,
+     "ratio": 0.9332081570562986,
+     "encode": {
+      "s": [
+       0.0477,
+       0.0458,
+       0.045
+      ],
+      "min": 0.04495784199980335,
+      "median": 0.04584431100010988,
+      "max": 0.047665368000252784,
+      "MBps": 656.2785511146168
+     },
+     "decode": {
+      "s": [
+       0.0364,
+       0.0364,
+       0.0365
+      ],
+      "min": 0.036376792000282876,
+      "median": 0.03638703400019949,
+      "max": 0.03645722700002807,
+      "MBps": 826.8505204308505
+     },
+     "peak_rss_MB": 225.47265625
+    },
+    "zstd-3": {
+     "method": "zstd-3",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/snaps/ck_017.ckpt",
+     "input_bytes": 30086638,
+     "bytes": 28076286,
+     "ratio": 0.9331812348059627,
+     "encode": {
+      "s": [
+       0.0629,
+       0.0582,
+       0.0573
+      ],
+      "min": 0.05731955800001742,
+      "median": 0.05816550200006532,
+      "max": 0.06287687400026698,
+      "MBps": 517.2591478702653
+     },
+     "decode": {
+      "s": [
+       0.0373,
+       0.0366,
+       0.0368
+      ],
+      "min": 0.03658310099990558,
+      "median": 0.03675769599976775,
+      "max": 0.037302494999948976,
+      "MBps": 818.5126184239105
+     },
+     "peak_rss_MB": 227.62109375
+    },
+    "zstd-9": {
+     "method": "zstd-9",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/snaps/ck_017.ckpt",
+     "input_bytes": 30086638,
+     "bytes": 28072096,
+     "ratio": 0.9330419703258304,
+     "encode": {
+      "s": [
+       0.0813
+      ],
+      "min": 0.0812815449999107,
+      "median": 0.0812815449999107,
+      "max": 0.0812815449999107,
+      "MBps": 370.15337245414145
+     },
+     "decode": {
+      "s": [
+       0.0367
+      ],
+      "min": 0.03666279000026407,
+      "median": 0.03666279000026407,
+      "max": 0.03666279000026407,
+      "MBps": 820.6314358449888
+     },
+     "peak_rss_MB": 238.84375
+    },
+    "zstd-19": {
+     "method": "zstd-19",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/snaps/ck_017.ckpt",
+     "input_bytes": 30086638,
+     "bytes": 28060314,
+     "ratio": 0.9326503679141551,
+     "encode": {
+      "s": [
+       7.8368
+      ],
+      "min": 7.83677180299992,
+      "median": 7.83677180299992,
+      "max": 7.83677180299992,
+      "MBps": 3.8391621902889685
+     },
+     "decode": {
+      "s": [
+       0.0422
+      ],
+      "min": 0.042227184000239504,
+      "median": 0.042227184000239504,
+      "max": 0.042227184000239504,
+      "MBps": 712.4945390587579
+     },
+     "peak_rss_MB": 313.40234375
+    },
+    "fz-zstd": {
+     "method": "fz-zstd",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/snaps/ck_017.ckpt",
+     "raw_bytes": 30032476,
+     "bytes": 26220700,
+     "ratio": 0.8730781970823851,
+     "encode": {
+      "s": [
+       0.1504,
+       0.0971,
+       0.1101
+      ],
+      "min": 0.09711766700002045,
+      "median": 0.11014829199984888,
+      "max": 0.1504195190000246,
+      "MBps": 272.65494048733143
+     },
+     "decode": {
+      "s": [
+       0.0785,
+       0.0582,
+       0.0572
+      ],
+      "min": 0.05715134699994451,
+      "median": 0.058195938000153546,
+      "max": 0.07848540700024387,
+      "MBps": 516.057942049508
+     },
+     "exact": true,
+     "planes": {
+      "zstd": [
+       11799488,
+       7923130
+      ],
+      "raw": [
+       18232988,
+       18232988
+      ]
+     },
+     "parts": {
+      "by_key": {
+       "model": [
+        23081984,
+        19481057
+       ],
+       "opt": [
+        6945436,
+        6672371
+       ],
+       "(root)": [
+        5056,
+        2690
+       ]
+      },
+      "by_dtype": {
+       "float32": [
+        23205020,
+        19578421
+       ],
+       "int8": [
+        5770496,
+        5578133
+       ],
+       "uint8": [
+        1056960,
+        999564
+       ]
+      }
+     },
+     "peak_rss_MB": 285.61328125,
+     "rss": {
+      "source_loaded_MB": 252.72265625,
+      "save_peak_MB": 267.21484375,
+      "load_peak_MB": 254.80078125
+     }
+    },
+    "fz-huff": {
+     "method": "fz-huff",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/snaps/ck_017.ckpt",
+     "raw_bytes": 30032476,
+     "bytes": 25913977,
+     "ratio": 0.8628651530429925,
+     "encode": {
+      "s": [
+       0.4949,
+       0.4653,
+       0.398
+      ],
+      "min": 0.39796365599977435,
+      "median": 0.4653137320001406,
+      "max": 0.49491388400019787,
+      "MBps": 64.54242360505047
+     },
+     "decode": {
+      "s": [
+       0.3577,
+       0.3413,
+       0.3407
+      ],
+      "min": 0.3407260369999676,
+      "median": 0.34128319100000226,
+      "max": 0.3576918270000533,
+      "MBps": 87.99869666009951
+     },
+     "exact": true,
+     "planes": {
+      "huff": [
+       7405568,
+       3490084
+      ],
+      "raw": [
+       17381020,
+       17381020
+      ],
+      "zstd": [
+       5245888,
+       4978300
+      ]
+     },
+     "parts": {
+      "by_key": {
+       "model": [
+        23081984,
+        19221131
+       ],
+       "opt": [
+        6945436,
+        6625583
+       ],
+       "(root)": [
+        5056,
+        2690
+       ]
+      },
+      "by_dtype": {
+       "float32": [
+        23205020,
+        19318495
+       ],
+       "int8": [
+        5770496,
+        5531345
+       ],
+       "uint8": [
+        1056960,
+        999564
+       ]
+      }
+     },
+     "peak_rss_MB": 288.86328125,
+     "rss": {
+      "source_loaded_MB": 252.796875,
+      "save_peak_MB": 285.828125,
+      "load_peak_MB": 256.76171875
+     }
+    }
+   }
+  },
+  "muon_s32_fp32w": {
+   "path": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_muon32.ckpt",
+   "file_bytes": 50414134,
+   "methods": {
+    "source": {
+     "method": "source",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_muon32.ckpt",
+     "raw_bytes": 50376696,
+     "peak_rss_MB": 271.7734375,
+     "rss": {
+      "source_loaded_MB": null,
+      "save_peak_MB": null,
+      "load_peak_MB": 271.97265625
+     }
+    },
+    "entropy": {
+     "method": "entropy",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_muon32.ckpt",
+     "raw_bytes": 50376696,
+     "values": 12592910,
+     "exp_entropy_bits": 4.2310975774995185,
+     "other_bytes": 5056,
+     "bound_bytes": 44444014.87433368,
+     "peak_rss_MB": 289.2265625
+    },
+    "torch": {
+     "method": "torch",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_muon32.ckpt",
+     "raw_bytes": 50376696,
+     "bytes": 50407089,
+     "ratio": 1.0006033146755,
+     "encode": {
+      "s": [
+       0.0296,
+       0.0411,
+       0.0518
+      ],
+      "min": 0.029636330000357702,
+      "median": 0.041078722000293055,
+      "max": 0.05184703699978854,
+      "MBps": 1226.3452597098958
+     },
+     "decode": {
+      "s": [
+       0.0385,
+       0.0338,
+       0.0311
+      ],
+      "min": 0.031067959000210976,
+      "median": 0.033842242999980954,
+      "max": 0.03846223199980159,
+      "MBps": 1488.5743832058754
+     },
+     "exact": true,
+     "peak_rss_MB": 322.3359375,
+     "rss": {
+      "source_loaded_MB": 272.11328125,
+      "save_peak_MB": 271.9765625,
+      "load_peak_MB": 271.75
+     }
+    },
+    "zstd-1": {
+     "method": "zstd-1",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_muon32.ckpt",
+     "input_bytes": 50414134,
+     "bytes": 46789627,
+     "ratio": 0.9281053404586896,
+     "encode": {
+      "s": [
+       0.0979,
+       0.0796,
+       0.0767
+      ],
+      "min": 0.07670714599998973,
+      "median": 0.07958535900024799,
+      "max": 0.09786004800025694,
+      "MBps": 633.4599056070465
+     },
+     "decode": {
+      "s": [
+       0.064,
+       0.0639,
+       0.0623
+      ],
+      "min": 0.062251692000245384,
+      "median": 0.06393036100007521,
+      "max": 0.06397540000034496,
+      "MBps": 788.5789038472768
+     },
+     "peak_rss_MB": 225.5
+    },
+    "zstd-3": {
+     "method": "zstd-3",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_muon32.ckpt",
+     "input_bytes": 50414134,
+     "bytes": 46794673,
+     "ratio": 0.9282054314371442,
+     "encode": {
+      "s": [
+       0.101,
+       0.097,
+       0.0983
+      ],
+      "min": 0.09700584500023979,
+      "median": 0.09829833200001303,
+      "max": 0.10101638100013588,
+      "MBps": 512.8686619015399
+     },
+     "decode": {
+      "s": [
+       0.0633,
+       0.0637,
+       0.0641
+      ],
+      "min": 0.06330315300010625,
+      "median": 0.06366377799986367,
+      "max": 0.06406593400015481,
+      "MBps": 791.8809656584936
+     },
+     "peak_rss_MB": 227.671875
+    },
+    "zstd-9": {
+     "method": "zstd-9",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_muon32.ckpt",
+     "input_bytes": 50414134,
+     "bytes": 46796995,
+     "ratio": 0.9282514899492273,
+     "encode": {
+      "s": [
+       0.129
+      ],
+      "min": 0.1289556429996992,
+      "median": 0.1289556429996992,
+      "max": 0.1289556429996992,
+      "MBps": 390.9416666637659
+     },
+     "decode": {
+      "s": [
+       0.0623
+      ],
+      "min": 0.06230494200008252,
+      "median": 0.06230494200008252,
+      "max": 0.06230494200008252,
+      "MBps": 809.151447407386
+     },
+     "peak_rss_MB": 238.61328125
+    },
+    "zstd-19": {
+     "method": "zstd-19",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_muon32.ckpt",
+     "input_bytes": 50414134,
+     "bytes": 46816523,
+     "ratio": 0.9286388416391324,
+     "encode": {
+      "s": [
+       12.7207
+      ],
+      "min": 12.720734699999866,
+      "median": 12.720734699999866,
+      "max": 12.720734699999866,
+      "MBps": 3.963146405372367
+     },
+     "decode": {
+      "s": [
+       0.0675
+      ],
+      "min": 0.0674560070001462,
+      "median": 0.0674560070001462,
+      "max": 0.0674560070001462,
+      "MBps": 747.3631518078255
+     },
+     "peak_rss_MB": 313.234375
+    },
+    "fz-zstd": {
+     "method": "fz-zstd",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_muon32.ckpt",
+     "raw_bytes": 50376696,
+     "bytes": 42577487,
+     "ratio": 0.845182204882988,
+     "encode": {
+      "s": [
+       0.2301,
+       0.1804,
+       0.1734
+      ],
+      "min": 0.1733799909998197,
+      "median": 0.18037639800013494,
+      "max": 0.23006869999971968,
+      "MBps": 279.2865172968046
+     },
+     "decode": {
+      "s": [
+       0.1506,
+       0.1437,
+       0.1407
+      ],
+      "min": 0.1406646269997509,
+      "median": 0.1436820760000046,
+      "max": 0.15057193099983124,
+      "MBps": 350.61225034080377
+     },
+     "exact": true,
+     "planes": {
+      "zstd": [
+       13647040,
+       5795247
+      ],
+      "raw": [
+       36729656,
+       36729656
+      ]
+     },
+     "parts": {
+      "by_key": {
+       "model": [
+        23081984,
+        19484945
+       ],
+       "opt": [
+        27289656,
+        23037268
+       ],
+       "(root)": [
+        5056,
+        2690
+       ]
+      },
+      "by_dtype": {
+       "float32": [
+        50371640,
+        42522213
+       ],
+       "uint8": [
+        5056,
+        2690
+       ]
+      }
+     },
+     "peak_rss_MB": 328.3515625,
+     "rss": {
+      "source_loaded_MB": 272.0546875,
+      "save_peak_MB": 287.31640625,
+      "load_peak_MB": 278.83203125
+     }
+    },
+    "fz-huff": {
+     "method": "fz-huff",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_muon32.ckpt",
+     "raw_bytes": 50376696,
+     "bytes": 42088495,
+     "ratio": 0.8354754944627572,
+     "encode": {
+      "s": [
+       0.5723,
+       0.4948,
+       0.5156
+      ],
+      "min": 0.4948478440001054,
+      "median": 0.5156463439998333,
+      "max": 0.5722776359998534,
+      "MBps": 97.69621483055892
+     },
+     "decode": {
+      "s": [
+       0.5442,
+       0.5421,
+       0.5411
+      ],
+      "min": 0.5411228830002983,
+      "median": 0.5421447979997538,
+      "max": 0.5441780649998691,
+      "MBps": 92.92110924215282
+     },
+     "exact": true,
+     "planes": {
+      "huff": [
+       10485760,
+       3522820
+      ],
+      "raw": [
+       36729656,
+       36729656
+      ],
+      "zstd": [
+       3161280,
+       1783460
+      ]
+     },
+     "parts": {
+      "by_key": {
+       "model": [
+        23081984,
+        19209284
+       ],
+       "opt": [
+        27289656,
+        22823962
+       ],
+       "(root)": [
+        5056,
+        2690
+       ]
+      },
+      "by_dtype": {
+       "float32": [
+        50371640,
+        42033246
+       ],
+       "uint8": [
+        5056,
+        2690
+       ]
+      }
+     },
+     "peak_rss_MB": 330.796875,
+     "rss": {
+      "source_loaded_MB": 272.0,
+      "save_peak_MB": 304.96484375,
+      "load_peak_MB": 279.48828125
+     }
+    }
+   }
+  },
+  "muon_s8_bf16w": {
+   "path": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_bf16_s8.ckpt",
+   "file_bytes": 18544541,
+   "methods": {
+    "source": {
+     "method": "source",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_bf16_s8.ckpt",
+     "raw_bytes": 18491484,
+     "peak_rss_MB": 241.57421875,
+     "rss": {
+      "source_loaded_MB": null,
+      "save_peak_MB": null,
+      "load_peak_MB": 241.48828125
+     }
+    },
+    "entropy": {
+     "method": "entropy",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_bf16_s8.ckpt",
+     "raw_bytes": 18491484,
+     "values": 5801255,
+     "exp_entropy_bits": 2.637862166955489,
+     "other_bytes": 6827456,
+     "bound_bytes": 14603092.88567017,
+     "peak_rss_MB": 252.8359375
+    },
+    "torch": {
+     "method": "torch",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_bf16_s8.ckpt",
+     "raw_bytes": 18491484,
+     "bytes": 18535033,
+     "ratio": 1.0023550841024982,
+     "encode": {
+      "s": [
+       0.0151,
+       0.0144,
+       0.0254
+      ],
+      "min": 0.014363907000188192,
+      "median": 0.015069814999606024,
+      "max": 0.02537540599996646,
+      "MBps": 1227.0544794666312
+     },
+     "decode": {
+      "s": [
+       0.0854,
+       0.0174,
+       0.0155
+      ],
+      "min": 0.015509484000176599,
+      "median": 0.017441536000205815,
+      "max": 0.0853569509999943,
+      "MBps": 1060.1981385000606
+     },
+     "exact": true,
+     "peak_rss_MB": 261.578125,
+     "rss": {
+      "source_loaded_MB": 241.6640625,
+      "save_peak_MB": 241.625,
+      "load_peak_MB": 241.41796875
+     }
+    },
+    "zstd-1": {
+     "method": "zstd-1",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_bf16_s8.ckpt",
+     "input_bytes": 18544541,
+     "bytes": 15748839,
+     "ratio": 0.8492439365309715,
+     "encode": {
+      "s": [
+       0.0311,
+       0.0315,
+       0.0285
+      ],
+      "min": 0.02845885199985787,
+      "median": 0.03111891900016417,
+      "max": 0.031467957999666396,
+      "MBps": 595.9249741259382
+     },
+     "decode": {
+      "s": [
+       0.0269,
+       0.0258,
+       0.0252
+      ],
+      "min": 0.02521818600007464,
+      "median": 0.025831547000052524,
+      "max": 0.02685639599985734,
+      "MBps": 717.9028418221445
+     },
+     "peak_rss_MB": 225.5546875
+    },
+    "zstd-3": {
+     "method": "zstd-3",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_bf16_s8.ckpt",
+     "input_bytes": 18544541,
+     "bytes": 15745613,
+     "ratio": 0.8490699769813661,
+     "encode": {
+      "s": [
+       0.0444,
+       0.0446,
+       0.0423
+      ],
+      "min": 0.04225598999983049,
+      "median": 0.0444476930001656,
+      "max": 0.04462083499993241,
+      "MBps": 417.2216767230396
+     },
+     "decode": {
+      "s": [
+       0.0251,
+       0.0251,
+       0.0266
+      ],
+      "min": 0.025083429000005708,
+      "median": 0.025109112999871286,
+      "max": 0.026627618000020448,
+      "MBps": 738.558188021021
+     },
+     "peak_rss_MB": 227.609375
+    },
+    "zstd-9": {
+     "method": "zstd-9",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_bf16_s8.ckpt",
+     "input_bytes": 18544541,
+     "bytes": 15662868,
+     "ratio": 0.8446080169900134,
+     "encode": {
+      "s": [
+       0.2499
+      ],
+      "min": 0.24991112599991538,
+      "median": 0.24991112599991538,
+      "max": 0.24991112599991538,
+      "MBps": 74.20454341839218
+     },
+     "decode": {
+      "s": [
+       0.03
+      ],
+      "min": 0.029996167999797763,
+      "median": 0.029996167999797763,
+      "max": 0.029996167999797763,
+      "MBps": 618.230335292329
+     },
+     "peak_rss_MB": 238.875
+    },
+    "zstd-19": {
+     "method": "zstd-19",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_bf16_s8.ckpt",
+     "input_bytes": 18544541,
+     "bytes": 15591554,
+     "ratio": 0.8407624648137692,
+     "encode": {
+      "s": [
+       6.6553
+      ],
+      "min": 6.655252494999786,
+      "median": 6.655252494999786,
+      "max": 6.655252494999786,
+      "MBps": 2.7864519060595905
+     },
+     "decode": {
+      "s": [
+       0.0381
+      ],
+      "min": 0.038119724999887694,
+      "median": 0.038119724999887694,
+      "max": 0.038119724999887694,
+      "MBps": 486.4815000647207
+     },
+     "peak_rss_MB": 313.4453125
+    },
+    "fz-zstd": {
+     "method": "fz-zstd",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_bf16_s8.ckpt",
+     "raw_bytes": 18491484,
+     "bytes": 14696256,
+     "ratio": 0.7947580626844227,
+     "encode": {
+      "s": [
+       0.1428,
+       0.0763,
+       0.0905
+      ],
+      "min": 0.07626096500007407,
+      "median": 0.09052029500026038,
+      "max": 0.1428399419996822,
+      "MBps": 204.27997942281132
+     },
+     "decode": {
+      "s": [
+       0.0506,
+       0.0387,
+       0.0428
+      ],
+      "min": 0.038708455999767466,
+      "median": 0.042831247999856714,
+      "max": 0.05058133299962719,
+      "MBps": 431.72881630864134
+     },
+     "exact": true,
+     "planes": {
+      "zstd": [
+       11671744,
+       7821678
+      ],
+      "raw": [
+       6819740,
+       6819740
+      ]
+     },
+     "parts": {
+      "by_key": {
+       "model": [
+        11540992,
+        7939952
+       ],
+       "opt": [
+        6945436,
+        6698776
+       ],
+       "(root)": [
+        5056,
+        2690
+       ]
+      },
+      "by_dtype": {
+       "bfloat16": [
+        11540992,
+        7939952
+       ],
+       "int8": [
+        5770496,
+        5586964
+       ],
+       "float32": [
+        123036,
+        97188
+       ],
+       "uint8": [
+        1056960,
+        1017314
+       ]
+      }
+     },
+     "peak_rss_MB": 263.453125,
+     "rss": {
+      "source_loaded_MB": 241.68359375,
+      "save_peak_MB": 250.35546875,
+      "load_peak_MB": 244.078125
+     }
+    },
+    "fz-huff": {
+     "method": "fz-huff",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_bf16_s8.ckpt",
+     "raw_bytes": 18491484,
+     "bytes": 14367395,
+     "ratio": 0.7769736057960519,
+     "encode": {
+      "s": [
+       0.4045,
+       0.3276,
+       0.3335
+      ],
+      "min": 0.32764415100018596,
+      "median": 0.33352401999991343,
+      "max": 0.40450130999988687,
+      "MBps": 55.442735428785014
+     },
+     "decode": {
+      "s": [
+       0.3497,
+       0.3626,
+       0.3607
+      ],
+      "min": 0.3497301840002365,
+      "median": 0.36069868799995675,
+      "max": 0.36260373200002505,
+      "MBps": 51.26573679137479
+     },
+     "exact": true,
+     "planes": {
+      "huff": [
+       7798784,
+       3850699
+      ],
+      "raw": [
+       5836700,
+       5836700
+      ],
+      "zstd": [
+       4856000,
+       4625174
+      ]
+     },
+     "parts": {
+      "by_key": {
+       "model": [
+        11540992,
+        7658501
+       ],
+       "opt": [
+        6945436,
+        6651382
+       ],
+       "(root)": [
+        5056,
+        2690
+       ]
+      },
+      "by_dtype": {
+       "bfloat16": [
+        11540992,
+        7658501
+       ],
+       "int8": [
+        5770496,
+        5539570
+       ],
+       "float32": [
+        123036,
+        97188
+       ],
+       "uint8": [
+        1056960,
+        1017314
+       ]
+      }
+     },
+     "peak_rss_MB": 271.80078125,
+     "rss": {
+      "source_loaded_MB": 241.640625,
+      "save_peak_MB": 271.3125,
+      "load_peak_MB": 245.72265625
+     }
+    }
+   }
+  },
+  "adamw_s32_fp32w": {
+   "path": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_adamw32.ckpt",
+   "file_bytes": 69300805,
+   "methods": {
+    "source": {
+     "method": "source",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_adamw32.ckpt",
+     "raw_bytes": 69251160,
+     "peak_rss_MB": 289.94921875,
+     "rss": {
+      "source_loaded_MB": null,
+      "save_peak_MB": null,
+      "load_peak_MB": 289.9609375
+     }
+    },
+    "entropy": {
+     "method": "entropy",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_adamw32.ckpt",
+     "raw_bytes": 69251160,
+     "values": 17311526,
+     "exp_entropy_bits": 4.620652925592692,
+     "other_bytes": 5056,
+     "bound_bytes": 61938453.15729675,
+     "peak_rss_MB": 307.1484375
+    },
+    "torch": {
+     "method": "torch",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_adamw32.ckpt",
+     "raw_bytes": 69251160,
+     "bytes": 69291537,
+     "ratio": 1.0005830516052006,
+     "encode": {
+      "s": [
+       0.0455,
+       0.0669,
+       0.0593
+      ],
+      "min": 0.04553266500033715,
+      "median": 0.05930468299993663,
+      "max": 0.06686228799981109,
+      "MBps": 1167.7182390482383
+     },
+     "decode": {
+      "s": [
+       0.1178,
+       0.0462,
+       0.0441
+      ],
+      "min": 0.044104987000082474,
+      "median": 0.046226029000081326,
+      "max": 0.1178450650004379,
+      "MBps": 1498.098830853028
+     },
+     "exact": true,
+     "peak_rss_MB": 358.43359375,
+     "rss": {
+      "source_loaded_MB": 290.140625,
+      "save_peak_MB": 290.01171875,
+      "load_peak_MB": 289.9296875
+     }
+    },
+    "zstd-1": {
+     "method": "zstd-1",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_adamw32.ckpt",
+     "input_bytes": 69300805,
+     "bytes": 63741273,
+     "ratio": 0.9197768049014726,
+     "encode": {
+      "s": [
+       0.1185,
+       0.1182,
+       0.1245
+      ],
+      "min": 0.11819667499958086,
+      "median": 0.1185164270000314,
+      "max": 0.12449804600009884,
+      "MBps": 584.7358611307244
+     },
+     "decode": {
+      "s": [
+       0.0862,
+       0.0885,
+       0.0897
+      ],
+      "min": 0.08623289099978138,
+      "median": 0.08845328400002472,
+      "max": 0.08966479499986235,
+      "MBps": 783.473511282867
+     },
+     "peak_rss_MB": 225.2890625
+    },
+    "zstd-3": {
+     "method": "zstd-3",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_adamw32.ckpt",
+     "input_bytes": 69300805,
+     "bytes": 63792500,
+     "ratio": 0.9205160026640383,
+     "encode": {
+      "s": [
+       0.1362,
+       0.1347,
+       0.1356
+      ],
+      "min": 0.13471022099975016,
+      "median": 0.13562455800001771,
+      "max": 0.13620110000010754,
+      "MBps": 510.9753426808657
+     },
+     "decode": {
+      "s": [
+       0.085,
+       0.0856,
+       0.0853
+      ],
+      "min": 0.08497242300018115,
+      "median": 0.0852547429999504,
+      "max": 0.08558490499990512,
+      "MBps": 812.8674436334918
+     },
+     "peak_rss_MB": 227.5703125
+    },
+    "zstd-9": {
+     "method": "zstd-9",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_adamw32.ckpt",
+     "input_bytes": 69300805,
+     "bytes": 63844596,
+     "ratio": 0.9212677399634824,
+     "encode": {
+      "s": [
+       0.1721
+      ],
+      "min": 0.17213249899987204,
+      "median": 0.17213249899987204,
+      "max": 0.17213249899987204,
+      "MBps": 402.6015157082656
+     },
+     "decode": {
+      "s": [
+       0.0847
+      ],
+      "min": 0.08470079100015937,
+      "median": 0.08470079100015937,
+      "max": 0.08470079100015937,
+      "MBps": 818.1836814235845
+     },
+     "peak_rss_MB": 238.70703125
+    },
+    "zstd-19": {
+     "method": "zstd-19",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_adamw32.ckpt",
+     "prefix_bytes": 67108864,
+     "input_bytes": 67108864,
+     "bytes": 61846130,
+     "ratio": 0.9215791523456573,
+     "encode": {
+      "s": [
+       17.5882
+      ],
+      "min": 17.58822047800004,
+      "median": 17.58822047800004,
+      "max": 17.58822047800004,
+      "MBps": 3.8155573546477948
+     },
+     "peak_rss_MB": 426.48828125
+    },
+    "fz-zstd": {
+     "method": "fz-zstd",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_adamw32.ckpt",
+     "raw_bytes": 69251160,
+     "bytes": 57616587,
+     "ratio": 0.8319945398748555,
+     "encode": {
+      "s": [
+       0.3191,
+       0.2818,
+       0.3267
+      ],
+      "min": 0.2818355959998371,
+      "median": 0.3190511879997757,
+      "max": 0.32674512299990965,
+      "MBps": 217.0534466088516
+     },
+     "decode": {
+      "s": [
+       0.1916,
+       0.1883,
+       0.188
+      ],
+      "min": 0.18800468500012357,
+      "median": 0.1883167589999175,
+      "max": 0.19157149000011486,
+      "MBps": 367.7376372011072
+     },
+     "exact": true,
+     "planes": {
+      "zstd": [
+       23087040,
+       11381429
+      ],
+      "raw": [
+       46164120,
+       46164120
+      ]
+     },
+     "parts": {
+      "by_key": {
+       "model": [
+        23081984,
+        19477639
+       ],
+       "opt": [
+        46164120,
+        38065220
+       ],
+       "(root)": [
+        5056,
+        2690
+       ]
+      },
+      "by_dtype": {
+       "float32": [
+        69246104,
+        57542859
+       ],
+       "uint8": [
+        5056,
+        2690
+       ]
+      }
+     },
+     "peak_rss_MB": 364.59375,
+     "rss": {
+      "source_loaded_MB": 290.12890625,
+      "save_peak_MB": 305.37890625,
+      "load_peak_MB": 297.04296875
+     }
+    },
+    "fz-huff": {
+     "method": "fz-huff",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_adamw32.ckpt",
+     "raw_bytes": 69251160,
+     "bytes": 57053806,
+     "ratio": 0.8238678745597907,
+     "encode": {
+      "s": [
+       0.7964,
+       0.6575,
+       0.6363
+      ],
+      "min": 0.6363064689999192,
+      "median": 0.6574946609998733,
+      "max": 0.7963939070000379,
+      "MBps": 105.32581343654948
+     },
+     "decode": {
+      "s": [
+       0.6888,
+       0.7416,
+       0.6929
+      ],
+      "min": 0.6887740170000143,
+      "median": 0.6929439109999294,
+      "max": 0.7416375309999239,
+      "MBps": 99.93761241089405
+     },
+     "exact": true,
+     "planes": {
+      "huff": [
+       12713984,
+       4108009
+      ],
+      "raw": [
+       46164120,
+       46164120
+      ],
+      "zstd": [
+       10373056,
+       6710653
+      ]
+     },
+     "parts": {
+      "by_key": {
+       "model": [
+        23081984,
+        19187095
+       ],
+       "opt": [
+        46164120,
+        37792997
+       ],
+       "(root)": [
+        5056,
+        2690
+       ]
+      },
+      "by_dtype": {
+       "float32": [
+        69246104,
+        56980092
+       ],
+       "uint8": [
+        5056,
+        2690
+       ]
+      }
+     },
+     "peak_rss_MB": 367.23828125,
+     "rss": {
+      "source_loaded_MB": 290.1328125,
+      "save_peak_MB": 323.17578125,
+      "load_peak_MB": 297.8671875
+     }
+    }
+   }
+  }
+ },
+ "entropy_rerun": {
+  "command": "python3 experiments/floatzip_eval.py ckpt --src muon_s8_fp32w=/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/snaps/ck_017.ckpt --src muon_s32_fp32w=/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_muon32.ckpt --src muon_s8_bf16w=/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_bf16_s8.ckpt --src adamw_s32_fp32w=/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ck_adamw32.ckpt --methods entropy --out /tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/ckpt_entropy.json --tmp /tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/tmp",
+  "why": "the first entropy rows left non-float tensors (8-bit optimizer codes) out of the split bound; this run counts them as raw"
+ }
+}

@@ -1,0 +1,46 @@
+{
+ "command": "python3 experiments/floatzip_eval.py expplane --src /tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt --out results/upgrades04/floatzip_exponents_zoomgpt.json",
+ "versions": {
+  "python": "3.13.18",
+  "torch": "2.15.0+cpu",
+  "numpy": "2.5.3",
+  "zstandard": "0.25.0",
+  "zstd_lib": "1.5.7",
+  "machine": "x86_64",
+  "cpus": 4,
+  "threads": 1
+ },
+ "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt",
+ "exponents": 5770496,
+ "order0_entropy_bits": 2.5940034025294176,
+ "order1_entropy_bits": 2.587955530283823,
+ "coders": {
+  "zstd-1": {
+   "bits": 2.878013952353489,
+   "symbols": 5770496,
+   "encode_MBps": 245.50653174166789
+  },
+  "zstd-3": {
+   "bits": 3.251150680981323,
+   "symbols": 5770496,
+   "encode_MBps": 137.36852617268502
+  },
+  "zstd-9": {
+   "bits": 3.055945277494344,
+   "symbols": 5770496,
+   "encode_MBps": 28.974314529772798
+  },
+  "zstd-19": {
+   "bits": 2.6213843662659153,
+   "symbols": 5770496,
+   "encode_MBps": 1.1360222039649956
+  },
+  "huff": {
+   "bits": 2.6412384654629344,
+   "symbols": 5770496,
+   "encode_MBps": 56.821458483989005,
+   "decode_MBps": 42.776710597622184,
+   "note": "segments of 4194304 symbols, one code table each"
+  }
+ }
+}
