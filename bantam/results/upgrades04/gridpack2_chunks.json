@@ -1,0 +1,617 @@
+{
+ "command": "python3 experiments/gridpack2_bench.py --data /home/user/data/era5_64x32 --out results/upgrades04/gridpack2_chunks.json --steps 2048 --chunks 1,8,16,64,256 --err_fracs 0.05 --extra 0 --reps 1",
+ "data": "/home/user/data/era5_64x32",
+ "shape": [
+  2048,
+  6,
+  32,
+  64
+ ],
+ "float32_bytes": 100663296,
+ "channels": [
+  "z500",
+  "t850",
+  "t2m",
+  "u10",
+  "v10",
+  "msl"
+ ],
+ "versions": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "zstandard": "0.25.0"
+ },
+ "conditions": {
+  "OMP_NUM_THREADS": "1",
+  "cpu_count": 4,
+  "machine": "shared 4-core CPU sandbox",
+  "peak_rss_MiB_bench_process": 1424.6484375
+ },
+ "runs": [
+  {
+   "format": 1,
+   "predictor": "temporal-delta",
+   "zstd_level": 10,
+   "chunk": 1,
+   "err_frac": 0.05,
+   "bytes": 26818265,
+   "file_bytes": 26835340,
+   "ratio_vs_float32": 3.7535349881880875,
+   "bits_per_value": 8.525296847025553,
+   "bound_holds": true,
+   "write_seconds": 1.6500378000000637,
+   "decode_seconds": [
+    0.34477983099986886
+   ],
+   "decode_MB_per_s_float32_median": 291.9639925226319,
+   "per_channel": {
+    "z500": {
+     "bound": 11.379379272460938,
+     "max_abs_err": 11.37890625,
+     "rms_err": 6.567483406518213,
+     "max_err_over_bound": 0.9999584316112846
+    },
+    "t850": {
+     "bound": 0.06195679306983948,
+     "max_abs_err": 0.06195068359375,
+     "rms_err": 0.035768207543320336,
+     "max_err_over_bound": 0.9999013913440841
+    },
+    "t2m": {
+     "bound": 0.11813690662384034,
+     "max_abs_err": 0.118133544921875,
+     "rms_err": 0.0681819223149835,
+     "max_err_over_bound": 0.999971544015656
+    },
+    "u10": {
+     "bound": 0.07679046988487244,
+     "max_abs_err": 0.07678890228271484,
+     "rms_err": 0.04433338831794508,
+     "max_err_over_bound": 0.9999795859803965
+    },
+    "v10": {
+     "bound": 0.09269636869430542,
+     "max_abs_err": 0.09269440174102783,
+     "rms_err": 0.05351190563693389,
+     "max_err_over_bound": 0.9999787806868241
+    },
+    "msl": {
+     "bound": 12.498479461669923,
+     "max_abs_err": 12.4921875,
+     "rms_err": 7.214870836620634,
+     "max_err_over_bound": 0.9994965818290762
+    }
+   }
+  },
+  {
+   "format": 2,
+   "predictor": "lpc",
+   "zstd_level": 19,
+   "chunk": 1,
+   "err_frac": 0.05,
+   "bytes": 18996297,
+   "file_bytes": 19019906,
+   "ratio_vs_float32": 5.299100977416809,
+   "bits_per_value": 6.038760185241699,
+   "bound_holds": true,
+   "write_seconds": 2.240206770000441,
+   "decode_seconds": [
+    0.9321313569998892
+   ],
+   "decode_MB_per_s_float32_median": 107.99260774145587,
+   "per_channel": {
+    "z500": {
+     "bound": 11.379379272460938,
+     "max_abs_err": 11.37890625,
+     "rms_err": 6.567483406518213,
+     "max_err_over_bound": 0.9999584316112846,
+     "bits_per_value": 5.691688537597656
+    },
+    "t850": {
+     "bound": 0.06195679306983948,
+     "max_abs_err": 0.06195068359375,
+     "rms_err": 0.035768207543320336,
+     "max_err_over_bound": 0.9999013913440841,
+     "bits_per_value": 6.392858505249023
+    },
+    "t2m": {
+     "bound": 0.11813690662384034,
+     "max_abs_err": 0.118133544921875,
+     "rms_err": 0.0681819223149835,
+     "max_err_over_bound": 0.999971544015656,
+     "bits_per_value": 5.7230072021484375
+    },
+    "u10": {
+     "bound": 0.07679046988487244,
+     "max_abs_err": 0.07678890228271484,
+     "rms_err": 0.04433338831794508,
+     "max_err_over_bound": 0.9999795859803965,
+     "bits_per_value": 6.450277328491211
+    },
+    "v10": {
+     "bound": 0.09269636869430542,
+     "max_abs_err": 0.09269440174102783,
+     "rms_err": 0.05351190563693389,
+     "max_err_over_bound": 0.9999787806868241,
+     "bits_per_value": 6.3256988525390625
+    },
+    "msl": {
+     "bound": 12.498479461669923,
+     "max_abs_err": 12.4921875,
+     "rms_err": 7.214870836620634,
+     "max_err_over_bound": 0.9994965818290762,
+     "bits_per_value": 5.649030685424805
+    }
+   },
+   "decodes_bit_identical_to_v1": true
+  },
+  {
+   "format": 1,
+   "predictor": "temporal-delta",
+   "zstd_level": 10,
+   "chunk": 8,
+   "err_frac": 0.05,
+   "bytes": 21086188,
+   "file_bytes": 21088926,
+   "ratio_vs_float32": 4.773897301873625,
+   "bits_per_value": 6.703118642171224,
+   "bound_holds": true,
+   "write_seconds": 2.360672449000049,
+   "decode_seconds": [
+    0.3694404849993589
+   ],
+   "decode_MB_per_s_float32_median": 272.47499959343844,
+   "per_channel": {
+    "z500": {
+     "bound": 11.379379272460938,
+     "max_abs_err": 11.37890625,
+     "rms_err": 6.567483406518213,
+     "max_err_over_bound": 0.9999584316112846
+    },
+    "t850": {
+     "bound": 0.06195679306983948,
+     "max_abs_err": 0.06195068359375,
+     "rms_err": 0.035768207543320336,
+     "max_err_over_bound": 0.9999013913440841
+    },
+    "t2m": {
+     "bound": 0.11813690662384034,
+     "max_abs_err": 0.118133544921875,
+     "rms_err": 0.0681819223149835,
+     "max_err_over_bound": 0.999971544015656
+    },
+    "u10": {
+     "bound": 0.07679046988487244,
+     "max_abs_err": 0.07678890228271484,
+     "rms_err": 0.044333388317945144,
+     "max_err_over_bound": 0.9999795859803965
+    },
+    "v10": {
+     "bound": 0.09269636869430542,
+     "max_abs_err": 0.09269440174102783,
+     "rms_err": 0.053511905636933935,
+     "max_err_over_bound": 0.9999787806868241
+    },
+    "msl": {
+     "bound": 12.498479461669923,
+     "max_abs_err": 12.4921875,
+     "rms_err": 7.214870836620634,
+     "max_err_over_bound": 0.9994965818290762
+    }
+   }
+  },
+  {
+   "format": 2,
+   "predictor": "lpc",
+   "zstd_level": 19,
+   "chunk": 8,
+   "err_frac": 0.05,
+   "bytes": 14072098,
+   "file_bytes": 14087063,
+   "ratio_vs_float32": 7.153396458722786,
+   "bits_per_value": 4.473399480183919,
+   "bound_holds": true,
+   "write_seconds": 3.5749266470002112,
+   "decode_seconds": [
+    1.57813134800017
+   ],
+   "decode_MB_per_s_float32_median": 63.78638642947048,
+   "per_channel": {
+    "z500": {
+     "bound": 11.379379272460938,
+     "max_abs_err": 11.37890625,
+     "rms_err": 6.567483406518213,
+     "max_err_over_bound": 0.9999584316112846,
+     "bits_per_value": 3.887693405151367
+    },
+    "t850": {
+     "bound": 0.06195679306983948,
+     "max_abs_err": 0.06195068359375,
+     "rms_err": 0.035768207543320336,
+     "max_err_over_bound": 0.9999013913440841,
+     "bits_per_value": 4.897546768188477
+    },
+    "t2m": {
+     "bound": 0.11813690662384034,
+     "max_abs_err": 0.118133544921875,
+     "rms_err": 0.0681819223149835,
+     "max_err_over_bound": 0.999971544015656,
+     "bits_per_value": 4.081754684448242
+    },
+    "u10": {
+     "bound": 0.07679046988487244,
+     "max_abs_err": 0.07678890228271484,
+     "rms_err": 0.044333388317945144,
+     "max_err_over_bound": 0.9999795859803965,
+     "bits_per_value": 4.9685516357421875
+    },
+    "v10": {
+     "bound": 0.09269636869430542,
+     "max_abs_err": 0.09269440174102783,
+     "rms_err": 0.053511905636933935,
+     "max_err_over_bound": 0.9999787806868241,
+     "bits_per_value": 4.942285537719727
+    },
+    "msl": {
+     "bound": 12.498479461669923,
+     "max_abs_err": 12.4921875,
+     "rms_err": 7.214870836620634,
+     "max_err_over_bound": 0.9994965818290762,
+     "bits_per_value": 4.062564849853516
+    }
+   },
+   "decodes_bit_identical_to_v1": true
+  },
+  {
+   "format": 1,
+   "predictor": "temporal-delta",
+   "zstd_level": 10,
+   "chunk": 16,
+   "err_frac": 0.05,
+   "bytes": 20096128,
+   "file_bytes": 20097843,
+   "ratio_vs_float32": 5.009089114082076,
+   "bits_per_value": 6.388387044270833,
+   "bound_holds": true,
+   "write_seconds": 1.7751534119997814,
+   "decode_seconds": [
+    0.34794417299963243
+   ],
+   "decode_MB_per_s_float32_median": 289.3087564369309,
+   "per_channel": {
+    "z500": {
+     "bound": 11.379379272460938,
+     "max_abs_err": 11.37890625,
+     "rms_err": 6.567483406518213,
+     "max_err_over_bound": 0.9999584316112846
+    },
+    "t850": {
+     "bound": 0.06195679306983948,
+     "max_abs_err": 0.06195068359375,
+     "rms_err": 0.035768207543320336,
+     "max_err_over_bound": 0.9999013913440841
+    },
+    "t2m": {
+     "bound": 0.11813690662384034,
+     "max_abs_err": 0.118133544921875,
+     "rms_err": 0.0681819223149835,
+     "max_err_over_bound": 0.999971544015656
+    },
+    "u10": {
+     "bound": 0.07679046988487244,
+     "max_abs_err": 0.07678890228271484,
+     "rms_err": 0.04433338831794513,
+     "max_err_over_bound": 0.9999795859803965
+    },
+    "v10": {
+     "bound": 0.09269636869430542,
+     "max_abs_err": 0.09269440174102783,
+     "rms_err": 0.05351190563693393,
+     "max_err_over_bound": 0.9999787806868241
+    },
+    "msl": {
+     "bound": 12.498479461669923,
+     "max_abs_err": 12.4921875,
+     "rms_err": 7.214870836620634,
+     "max_err_over_bound": 0.9994965818290762
+    }
+   }
+  },
+  {
+   "format": 2,
+   "predictor": "lpc",
+   "zstd_level": 19,
+   "chunk": 16,
+   "err_frac": 0.05,
+   "bytes": 13261954,
+   "file_bytes": 13275850,
+   "ratio_vs_float32": 7.590381930143929,
+   "bits_per_value": 4.215861638387044,
+   "bound_holds": true,
+   "write_seconds": 4.820034368999586,
+   "decode_seconds": [
+    1.576748487000259
+   ],
+   "decode_MB_per_s_float32_median": 63.84232921733158,
+   "per_channel": {
+    "z500": {
+     "bound": 11.379379272460938,
+     "max_abs_err": 11.37890625,
+     "rms_err": 6.567483406518213,
+     "max_err_over_bound": 0.9999584316112846,
+     "bits_per_value": 3.6038875579833984
+    },
+    "t850": {
+     "bound": 0.06195679306983948,
+     "max_abs_err": 0.06195068359375,
+     "rms_err": 0.035768207543320336,
+     "max_err_over_bound": 0.9999013913440841,
+     "bits_per_value": 4.658823013305664
+    },
+    "t2m": {
+     "bound": 0.11813690662384034,
+     "max_abs_err": 0.118133544921875,
+     "rms_err": 0.0681819223149835,
+     "max_err_over_bound": 0.999971544015656,
+     "bits_per_value": 3.789060592651367
+    },
+    "u10": {
+     "bound": 0.07679046988487244,
+     "max_abs_err": 0.07678890228271484,
+     "rms_err": 0.04433338831794513,
+     "max_err_over_bound": 0.9999795859803965,
+     "bits_per_value": 4.736455917358398
+    },
+    "v10": {
+     "bound": 0.09269636869430542,
+     "max_abs_err": 0.09269440174102783,
+     "rms_err": 0.05351190563693393,
+     "max_err_over_bound": 0.9999787806868241,
+     "bits_per_value": 4.703777313232422
+    },
+    "msl": {
+     "bound": 12.498479461669923,
+     "max_abs_err": 12.4921875,
+     "rms_err": 7.214870836620634,
+     "max_err_over_bound": 0.9994965818290762,
+     "bits_per_value": 3.8031654357910156
+    }
+   },
+   "decodes_bit_identical_to_v1": true
+  },
+  {
+   "format": 1,
+   "predictor": "temporal-delta",
+   "zstd_level": 10,
+   "chunk": 64,
+   "err_frac": 0.05,
+   "bytes": 19211079,
+   "file_bytes": 19212025,
+   "ratio_vs_float32": 5.239856439089132,
+   "bits_per_value": 6.107037544250488,
+   "bound_holds": true,
+   "write_seconds": 2.050033307999911,
+   "decode_seconds": [
+    0.4344322679999095
+   ],
+   "decode_MB_per_s_float32_median": 231.7122907638642,
+   "per_channel": {
+    "z500": {
+     "bound": 11.379379272460938,
+     "max_abs_err": 11.37890625,
+     "rms_err": 6.567483406518213,
+     "max_err_over_bound": 0.9999584316112846
+    },
+    "t850": {
+     "bound": 0.06195679306983948,
+     "max_abs_err": 0.06195068359375,
+     "rms_err": 0.035768207543320336,
+     "max_err_over_bound": 0.9999013913440841
+    },
+    "t2m": {
+     "bound": 0.11813690662384034,
+     "max_abs_err": 0.118133544921875,
+     "rms_err": 0.0681819223149835,
+     "max_err_over_bound": 0.999971544015656
+    },
+    "u10": {
+     "bound": 0.07679046988487244,
+     "max_abs_err": 0.07678890228271484,
+     "rms_err": 0.04433338831794513,
+     "max_err_over_bound": 0.9999795859803965
+    },
+    "v10": {
+     "bound": 0.09269636869430542,
+     "max_abs_err": 0.09269440174102783,
+     "rms_err": 0.053511905636933935,
+     "max_err_over_bound": 0.9999787806868241
+    },
+    "msl": {
+     "bound": 12.498479461669923,
+     "max_abs_err": 12.4921875,
+     "rms_err": 7.214870836620634,
+     "max_err_over_bound": 0.9994965818290762
+    }
+   }
+  },
+  {
+   "format": 2,
+   "predictor": "lpc",
+   "zstd_level": 19,
+   "chunk": 64,
+   "err_frac": 0.05,
+   "bytes": 12625805,
+   "file_bytes": 12638907,
+   "ratio_vs_float32": 7.972822010160936,
+   "bits_per_value": 4.013635317484538,
+   "bound_holds": true,
+   "write_seconds": 12.475144846000148,
+   "decode_seconds": [
+    1.5254636750005375
+   ],
+   "decode_MB_per_s_float32_median": 65.98865489207046,
+   "per_channel": {
+    "z500": {
+     "bound": 11.379379272460938,
+     "max_abs_err": 11.37890625,
+     "rms_err": 6.567483406518213,
+     "max_err_over_bound": 0.9999584316112846,
+     "bits_per_value": 3.3748741149902344
+    },
+    "t850": {
+     "bound": 0.06195679306983948,
+     "max_abs_err": 0.06195068359375,
+     "rms_err": 0.035768207543320336,
+     "max_err_over_bound": 0.9999013913440841,
+     "bits_per_value": 4.474782943725586
+    },
+    "t2m": {
+     "bound": 0.11813690662384034,
+     "max_abs_err": 0.118133544921875,
+     "rms_err": 0.0681819223149835,
+     "max_err_over_bound": 0.999971544015656,
+     "bits_per_value": 3.562650680541992
+    },
+    "u10": {
+     "bound": 0.07679046988487244,
+     "max_abs_err": 0.07678890228271484,
+     "rms_err": 0.04433338831794513,
+     "max_err_over_bound": 0.9999795859803965,
+     "bits_per_value": 4.557445526123047
+    },
+    "v10": {
+     "bound": 0.09269636869430542,
+     "max_abs_err": 0.09269440174102783,
+     "rms_err": 0.053511905636933935,
+     "max_err_over_bound": 0.9999787806868241,
+     "bits_per_value": 4.514698028564453
+    },
+    "msl": {
+     "bound": 12.498479461669923,
+     "max_abs_err": 12.4921875,
+     "rms_err": 7.214870836620634,
+     "max_err_over_bound": 0.9994965818290762,
+     "bits_per_value": 3.597360610961914
+    }
+   },
+   "decodes_bit_identical_to_v1": true
+  },
+  {
+   "format": 1,
+   "predictor": "temporal-delta",
+   "zstd_level": 10,
+   "chunk": 256,
+   "err_frac": 0.05,
+   "bytes": 18920993,
+   "file_bytes": 18921747,
+   "ratio_vs_float32": 5.3201909646074075,
+   "bits_per_value": 6.014821688334147,
+   "bound_holds": true,
+   "write_seconds": 2.224316001999796,
+   "decode_seconds": [
+    0.5938626890001615
+   ],
+   "decode_MB_per_s_float32_median": 169.50601185179463,
+   "per_channel": {
+    "z500": {
+     "bound": 11.379379272460938,
+     "max_abs_err": 11.37890625,
+     "rms_err": 6.567483406518213,
+     "max_err_over_bound": 0.9999584316112846
+    },
+    "t850": {
+     "bound": 0.06195679306983948,
+     "max_abs_err": 0.06195068359375,
+     "rms_err": 0.035768207543320336,
+     "max_err_over_bound": 0.9999013913440841
+    },
+    "t2m": {
+     "bound": 0.11813690662384034,
+     "max_abs_err": 0.118133544921875,
+     "rms_err": 0.0681819223149835,
+     "max_err_over_bound": 0.999971544015656
+    },
+    "u10": {
+     "bound": 0.07679046988487244,
+     "max_abs_err": 0.07678890228271484,
+     "rms_err": 0.04433338831794513,
+     "max_err_over_bound": 0.9999795859803965
+    },
+    "v10": {
+     "bound": 0.09269636869430542,
+     "max_abs_err": 0.09269440174102783,
+     "rms_err": 0.053511905636933914,
+     "max_err_over_bound": 0.9999787806868241
+    },
+    "msl": {
+     "bound": 12.498479461669923,
+     "max_abs_err": 12.4921875,
+     "rms_err": 7.214870836620634,
+     "max_err_over_bound": 0.9994965818290762
+    }
+   }
+  },
+  {
+   "format": 2,
+   "predictor": "lpc",
+   "zstd_level": 19,
+   "chunk": 256,
+   "err_frac": 0.05,
+   "bytes": 12469656,
+   "file_bytes": 12482556,
+   "ratio_vs_float32": 8.072660224147322,
+   "bits_per_value": 3.9639968872070312,
+   "bound_holds": true,
+   "write_seconds": 15.805954905999897,
+   "decode_seconds": [
+    1.7702584519993252
+   ],
+   "decode_MB_per_s_float32_median": 56.863615528179594,
+   "per_channel": {
+    "z500": {
+     "bound": 11.379379272460938,
+     "max_abs_err": 11.37890625,
+     "rms_err": 6.567483406518213,
+     "max_err_over_bound": 0.9999584316112846,
+     "bits_per_value": 3.3160953521728516
+    },
+    "t850": {
+     "bound": 0.06195679306983948,
+     "max_abs_err": 0.06195068359375,
+     "rms_err": 0.035768207543320336,
+     "max_err_over_bound": 0.9999013913440841,
+     "bits_per_value": 4.431499481201172
+    },
+    "t2m": {
+     "bound": 0.11813690662384034,
+     "max_abs_err": 0.118133544921875,
+     "rms_err": 0.0681819223149835,
+     "max_err_over_bound": 0.999971544015656,
+     "bits_per_value": 3.5072174072265625
+    },
+    "u10": {
+     "bound": 0.07679046988487244,
+     "max_abs_err": 0.07678890228271484,
+     "rms_err": 0.04433338831794513,
+     "max_err_over_bound": 0.9999795859803965,
+     "bits_per_value": 4.51591682434082
+    },
+    "v10": {
+     "bound": 0.09269636869430542,
+     "max_abs_err": 0.09269440174102783,
+     "rms_err": 0.053511905636933914,
+     "max_err_over_bound": 0.9999787806868241,
+     "bits_per_value": 4.469562530517578
+    },
+    "msl": {
+     "bound": 12.498479461669923,
+     "max_abs_err": 12.4921875,
+     "rms_err": 7.214870836620634,
+     "max_err_over_bound": 0.9994965818290762,
+     "bits_per_value": 3.543689727783203
+    }
+   },
+   "decodes_bit_identical_to_v1": true
+  }
+ ]
+}

@@ -30,6 +30,12 @@ the requested err_frac raise ValueError.
 Layout
     b"ZGPK1\\0" | u32 hlen | header JSON (shape, chunk, scales, means, bounds)
     | u64[n_chunks + 1] offsets | chunk payloads (int16 deltas, byte-shuffled, zstd)
+
+Format v2 (write(..., version=2), opt-in; gridpack2.py) has the same layout under
+b"ZGPK2\\0" and the same quantizer, so it reconstructs exactly what v1 does for the same
+err_frac; it codes the integers with a fitted predictor and context-split zstd streams
+(about 1.5x smaller on ERA5), and allows |q| up to 2^24 (smaller err_frac). The reader
+opens both.
 """
 import json
 import os
@@ -39,7 +45,10 @@ import threading
 import numpy as np
 import zstandard as zstd
 
+from . import gridpack2
+
 MAGIC = b"ZGPK1\0"
+MAGIC2 = b"ZGPK2\0"
 _I16 = 32767
 
 
@@ -57,14 +66,16 @@ def _unshuffle(raw, n):
     return np.ascontiguousarray(b.T).view(np.int16).reshape(n)
 
 
-def quantize_slab(x, scale, mean):
-    """int16 round((x - mean) / scale), computed in float64; ValueError if it overflows."""
+def quantize_slab(x, scale, mean, qmax=_I16):
+    """int16 round((x - mean) / scale), computed in float64; ValueError if it overflows.
+    With qmax > 32767 (format v2) the result is int32 and may reach +-qmax."""
     q = np.round((np.asarray(x, np.float64) - np.float64(mean)) / np.float64(scale))
     if not np.isfinite(q).all():
         raise ValueError("non-finite values in field")
-    if q.size and np.abs(q).max() > _I16:
-        raise ValueError("field range exceeds int16 at this scale")
-    return q.astype(np.int16)
+    if q.size and np.abs(q).max() > qmax:
+        raise ValueError("field range exceeds " + ("int16" if qmax <= _I16 else f"+-{qmax}")
+                         + " at this scale")
+    return q.astype(np.int16 if qmax <= _I16 else np.int32)
 
 
 def _f32_below(v):
@@ -125,12 +136,55 @@ def _encode(fields, scales, means, bounds, diff_std, err_frac, chunk, level):
     return payloads, offsets, max_err
 
 
-def write(path, fields, diff_std, err_frac=0.05, chunk=64, level=10, extra=None):
+def _quantize2(blk, scales, means, bounds, max_err):
+    """int64 q of one chunk at the v2 range, with v1's float32 bound check (raises _Shrink)."""
+    q = np.empty(blk.shape, np.int64)
+    for c in range(blk.shape[1]):
+        q[:, c] = quantize_slab(blk[:, c], scales[c], means[c], gridpack2.QMAX)
+        xh = q[:, c].astype(np.float32) * scales[c] + means[c]
+        err = float(np.abs(xh.astype(np.float64) - blk[:, c].astype(np.float64)).max())
+        if err > bounds[c]:
+            raise _Shrink(c)
+        max_err[c] = max(max_err[c], err)
+    return q
+
+
+def _encode2(fields, scales, means, bounds, chunk, level, predictor):
+    T, C, H = fields.shape[:3]
+    max_err = np.zeros(C)
+    starts = range(0, T, chunk)
+    wint = None
+    if predictor == "lpc":      # fit on up to 32 evenly spaced chunks
+        n = len(starts)
+        pick = sorted({int(round(i)) for i in np.linspace(0, n - 1, min(32, n))})
+        wint = gridpack2.fit_weights((_quantize2(fields[starts[i]:starts[i] + chunk], scales,
+                                                 means, bounds, max_err) for i in pick), H)
+        if wint is None:        # no chunk longer than one step: nothing to predict
+            wint = np.zeros((C, H, gridpack2.N_FEAT), np.int64)
+    cctx = gridpack2.compressor(level)
+    sw = None if wint is None else gridpack2.stencil(wint)
+    payloads, offsets = [], [0]
+    for s in starts:
+        q = _quantize2(fields[s:s + chunk], scales, means, bounds, max_err)
+        p = gridpack2.encode_chunk(q, predictor, sw, cctx)
+        payloads.append(p)
+        offsets.append(offsets[-1] + len(p))
+    return payloads, offsets, max_err, wint
+
+
+def write(path, fields, diff_std, err_frac=0.05, chunk=64, level=10, extra=None, version=1,
+          predictor="lpc"):
     """fields: (T, C, H, W) float32; diff_std: (C,) std of one-step change per channel.
 
     Returns (payload bytes, per-channel max |x_hat - x|). `extra` adds JSON fields
-    to the header (e.g. {"source": {...}}).
+    to the header (e.g. {"source": {...}}). version=2 writes format v2 (same quantizer,
+    smaller; `predictor` "lpc" or "delta", see gridpack2.py).
     """
+    if version not in (1, 2):
+        raise ValueError(f"version must be 1 or 2, got {version}")
+    if version == 2 and predictor not in gridpack2.PREDICTORS:
+        raise ValueError(f"predictor must be one of {gridpack2.PREDICTORS}, got {predictor!r}")
+    qmax = _I16 if version == 1 else gridpack2.QMAX
     fields = np.asarray(fields, dtype=np.float32)
     if fields.ndim != 4:
         raise ValueError(f"fields must be (T, C, H, W), got shape {fields.shape}")
@@ -159,17 +213,22 @@ def write(path, fields, diff_std, err_frac=0.05, chunk=64, level=10, extra=None)
     for c in range(C):
         scales[c] = _channel_scale(dev[c], amax[c], bounds[c])
         steps = dev[c] / float(scales[c])
-        if steps > _I16 - 0.5:
+        if steps > qmax - 0.5:
             raise ValueError(f"channel {c}: values span +-{dev[c]:.4g} around the mean = "
-                             f"{steps:.0f} int16 steps of {float(scales[c]):.3g}; use err_frac >= "
-                             f"{err_frac * steps / (_I16 - 1):.3g}")
+                             f"{steps:.0f} {'int16' if version == 1 else 'integer'} steps of "
+                             f"{float(scales[c]):.3g}; use err_frac >= "
+                             f"{err_frac * steps / (qmax - 1):.3g}")
         if bounds[c] <= 0:   # range-based scale: bound = half a step + float32 rounding
             sc = float(scales[c])
             bounds[c] = sc / 2 + _spacing32(dev[c] + sc) + _spacing32(amax[c] + sc)
     for _ in range(8):
         try:
-            payloads, offsets, max_err = _encode(fields, scales, means, bounds, diff_std,
-                                                 err_frac, chunk, level)
+            if version == 1:
+                payloads, offsets, max_err = _encode(fields, scales, means, bounds, diff_std,
+                                                     err_frac, chunk, level)
+            else:
+                payloads, offsets, max_err, wint = _encode2(fields, scales, means, bounds,
+                                                            chunk, level, predictor)
             break
         except _Shrink as e:    # float32 rounding beat the margin: shrink that scale, redo
             c = e.args[0]
@@ -181,6 +240,14 @@ def write(path, fields, diff_std, err_frac=0.05, chunk=64, level=10, extra=None)
               "max_abs_err": max_err.tolist(), "n_chunks": len(payloads),
               "pipeline": "int16-linear|temporal-delta|byte-shuffle|zstd",
               "bounds": bounds.tolist(), "bound_check": "float64"}
+    if version == 2:
+        header.update({"version": 2, "predictor": predictor, "qmax": gridpack2.QMAX,
+                       "pipeline": ("int-linear|" + ("lpc11+lon-diff" if predictor == "lpc"
+                                                      else "temporal-delta")
+                                    + "|lorenzo2d-first|zigzag|context-split|byte-shuffle|zstd"),
+                       "weights": None if wint is None else wint.ravel().tolist(),
+                       "wshift": gridpack2.WSHIFT, "thresholds": gridpack2.THRESHOLDS,
+                       "n_streams": gridpack2.N_STREAMS})
     for k, v in (extra or {}).items():
         if k in header:
             raise ValueError(f"extra header field {k!r} is reserved")
@@ -188,7 +255,7 @@ def write(path, fields, diff_std, err_frac=0.05, chunk=64, level=10, extra=None)
     hb = json.dumps(header).encode()
     tmp = os.fspath(path) + ".tmp"
     with open(tmp, "wb") as f:
-        f.write(MAGIC)
+        f.write(MAGIC if version == 1 else MAGIC2)
         f.write(struct.pack("<I", len(hb)))
         f.write(hb)
         f.write(np.asarray(offsets, dtype=np.uint64).tobytes())
@@ -244,8 +311,10 @@ class GridPack:
         self._abspath = os.path.abspath(self.path)    # for pickling, should the cwd change
         self.verify = verify
         self.mm = np.memmap(self.path, dtype=np.uint8, mode="r")
-        if bytes(self.mm[:6]) != MAGIC:
+        magic = bytes(self.mm[:6])
+        if magic not in (MAGIC, MAGIC2):
             raise ValueError(f"{self.path} is not a GridPack file")
+        self.version = 1 if magic == MAGIC else 2
         hlen = struct.unpack("<I", bytes(self.mm[6:10]))[0]
         self.h = json.loads(bytes(self.mm[10:10 + hlen]))
         pos = 10 + hlen
@@ -258,6 +327,18 @@ class GridPack:
         self.chunk = self.h["chunk"]
         self.scales = np.asarray(self.h["scales"], dtype=np.float32).reshape(1, -1, 1, 1)
         self.means = np.asarray(self.h["means"], dtype=np.float32).reshape(1, -1, 1, 1)
+        if self.version == 2:
+            h = self.h
+            nw = self.C * self.H * gridpack2.N_FEAT if h.get("predictor") == "lpc" else None
+            if (h.get("predictor") not in gridpack2.PREDICTORS or h["wshift"] != gridpack2.WSHIFT
+                    or h["thresholds"] != gridpack2.THRESHOLDS
+                    or h["n_streams"] != gridpack2.N_STREAMS
+                    or (None if h["weights"] is None else len(h["weights"])) != nw):
+                raise ValueError(f"{self.path}: unsupported GridPack v2 coding parameters")
+            self.predictor = h["predictor"]
+            self.wint = (None if h["weights"] is None else
+                         np.asarray(h["weights"], np.int64).reshape(self.C, self.H, -1))
+            self._sw = None if self.wint is None else gridpack2.stencil(self.wint)
         self._tl = threading.local()
         if verify:
             why = _source_mismatch(self.path, self.h, _meta_for(self.path))
@@ -289,6 +370,10 @@ class GridPack:
         a = self.data_start + int(self.offsets[i])
         b = self.data_start + int(self.offsets[i + 1])
         t = min(self.chunk, self.T - i * self.chunk)
+        if self.version == 2:
+            q = gridpack2.decode_chunk(self.mm[a:b].tobytes(), t, (self.C, self.H, self.W),
+                                       self.predictor, self._sw, self.dctx)
+            return q.astype(np.float32) * self.scales + self.means
         n = t * self.C * self.H * self.W
         d = _unshuffle(self.dctx.decompress(self.mm[a:b].tobytes()), n)
         q = np.cumsum(d.reshape(t, self.C, self.H, self.W).astype(np.int32), axis=0)

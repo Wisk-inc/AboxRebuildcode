@@ -1,0 +1,51 @@
+{
+ "what": "bantam weather trained from a GridPack v1 pack vs a v2 pack of the same ERA5 data",
+ "data": "copies of /home/user/data/era5_64x32/{fields.npy,meta.json,static.npy} in two scratch dirs (v2 dir: fields.npy symlinked to the v1 dir's copy)",
+ "commands": {
+  "pack_v1": "OMP_NUM_THREADS=1 python3 -m bantamtrain pack-era5 --data <scratch>/era5_v1",
+  "pack_v2": "OMP_NUM_THREADS=1 python3 -m bantamtrain pack-era5 --data <scratch>/era5_v2 --format 2",
+  "train_v1": "OMP_NUM_THREADS=1 python3 -m bantamtrain weather --data <scratch>/era5_v1 --budget 5e12 --optim muon --lr 1.6e-2 --threads 1 --name gridpack2_weather_v1 --out results/upgrades04",
+  "train_v2": "OMP_NUM_THREADS=1 python3 -m bantamtrain weather --data <scratch>/era5_v2 --budget 5e12 --optim muon --lr 1.6e-2 --threads 1 --name gridpack2_weather_v2 --out results/upgrades04"
+ },
+ "pack_era5": {
+  "v1": {
+   "bytes": 123384006,
+   "wall_s": 24.9,
+   "peak_rss_MiB": 1928
+  },
+  "v2": {
+   "bytes": 81136087,
+   "wall_s": 57.5,
+   "peak_rss_MiB": 1999
+  },
+  "note": "wall includes pack-era5's own verification read and stats; peak RSS = ru_maxrss of the child (MiB); stats in gridpack2_pack_stats_v{1,2}.json"
+ },
+ "train": {
+  "v1": {
+   "data_source": "gridpack",
+   "final_val_loss": 0.46360564861238374,
+   "train_time_s": 67.30222877099823,
+   "process_wall_s": 159.8,
+   "peak_rss_MiB": 1451
+  },
+  "v2": {
+   "data_source": "gridpack",
+   "final_val_loss": 0.46360564861238374,
+   "train_time_s": 66.42264878199967,
+   "process_wall_s": 168.5,
+   "peak_rss_MiB": 1453
+  }
+ },
+ "identical": {
+  "final_metrics": true,
+  "all_eval_losses": true,
+  "train_losses": true
+ },
+ "versions": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "zstandard": "0.25.0",
+  "torch": "2.15.0+cpu"
+ },
+ "conditions": "shared 4-core CPU sandbox, one thread, runs one after the other; wall times are single runs"
+}

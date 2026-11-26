@@ -1,0 +1,65 @@
+{
+ "float32_bytes": 646250496,
+ "float16_bytes": 323125248,
+ "gridpack_bytes": 81136087,
+ "ratio_vs_float32": 7.965019264485851,
+ "bits_per_value": 4.017567181874937,
+ "err_frac": 0.05,
+ "write_seconds": 37.345595836639404,
+ "read_all_seconds": 11.365651369094849,
+ "read_MB_per_s": 56.85996121236533,
+ "per_channel": {
+  "z500": {
+   "diff_std": 227.58758544921875,
+   "max_abs_err": 11.37890625,
+   "rms_err": 6.568408489227295,
+   "bound": 11.379379272460938,
+   "float16_max_abs_err": 16.0,
+   "float16_overflow": false
+  },
+  "t850": {
+   "diff_std": 1.2391358613967896,
+   "max_abs_err": 0.06195068359375,
+   "rms_err": 0.035764798521995544,
+   "bound": 0.06195679306983948,
+   "float16_max_abs_err": 0.125,
+   "float16_overflow": false
+  },
+  "t2m": {
+   "diff_std": 2.3627381324768066,
+   "max_abs_err": 0.118133544921875,
+   "rms_err": 0.06819292157888412,
+   "bound": 0.11813690662384034,
+   "float16_max_abs_err": 0.125,
+   "float16_overflow": false
+  },
+  "u10": {
+   "diff_std": 1.5358093976974487,
+   "max_abs_err": 0.07678890228271484,
+   "rms_err": 0.044337112456560135,
+   "bound": 0.07679046988487244,
+   "float16_max_abs_err": 0.0078125,
+   "float16_overflow": false
+  },
+  "v10": {
+   "diff_std": 1.8539273738861084,
+   "max_abs_err": 0.09269475936889648,
+   "rms_err": 0.05351375788450241,
+   "bound": 0.09269636869430542,
+   "float16_max_abs_err": 0.0078125,
+   "float16_overflow": false
+  },
+  "msl": {
+   "diff_std": 249.96958923339844,
+   "max_abs_err": 12.4921875,
+   "rms_err": 7.213964462280273,
+   "bound": 12.498479461669923,
+   "float16_max_abs_err": 1.0000000150474662e+30,
+   "float16_overflow": true
+  }
+ },
+ "prep_id": null,
+ "format": 2,
+ "predictor": "lpc",
+ "zstd_level": 19
+}
