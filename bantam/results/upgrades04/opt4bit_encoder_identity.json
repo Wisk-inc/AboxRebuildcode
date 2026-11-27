@@ -1,0 +1,16 @@
+{
+ "what": "sha256 (first 16 hex) of parameters + optimizer state after 5 steps of a 2-layer ZoomGPT(512, 256) at state_bits=4, with the encoder the training runs used (torch.bucketize codes, unpacked decode) vs the final one (compare-count codes, arithmetic linear codes, byte-table decode)",
+ "old_encoder": [
+  "muon torch.float32 cdb4560f842d9f81",
+  "muon torch.bfloat16 c463b28370406f62",
+  "adamw torch.float32 af5373c9bd3d60f9",
+  "adamw torch.bfloat16 9b636be53095b55c"
+ ],
+ "final_encoder": [
+  "muon torch.float32 cdb4560f842d9f81",
+  "muon torch.bfloat16 c463b28370406f62",
+  "adamw torch.float32 af5373c9bd3d60f9",
+  "adamw torch.bfloat16 9b636be53095b55c"
+ ],
+ "identical": true
+}

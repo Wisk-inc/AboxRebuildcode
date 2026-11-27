@@ -504,6 +504,134 @@ The same techniques are available elsewhere: bitsandbytes ships fused CUDA
 `bf16_stochastic_round` flag. 8-bit Muon momentum is studied in Gupta et al.
 (2025). Bantam's version is portable and readable; it is not faster.
 
+### 3.1 4-bit state (`--state_bits 4`, experimental)
+
+`--state_bits 4` (`lowmem.QState4`) follows Li et al. (2023,
+[Memory Efficient Optimizers with 4-bit States](https://arxiv.org/abs/2309.01507))
+and torchao's [AdamW4bit](https://github.com/pytorch/ao/tree/main/torchao/optim):
+
+- Two 4-bit codes per byte.
+- **Signed state (Muon momentum, Adam's m):** bitsandbytes' signed
+  dynamic-exponent map (`create_dynamic_map(True, 3, 4)`: 0, +1 and
+  ±{0.0055, 0.0325, 0.0775, 0.2125, 0.4375, 0.6625, 0.8875}) with an fp32
+  absmax per block of 128 (the paper's B128). The map has +1 but not -1, so a
+  block whose largest entry is negative stores that entry 11% too small, as
+  in torchao.
+- **Adam's v:** a linear map without zero, (i + 1)/16. Each element is scaled
+  by min(max of its row, max of its column) of the `(shape[0], -1)` matrix
+  (rank-1 normalization). A positive v never decodes to 0. That is the paper's
+  zero-point problem: 1/sqrt(v) of a zero explodes. Rank-1 is used when the
+  row and column maxima take no more bytes than block scales would, which
+  means both sides of about 256 or more. 1-D tensors and smaller matrices use
+  the max of each block of 128.
+- Tensors under 4,096 elements keep the 8-bit format. bitsandbytes and torchao
+  keep them in 32 bits. Either way the bytes are negligible.
+- Rank-1 statistics depend on the whole new v, so AdamW stores a 4-bit v in a
+  second pass over the chunks. Pass 1 computes m, v and the update and collects
+  the new row and column maxima. Pass 2 recomputes v with the same arithmetic,
+  so it gets the same bits, and stores it with those maxima. The fp32 working
+  set stays O(chunk), and the result does not depend on the chunk size
+  (tested).
+- Codes are rounded to nearest. `state_rounding="stochastic"` (Python API,
+  `Muon` / `AdamWLowMem`) rounds momentum and m codes stochastically instead.
+  It measured worse (below).
+- Checkpoints hold plain tensors (`buf.q4` + `buf.s`; `v.q4` + `v.r` + `v.c`,
+  or `v.u` for block scales), so they load with `weights_only=True`. Resume is
+  bit-exact (tested), and resuming with another `--state_bits` is refused. The
+  32- and 8-bit paths are bit-identical to 0.3.0
+  (`results/upgrades04/opt4bit_identity.json`).
+
+Optimizer state of the 5.77M-parameter protocol model, counted exactly by
+`lowmem.state_bytes` (`results/upgrades04/opt4bit_bytes.json`):
+
+| optimizer | 32-bit | 8-bit | 4-bit |
+|---|---|---|---|
+| Muon (with its AdamW part) | 27.29 MB (4.73 B/param) | 6.95 MB (1.20) | 3.61 MB (0.63) |
+| AdamW | 46.16 MB (8.00) | 11.81 MB (2.05) | 6.07 MB (1.05) |
+
+A 4-bit buffer costs 68 bytes per 128 elements (0.531 B): 64 bytes of codes plus
+one fp32 scale. A rank-1 v costs a little less.
+
+**State fidelity.** `experiments/u4_opt4bit_fidelity.py` trains the protocol model
+for 80 steps with 32-bit state. On the same gradients, it runs each candidate's
+quantized state recurrence and compares the update that recurrence would give
+with the fp32 one. This is open loop: the gradients come from the fp32
+trajectory. The table gives the relative L2 error of the update, averaged over
+steps (`results/upgrades04/opt4bit_fidelity_{muon,adamw}.json`):
+
+| state | Muon (orthogonalized update) | AdamW (m̂ / (sqrt(v̂) + eps)) |
+|---|---|---|
+| 8-bit (Bantam) | 0.21 | 0.018 |
+| 4-bit, this design | 1.09 | 0.39 |
+| 4-bit, stochastic rounding of the momentum / m | 1.17 | 0.51 |
+| best other 4-bit variant tried | 1.04 (linear map) | 0.36 (log map for v) |
+
+The 4-bit momentum itself is 51% off in relative L2; 8-bit is 2.5% off. Each step
+re-quantizes an EMA that moves by 5% of (g - m) (Muon's β = 0.95), against a code step of 10-20% of
+the block maximum. The error then accumulates over about 1/(1 - β²) ≈ 10 steps.
+For AdamW, most of the error comes from m: fp32 m with 4-bit v gives 0.18.
+
+The block size (64 or 256 instead of 128) and the map (dynamic exponent,
+sqrt-companded or linear) move these numbers by at most about 10%. Stochastic
+rounding removes the bias but doubles the per-step variance, and it is worse on
+real gradients. It does fix one failure: on a deterministic quadratic,
+round-to-nearest codes freeze and Muon stalls
+(`tests/test_u4opt4bit_state.py`).
+
+Muon momentum at 4 bits has been reported to lose accuracy before. MuonQ
+([2026](https://arxiv.org/abs/2605.11396)) measures a large gap for naive 4-bit
+Muon and narrows it with normalization, companding and a low-rank split. None of
+that is implemented here.
+
+**Training.** These are protocol-model runs with fp32 weights and seed 0, one
+run each unless noted. The 1.5e13 runs use `--evals 2 --final_eval_seqs 1024`,
+as in §3. Results are in `results/upgrades04/opt4bit_*.json`, collected in
+`opt4bit_summary.json`.
+
+| run | budget | 32-bit | 8-bit | 4-bit | 4-bit, stochastic m |
+|---|---|---|---|---|---|
+| Muon, lr 1.6e-2 | 1.5e13 | 3.572 | 3.575 | 3.638 | 3.681 |
+| AdamW, lr 1e-3 | 1.5e13 | 4.482 (§3, 0.2) | 4.483; seed 1: 4.391 | 4.454; seed 1: 4.389 | |
+| Muon, lr 1.6e-2 | 6.8e13 | 2.737 ± 0.012 (n=3) | 2.728 (§3: bf16 weights, 0.2) | 2.785 | |
+
+With Muon, 4-bit state costs loss here: +0.066 at 1.5e13 and +0.048 at 6.8e13.
+The full-budget gap is about four seed standard deviations. On the periodic eval
+subset it held at every eval from 40% of the budget on, growing from +0.03 to
++0.06 toward the end, as the LR decays.
+Interpolating the 32-bit runs log-linearly between 1.5e13 and 6.8e13, the 32-bit
+baseline reaches 2.785 with about 0.92x the compute. That estimate is rough: two
+points and two eval subsets. The 8-bit state costs nothing measurable.
+
+AdamW at lr 1e-3 is far from converged at 1.5e13. There, 4-bit matched 8-bit:
+it was 0.029 lower on seed 0 and 0.002 lower on seed 1, against a seed-to-seed
+spread of 0.09. The update error above gives no reason to expect a real gain.
+A run this short and this undertrained mostly tests stability and step size.
+AdamW at full budget was not run.
+
+**Cost.** `opt.step()` alone on the protocol model (1 thread, median of 5×5
+steps, `results/upgrades04/opt4bit_step_time.json`) takes 264 / 316 / 401 ms
+for Muon at 32 / 8 / 4 bits, and 21 / 110 / 245 ms for AdamW. AdamW's 32 bits
+is torch's AdamW, and its 4 bits includes the second pass over v. The training
+runs used an earlier encoder (bucketize, unpacked decode) that produced the same
+codes and took 518 and 422 ms per step. Their train time was 204 / 213 / 232 s for Muon at 32 /
+8 / 4 bits (short runs, one each on a shared machine) and 1049 s for the full
+4-bit run.
+
+Peak RSS of a fresh process holding a model with gradients, after building the
+optimizer and taking 3 steps, was measured with `ru_maxrss`
+(`results/upgrades04/opt4bit_rss*.json`). At 5.8M parameters, every bit width
+lands at 390-404 MB: the 3 MB saved is below the step temporaries and the
+repeat noise (±5-10 MB). At d=768 (45.6M parameters), Muon peaks at 904 / 810
+/ 792 MB for 32 / 8 / 4 bits, and AdamW at 1046 / 838 / 819 MB. Going from 8
+to 4 bits saves 18-19 MB of the 23-44 MiB of state, because the 4-bit encode
+and decode temporaries (O(chunk)) are larger.
+
+Verdict: 4-bit roughly halves the 8-bit optimizer state, but at this scale it is
+not free with Muon. Use it only when about 0.5 B/param decides whether a run
+fits. On the 5B scoreboard (`bantam memory --opt4bit`, row 6) it saves 2.4 GiB of
+the 81.6 usable and does not raise the largest micro-batch. `bantam finetune` and
+`bantam weather` do not offer it yet.
+
 ---
 
 ## 4. bf16 weights with stochastic rounding
@@ -1187,6 +1315,9 @@ A run whose loss becomes non-finite stops at once, writes its log with status
 - The Polar Express, 8-bit and bf16 runs with 0.3 numerics (the committed
   ones used the 0.2 coefficient list, log map and bf16 evaluation).
 - A tuned LR for Muon on LoRA matrices (the race tried 2e-4 and 1e-3 only).
+- 4-bit optimizer state with more than one seed, with bf16 weights, above 5.8M
+  parameters, at full budget with AdamW, or in fine-tuning (`bantam finetune`
+  and `bantam weather` do not offer `--state_bits 4`).
 - Weather Zoom with batch scaling, and weather results on a held-out
   validation year.
 - Fine-tuning speed against GPU tools (Unsloth, TRL, Axolotl). The one
@@ -1205,7 +1336,7 @@ A run whose loss becomes non-finite stops at once, writes its log with status
 | Small GPT, FLOP count, generate, save/load | `bantamtrain/models/gpt.py` |
 | Weather ViT | `bantamtrain/models/vit_weather.py` |
 | Muon, Polar Express, AdamWLowMem, optimizer FLOPs, parameter routing | `bantamtrain/optim.py` |
-| 8-bit state, bf16 stochastic rounding, checkpoint loader | `bantamtrain/lowmem.py` |
+| 8-bit and 4-bit state, bf16 stochastic rounding, checkpoint loader | `bantamtrain/lowmem.py` |
 | int8/int4/NF4 frozen weights, streaming loader | `bantamtrain/qweights.py` |
 | LoRA, DoRA, PEFT save/load | `bantamtrain/lora.py` |
 | Chunked cross-entropy | `bantamtrain/losses.py` |

@@ -1,10 +1,11 @@
-"""Low-memory training primitives: 8-bit optimizer state and bf16 weights.
+"""Low-memory training primitives: 8-bit / 4-bit optimizer state and bf16 weights.
 
 Memory per parameter during training (bytes):
 
     config                              weights  grads  AdamW state   Muon state
     fp32 everything                        4       4        8             4
     bf16 weights + 8-bit state (here)      2       2        2             1
+    bf16 weights + 4-bit state (here)      2       2        ~1.06         ~0.53
 
 The optimizers (bantamtrain.optim) update the state in chunks of a few million
 elements, so the fp32 working copies of a step are O(chunk), not a multiple of
@@ -25,6 +26,14 @@ out the precision of its neighbours. Two value maps are provided:
     precision everywhere (0.45 % for a block spanning one decade). Optional
     stochastic rounding of the codes keeps the stored EMA unbiased when its
     per-step change is far below one code step (Adam with beta2 > 0.95).
+
+4-bit state (QState4, opt-in state_bits=4) follows Li et al. (2023, "Memory
+Efficient Optimizers with 4-bit States"): two codes per byte; signed values
+(momentum, Adam's m) on the dynamic-exponent map with an absmax per block of
+128; non-negative values (Adam's v) on a linear map without zero, (i + 1) / 16,
+scaled per element by min(row max, column max) of the matrix view (rank-1), so
+a positive v never decodes to 0 (1/sqrt(v) would explode). Tensors under
+MIN_4BIT elements keep the 8-bit format (negligible bytes).
 
 bf16 weights without an fp32 master copy lose small updates to rounding
 (lr * update is often below bf16's 8-bit mantissa step). Stochastic rounding
@@ -191,6 +200,8 @@ class QState:
     @classmethod
     def from_tensors(cls, shape, d, device=None):
         """Inverse of tensors(): a QState for a buffer of `shape`, moved to `device`."""
+        if "q4" in d:
+            return QState4.from_tensors(shape, d, device)
         st = cls.__new__(cls)
         st.shape, st.block, st._fmt = tuple(shape), d["q"].shape[1], 2
         st.kind = "signed" if "s" in d else "log"
@@ -199,6 +210,215 @@ class QState:
             if k in d:
                 setattr(st, k, d[k])
         return st.to(d["q"].device if device is None else device)
+
+
+# ------------------------------------------------------------------ 4-bit state
+QBLOCK4 = 128               # Li et al. (2023): B128 for the first moment (bitsandbytes 8-bit: 2048)
+MIN_4BIT = 4096             # smaller tensors keep 8-bit state (bitsandbytes / torchao: < 4096)
+
+
+def dynamic_map4():
+    """Signed 4-bit dynamic-exponent map, sorted: bitsandbytes' create_dynamic_map(True, 3, 4)
+    as torchao's AdamW4bit uses it: 0, +1 and +-{0.0055, 0.0325, 0.0775, 0.2125, 0.4375,
+    0.6625, 0.8875} (exponents 1e-2, 1e-1, 1 with 1, 2 and 4 linear fractions)."""
+    vals = [0.0, 1.0]
+    for i in range(3):
+        b = torch.linspace(0.1, 1, 2 ** i + 1, dtype=torch.float64)
+        mid = ((b[:-1] + b[1:]) / 2 * 10.0 ** (i - 2)).tolist()
+        vals += mid + [-x for x in mid]
+    return torch.tensor(sorted(vals), dtype=torch.float32)
+
+
+DE4 = dynamic_map4()
+LINEAR4 = torch.arange(1, 17, dtype=torch.float32) / 16     # no zero: (i + 1) / 16
+
+
+def quantize_to_map(n, qmap, stochastic=False, generator=None):
+    """Codes (uint8) of the values of `qmap` (sorted) nearest to n (ties to the lower one),
+    or, stochastic=True, of the two neighbours with the probabilities that make the decoded
+    value unbiased."""
+    if not stochastic:              # = bucketize(n, midpoints), ~2x faster for 16 codes on CPU
+        mids = ((qmap[1:] + qmap[:-1]) / 2).tolist()
+        c = (n > mids[0]).to(torch.uint8)
+        for m in mids[1:]:
+            c += n > m
+        return c
+    qmap = qmap.to(n.device)
+    k = (torch.bucketize(n, qmap, right=True) - 1).clamp_(0, qmap.numel() - 2)
+    lo, hi = qmap[k], qmap[k + 1]
+    p_up = ((n - lo) / (hi - lo)).clamp_(0, 1)
+    return k.add_(torch.rand(n.shape, generator=generator, device=n.device) < p_up).to(torch.uint8)
+
+
+def linear4_codes(t, stochastic=False, generator=None):
+    """quantize_to_map(t, LINEAR4, ...) for t in [0, 1] by arithmetic (same codes)."""
+    u = t.mul(16).sub_(1)
+    if not stochastic:
+        return u.sub_(0.5).ceil_().clamp_(0, 15).to(torch.uint8)
+    u.clamp_(0, 15)
+    k = u.floor()
+    up = torch.rand(t.shape, generator=generator, device=t.device) < u.sub_(k)
+    return k.add_(up).to(torch.uint8)
+
+
+def pack4(codes):
+    """(..., 2k) codes in 0..15 -> (..., k) uint8, the first of each pair in the high nibble."""
+    return (codes[..., 0::2] << 4) | codes[..., 1::2]
+
+
+def unpack4(packed):
+    return torch.stack([packed >> 4, packed & 15], dim=-1).view(*packed.shape[:-1], -1)
+
+
+def byte_table(qmap):
+    """(256, 2) table: the two values of every packed byte (decodes without unpacking)."""
+    i = torch.arange(256)
+    return torch.stack([qmap[i >> 4], qmap[i & 15]], dim=1)
+
+
+_TABLES = {"de": byte_table(DE4), "linear": byte_table(LINEAR4)}
+
+
+class QState4(QState):
+    """A 4-bit buffer (two codes per byte) with QState's get()/set() over element ranges.
+
+    kind "signed": dynamic-exponent map (DE4), fp32 absmax per block of 128.
+    kind "unsigned" (Adam's v): linear map without zero (LINEAR4). The scale of
+    element (i, j) of the (shape[0], -1) matrix view is min(row max i, column max
+    j) (rank-1 normalization) when those statistics take no more bytes than block
+    scales would, else the block max (1-D and small matrices). Rank-1 statistics
+    depend on the whole new tensor, so a chunked writer observes every chunk
+    first, then sets every chunk (get() still decodes with the old statistics)
+    and commits; set() of the whole tensor does all three.
+    """
+
+    _fmt = 4
+
+    def __init__(self, like, kind="signed", block=QBLOCK4):
+        assert kind in ("signed", "unsigned") and block % 2 == 0
+        self.shape, self.kind, self.block = tuple(like.shape), kind, block
+        self.vmap = "de" if kind == "signed" else "linear"
+        n, dev = like.numel(), like.device
+        rows = self.shape[0] if len(self.shape) >= 2 else 1
+        cols = n // max(rows, 1)
+        nb = -(-n // block)
+        self.rank1 = kind == "unsigned" and len(self.shape) >= 2 and rows + cols <= nb
+        self.rows, self.cols = rows, cols
+        self.q = torch.zeros(nb, block // 2, dtype=torch.uint8, device=dev)
+        if self.rank1:                          # zero statistics: everything decodes to 0
+            self.r, self.c = torch.zeros(rows, device=dev), torch.zeros(cols, device=dev)
+        else:
+            self.s = torch.zeros(nb, device=dev)
+        self._new = None                        # rank-1 statistics being observed
+
+    # rank-1 helpers: a range of the flat buffer as whole rows of the matrix view
+    def _as_rows(self, x, start):
+        r0, off = divmod(start, self.cols)
+        n = x.numel()
+        rows = -(-(off + n) // self.cols)
+        buf = x.new_zeros(rows * self.cols)
+        buf[off:off + n] = x.reshape(-1)
+        return r0, buf.view(rows, self.cols), off
+
+    def _scale(self, r, c, start, n):
+        r0, off = divmod(start, self.cols)
+        rows = -(-(off + n) // self.cols)
+        return torch.minimum(r[r0:r0 + rows, None], c[None, :]).reshape(-1)[off:off + n]
+
+    def observe(self, x, start=0):
+        """Rank-1: fold the row / column maxima of x (elements [start, ...)) into the new stats."""
+        if self._new is None:
+            self._new = (torch.zeros_like(self.r), torch.zeros_like(self.c))
+        r, c = self._new
+        r0, m, _ = self._as_rows(x.float(), start)
+        r[r0:r0 + m.shape[0]] = torch.maximum(r[r0:r0 + m.shape[0]], m.amax(dim=1))
+        torch.maximum(c, m.amax(dim=0), out=c)
+
+    def commit(self):
+        self.r, self.c = self._new
+        self._new = None
+
+    def set(self, x, start=0, stochastic=False, generator=None):
+        """Quantize x into elements [start, start + x.numel()) (round to nearest unless
+        stochastic). Rank-1 buffers need observe() of every chunk first, unless x is the
+        whole tensor."""
+        b0, b1 = self._blocks_of(start, x.numel())
+        x = x.float().reshape(-1)
+        whole = self.rank1 and start == 0 and x.numel() == self.numel and self._new is None
+        if self.rank1:
+            if whole:
+                self.observe(x)
+            t = (x / self._scale(*self._new, start, x.numel()).clamp_min(1e-30)).clamp_(0, 1)
+            t = torch.cat([t, t.new_zeros((b1 - b0) * self.block - t.numel())])
+        else:
+            b, _ = _blocks(x, self.block)
+            scale = b.abs().amax(dim=1) if self.kind == "signed" else b.amax(dim=1)
+            self.s[b0:b1] = scale
+            t = b / scale.clamp_min(1e-30)[:, None]
+        t = t.view(b1 - b0, self.block)
+        codes = (quantize_to_map(t, DE4, stochastic, generator) if self.kind == "signed"
+                 else linear4_codes(t, stochastic, generator))
+        self.q[b0:b1] = pack4(codes)
+        if whole:
+            self.commit()
+
+    def get(self, start=0, end=None):
+        """fp32 copy of elements [start, end) (default: the whole buffer, shaped)."""
+        whole = start == 0 and end is None
+        end = self.numel if end is None else end
+        n = end - start
+        b0, b1 = self._blocks_of(start, n)
+        table = _TABLES[self.vmap].to(self.q.device)
+        v = table[self.q[b0:b1].long()].view(b1 - b0, self.block)
+        if self.rank1:
+            v = v.view(-1)[:n].mul_(self._scale(self.r, self.c, start, n))
+        else:
+            v = v.mul_(self.s[b0:b1, None]).view(-1)[:n]
+        return v.view(self.shape) if whole else v
+
+    def nbytes(self):
+        stats = self.r.numel() + self.c.numel() if self.rank1 else self.s.numel()
+        return self.q.numel() + 4 * stats
+
+    def to(self, device):
+        self.q = self.q.to(device)
+        for k in ("s", "r", "c"):
+            if hasattr(self, k):
+                setattr(self, k, getattr(self, k).to(device, torch.float32))
+        return self
+
+    def tensors(self):
+        """{"q4", "s"} (signed), {"q4", "u"} (unsigned, block scales) or {"q4", "r", "c"}."""
+        if self.rank1:
+            return {"q4": self.q, "r": self.r, "c": self.c}
+        return {"q4": self.q, "s" if self.kind == "signed" else "u": self.s}
+
+    @classmethod
+    def from_tensors(cls, shape, d, device=None):
+        st = cls.__new__(cls)
+        st.shape, st.block, st._new = tuple(shape), d["q4"].shape[1] * 2, None
+        st.kind = "signed" if "s" in d else "unsigned"
+        st.vmap = "de" if st.kind == "signed" else "linear"
+        st.rank1 = "r" in d
+        n = math.prod(st.shape)
+        st.rows = d["r"].numel() if st.rank1 else (st.shape[0] if len(st.shape) >= 2 else 1)
+        st.cols = n // max(st.rows, 1)
+        st.q = d["q4"]
+        if st.rank1:
+            st.r, st.c = d["r"], d["c"]
+        else:
+            st.s = d["s"] if "s" in d else d["u"]
+        return st.to(d["q4"].device if device is None else device)
+
+
+def new_state(like, bits, kind):
+    """Optimizer state buffer for `like`: fp32 zeros (bits 32), QState (8) or QState4 (4;
+    tensors under MIN_4BIT elements get 8-bit state). kind: "signed" or "log" (Adam's v)."""
+    if bits == 4 and like.numel() >= MIN_4BIT:
+        return QState4(like, "signed" if kind == "signed" else "unsigned")
+    if bits in (4, 8):
+        return QState(like, kind)
+    return torch.zeros(like.shape, dtype=torch.float32, device=like.device)
 
 
 def to_bf16_stochastic(x, generator=None):

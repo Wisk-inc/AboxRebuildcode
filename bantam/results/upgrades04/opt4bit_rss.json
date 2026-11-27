@@ -1,0 +1,73 @@
+{
+ "what": "peak RSS (ru_maxrss) of a fresh process: protocol model + random grads, then build_optimizer and 3 steps; growth = peak - RSS before the optimizer (state + step temporaries + allocator slack)",
+ "command": "python3 experiments/u4_opt4bit_bytes.py --rss --out results/upgrades04/opt4bit_rss.json",
+ "torch": "2.15.0+cpu",
+ "rows": [
+  {
+   "peak_rss_kb": 399140,
+   "rss_before_optimizer_kb": 288076,
+   "state_bytes": 27289656,
+   "params": 5770496,
+   "optim": "muon",
+   "state_bits": 32,
+   "d": 256,
+   "layers": 6,
+   "optimizer_growth_mb": 108.4609375
+  },
+  {
+   "peak_rss_kb": 401388,
+   "rss_before_optimizer_kb": 288244,
+   "state_bytes": 6945436,
+   "params": 5770496,
+   "optim": "muon",
+   "state_bits": 8,
+   "d": 256,
+   "layers": 6,
+   "optimizer_growth_mb": 110.4921875
+  },
+  {
+   "peak_rss_kb": 411828,
+   "rss_before_optimizer_kb": 288120,
+   "state_bytes": 3612316,
+   "params": 5770496,
+   "optim": "muon",
+   "state_bits": 4,
+   "d": 256,
+   "layers": 6,
+   "optimizer_growth_mb": 120.80859375
+  },
+  {
+   "peak_rss_kb": 413240,
+   "rss_before_optimizer_kb": 288112,
+   "state_bytes": 46164120,
+   "params": 5770496,
+   "optim": "adamw",
+   "state_bits": 32,
+   "d": 256,
+   "layers": 6,
+   "optimizer_growth_mb": 122.1953125
+  },
+  {
+   "peak_rss_kb": 406368,
+   "rss_before_optimizer_kb": 288336,
+   "state_bytes": 11811484,
+   "params": 5770496,
+   "optim": "adamw",
+   "state_bits": 8,
+   "d": 256,
+   "layers": 6,
+   "optimizer_growth_mb": 115.265625
+  },
+  {
+   "peak_rss_kb": 401140,
+   "rss_before_optimizer_kb": 288148,
+   "state_bytes": 6069916,
+   "params": 5770496,
+   "optim": "adamw",
+   "state_bits": 4,
+   "d": 256,
+   "layers": 6,
+   "optimizer_growth_mb": 110.34375
+  }
+ ]
+}

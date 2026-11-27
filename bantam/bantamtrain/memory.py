@@ -4,6 +4,7 @@
     python -m bantamtrain.memory --tokens 2e10   # a 20B-token run
     python -m bantamtrain.memory --markdown      # table for docs
     python -m bantamtrain.memory --finetune --params 7e9 --gpu_gb 24   # full / LoRA / QLoRA
+    python -m bantamtrain.memory --opt4bit       # + a row with 4-bit optimizer state
 
 Each row adds one technique to the row above and reports static memory
 (weights + grads + optimizer state), total memory, whether it fits (with
@@ -65,6 +66,7 @@ HF_ACT = {"amp": 56.0, "bf16": 46.0,              # HF Llama (MLP 2.69 d), full 
           "lora": 43.0, "lora_dropout": 25.0,     # bf16 base, LoRA on all 7 projections
           "lora_fp32": 49.0, "lora_fp32_dropout": 29.0}   # same with an fp32 residual stream
 LOGIT_BYTES = 14  # per logit element: bf16 logits + fp32 log-softmax + fp32 grad
+STATE4_BYTES = 68 / 128   # lowmem.QState4: 64 B of codes + one fp32 scale per 128 elements
 
 
 def default_width(params):
@@ -151,7 +153,9 @@ def qlora_probe():
 def scoreboard(params=5e9, d=0, vocab=32000, seq=2048, gpu_gb=96.0, peak_tflops=503.8,
                mfu=0.40, tokens=1e11, fp8_speedup=1.20, muon_flops=0.52, power_tput=0.95,
                overhead_gb=3.0, hidden_frac=None, act_factor=1.0, headroom=0.85, ce_chunk=2048,
-               tied=False, global_batch_tokens=524288, ns_steps=5):
+               tied=False, global_batch_tokens=524288, ns_steps=5, opt4bit=False):
+    """opt4bit: append row 6, row 5 with 4-bit optimizer state (--state_bits 4). Its
+    days assume the loss of row 5, which the 5.8M-param runs did not reach (note)."""
     d = d or default_width(params)
     L, N = model_dims(params, d, vocab, tied)
     if hidden_frac is None:
@@ -206,12 +210,21 @@ def scoreboard(params=5e9, d=0, vocab=32000, seq=2048, gpu_gb=96.0, peak_tflops=
             tok_mult=muon_flops, speed=fp8_speedup * power_tput, muon=True,
             note=f"x{power_tput:.2f} throughput, 25 % less power"),
     ]
+    if opt4bit:
+        state4 = hidden_frac * STATE4_BYTES + (1 - hidden_frac) * 2 * STATE4_BYTES
+        rows.append(row("6. + 4-bit optimizer state (experimental)", 2, 2, state4, "bf16", ce,
+                        tok_mult=muon_flops, speed=fp8_speedup * power_tput, muon=True,
+                        note=OPT4BIT_NOTE))
     fpt = 6 * N
     return {"layers": L, "params": N, "d": d, "rows": rows, "gpu_gb": gpu_gb,
             "headroom": headroom, "capacity_gb": cap / GIB, "overhead_gb": overhead_gb,
             "flops_per_token": fpt,
             "flops_per_token_nanochat": 6 * (N - vocab * d) + 12 * L * d * seq,
             "muon_ns_flops_per_step": ns_step, "global_batch_tokens": global_batch_tokens}
+
+
+OPT4BIT_NOTE = ("days assume row 5's loss; at 5.8M params 4-bit Muon state lost 0.048 val "
+                "loss at full budget (docs/METHOD.md 3.1)")
 
 
 def finetune_table(N, d, L, seq, micro, gpu_gb, lora_r=16, overhead_gb=2.0, act_factor=1.0,
@@ -360,6 +373,8 @@ def main(argv=None):
                     help="TokPack size (5.97 measured on TinyStories with a 4k vocab; a 32k-vocab "
                          "web corpus needs roughly 7.3-9)")
     ap.add_argument("--markdown", action="store_true")
+    ap.add_argument("--opt4bit", action="store_true",
+                    help="add row 6: row 5 with 4-bit optimizer state (--state_bits 4, experimental)")
     ap.add_argument("--finetune", action="store_true",
                     help="print the fine-tuning memory table (full / LoRA / QLoRA) instead")
     ap.add_argument("--micro", type=int, default=4, help="micro-batch for the fine-tune table")
@@ -379,7 +394,8 @@ def main(argv=None):
                     a.fp8_speedup, a.muon_flops, a.power_tput,
                     overhead_gb=3.0 if a.overhead_gb is None else a.overhead_gb,
                     act_factor=a.act_factor, headroom=a.headroom, ce_chunk=a.ce_chunk,
-                    tied=a.tied, global_batch_tokens=a.global_batch_tokens, ns_steps=a.ns_steps)
+                    tied=a.tied, global_batch_tokens=a.global_batch_tokens, ns_steps=a.ns_steps,
+                    opt4bit=a.opt4bit)
     print(fmt(sb, a.tokens, a.markdown))
     print()
     for name, b in storage_table(sb["params"], a.tokens, a.bits_per_token):

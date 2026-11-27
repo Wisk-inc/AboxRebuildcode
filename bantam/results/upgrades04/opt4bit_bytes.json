@@ -1,0 +1,74 @@
+{
+ "what": "lowmem.state_bytes after one step, protocol model",
+ "command": "python3 experiments/u4_opt4bit_bytes.py --out results/upgrades04/opt4bit_bytes.json",
+ "torch": "2.15.0+cpu",
+ "closed_form_bytes_per_element": {
+  "QState4 signed (n multiple of 128)": 0.53125,
+  "QState4 unsigned block": 0.53125,
+  "QState4 unsigned rank-1 (R x C)": "ceil(RC/128)*64/(RC) + 4(R+C)/(RC)",
+  "QState 8-bit signed (block 256)": 1.015625,
+  "QState 8-bit log (block 256)": 1.03125
+ },
+ "rows": [
+  {
+   "optim": "muon",
+   "state_bits": 32,
+   "params": 5770496,
+   "state_bytes": 27289656,
+   "bytes_per_param": 4.729169901512799,
+   "quantized_elements_by_kind": {}
+  },
+  {
+   "optim": "muon",
+   "state_bits": 8,
+   "params": 5770496,
+   "state_bytes": 6945436,
+   "bytes_per_param": 1.203611613282463,
+   "quantized_elements_by_kind": {
+    "QState": 6822400
+   }
+  },
+  {
+   "optim": "muon",
+   "state_bits": 4,
+   "params": 5770496,
+   "state_bytes": 3612316,
+   "bytes_per_param": 0.6259974879109179,
+   "quantized_elements_by_kind": {
+    "QState4": 5767168,
+    "QState4/rank1": 1048576,
+    "QState": 6656
+   }
+  },
+  {
+   "optim": "adamw",
+   "state_bits": 32,
+   "params": 5770496,
+   "state_bytes": 46164120,
+   "bytes_per_param": 8.000026340889933,
+   "quantized_elements_by_kind": {}
+  },
+  {
+   "optim": "adamw",
+   "state_bits": 8,
+   "params": 5770496,
+   "state_bytes": 11811484,
+   "bytes_per_param": 2.046875,
+   "quantized_elements_by_kind": {
+    "QState": 11540992
+   }
+  },
+  {
+   "optim": "adamw",
+   "state_bits": 4,
+   "params": 5770496,
+   "state_bytes": 6069916,
+   "bytes_per_param": 1.0518880872632093,
+   "quantized_elements_by_kind": {
+    "QState4": 5767168,
+    "QState4/rank1": 5767168,
+    "QState": 6656
+   }
+  }
+ ]
+}

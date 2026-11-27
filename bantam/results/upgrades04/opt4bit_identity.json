@@ -1,0 +1,36 @@
+{
+ "what": "sha256 of parameters + optimizer state after 6 steps (ZoomGPT 512x128, 2 layers, zoom 2), this tree vs --base",
+ "command": "python3 experiments/u4_opt4bit_identity.py --base /tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/base/bantam --out results/upgrades04/opt4bit_identity.json",
+ "base": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/base/bantam",
+ "identical": {
+  "muon_32bit_float32": true,
+  "muon_32bit_bfloat16": true,
+  "muon_8bit_float32": true,
+  "muon_8bit_bfloat16": true,
+  "adamw_32bit_float32": true,
+  "adamw_32bit_bfloat16": true,
+  "adamw_8bit_float32": true,
+  "adamw_8bit_bfloat16": true
+ },
+ "all_identical": true,
+ "old": {
+  "muon_32bit_float32": "71bb7fa59c8e49df733ab7418328ad61fdc6f152cd2f824f4b74bf0d747bc44b",
+  "muon_32bit_bfloat16": "f2f5dee8821e99f3aad6f103b27bea99ff33d40606cbb97d71c61cce44eb64d0",
+  "muon_8bit_float32": "527fe2525a1e5efd1783e0f675e7fad6358078e2642df5a713187e45f6ae8bf2",
+  "muon_8bit_bfloat16": "733eae025e82b26ced391b328fdeef4feb400861a0c5752d221d0294f5ba4876",
+  "adamw_32bit_float32": "d161e310fde43990e3753136b8cbb95ec2692b9c7e3dd2c13b38d2679a488b4f",
+  "adamw_32bit_bfloat16": "1bd79ff0ac9c76468ce253d6fd2fac10e68a70b3744125dc9d817554ab06386c",
+  "adamw_8bit_float32": "4cdfe9e7efbf9f83fb3f84cfbec07b5744d4978afbd4535eb8decc01618230b4",
+  "adamw_8bit_bfloat16": "083f7cb5c15f15060418870c2d6130febb602e0aadf3542e0797686254373393"
+ },
+ "new": {
+  "muon_32bit_float32": "71bb7fa59c8e49df733ab7418328ad61fdc6f152cd2f824f4b74bf0d747bc44b",
+  "muon_32bit_bfloat16": "f2f5dee8821e99f3aad6f103b27bea99ff33d40606cbb97d71c61cce44eb64d0",
+  "muon_8bit_float32": "527fe2525a1e5efd1783e0f675e7fad6358078e2642df5a713187e45f6ae8bf2",
+  "muon_8bit_bfloat16": "733eae025e82b26ced391b328fdeef4feb400861a0c5752d221d0294f5ba4876",
+  "adamw_32bit_float32": "d161e310fde43990e3753136b8cbb95ec2692b9c7e3dd2c13b38d2679a488b4f",
+  "adamw_32bit_bfloat16": "1bd79ff0ac9c76468ce253d6fd2fac10e68a70b3744125dc9d817554ab06386c",
+  "adamw_8bit_float32": "4cdfe9e7efbf9f83fb3f84cfbec07b5744d4978afbd4535eb8decc01618230b4",
+  "adamw_8bit_bfloat16": "083f7cb5c15f15060418870c2d6130febb602e0aadf3542e0797686254373393"
+ }
+}

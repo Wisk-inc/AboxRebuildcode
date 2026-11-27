@@ -14,6 +14,23 @@ commit instead.
 Every measured number in this file comes from one CPU-only sandbox (4 cores, 16 GB RAM,
 PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
 
+## [Unreleased]
+
+### Added
+
+- **4-bit optimizer state (experimental)**: `bantam pretrain --state_bits 4`, or
+  `state_bits=4` for `Muon` / `AdamWLowMem` / `build_optimizer`. Implemented as
+  `lowmem.QState4`, after Li et al. 2023 and torchao's AdamW4bit: the momentum and
+  m use a dynamic-exponent map with B128 blocks, and v uses a linear map without
+  zero, rank-1 normalized. On the 5.8M model the optimizer state is 0.63 B/param
+  for Muon (8-bit: 1.20) and 1.05 for AdamW (8-bit: 2.05). Checkpoints are
+  weights_only and resume is exact. With Muon it costs loss here: +0.048 at the
+  6.8e13 protocol budget against 32-bit (2.785 vs 2.737 ± 0.012), where 8-bit
+  costs nothing measurable. Details and measurements are in
+  [METHOD §3.1](docs/METHOD.md#31-4-bit-state---state_bits-4-experimental).
+  `bantam memory --opt4bit` adds the matching scoreboard row. The default
+  32-/8-bit paths and the formats of existing checkpoints are unchanged.
+
 ## [0.3.0] - 2026-11-26
 
 ### Highlights

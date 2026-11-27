@@ -17,6 +17,7 @@ max(1, m/n)**0.5.
 
 Low-memory options (see bantamtrain.lowmem):
   state_bits=8   blockwise 8-bit momentum / Adam moments (4x less state memory)
+  state_bits=4   4-bit momentum / Adam moments (Li et al., 2023; ~7.5x less)
   bf16 params    updates are computed in fp32 and written back with
                  stochastic rounding, so no fp32 master copy is needed
 
@@ -34,7 +35,7 @@ import torch
 import torch.nn as nn
 from torch.optim import Optimizer
 
-from .lowmem import QBLOCK, QState, write_param
+from .lowmem import QBLOCK, QState, QState4, new_state, write_param
 from .qweights import QBase, QTiedHead
 
 NS_COEFFS = (3.4445, -4.7750, 2.0315)
@@ -53,6 +54,7 @@ _PE = [(8.28721201814563, -23.595886519098837, 17.300387312530933),
 POLAR_COEFFS = [(a / 1.01, b / 1.01 ** 3, c / 1.01 ** 5) for a, b, c in _PE[:-1]] + [_PE[-1]]
 
 STEP_CHUNK = 1 << 22            # elements per chunk of an optimizer step (multiple of QBLOCK)
+STATE4_ROUNDING = "nearest"     # rounding of 4-bit momentum / first-moment codes
 ADAMW_FLOPS_PER_PARAM = 12      # moments, bias correction, sqrt, divide, decay, update
 MUON_ELEMENTWISE_FLOPS = 10     # momentum, Nesterov blend, scale, decay, update
 
@@ -160,20 +162,20 @@ class _ChunkedOptimizer(Optimizer):
         super().__setstate__(state)
         self.__dict__.setdefault("chunk", STEP_CHUNK)
 
-    def _rng(self, group, p, index, step, chunk_i):
-        """Generator for one chunk of one parameter's update at `step`."""
+    def _rng(self, group, p, index, step, chunk_i, stream=0):
+        """Generator for one chunk of one parameter's update at `step` (stream > 0: a
+        separate stream, e.g. for rounding 4-bit state codes)."""
         gens = self.__dict__.setdefault("_gens", {})
         g = gens.get(p.device)
         if g is None:
             g = gens[p.device] = torch.Generator(device=p.device)
-        g.manual_seed(_seed(group["sr_seed"], self._TAG, index, step, chunk_i))
+        key = (group["sr_seed"], self._TAG, index, step, chunk_i) + ((stream,) if stream else ())
+        g.manual_seed(_seed(*key))
         return g
 
     @staticmethod
     def _new_buf(p, bits, kind):
-        if bits == 8:
-            return QState(p, kind)
-        return torch.zeros(p.shape, dtype=torch.float32, device=p.device)
+        return new_state(p, bits, kind)
 
     @staticmethod
     def _get(buf, s, e):
@@ -252,7 +254,8 @@ class Muon(_ChunkedOptimizer):
     (out, in) matrix (e.g. a fused qkv projection as q, k and v) and can be
     stored transposed, (in, out), like transformers' Conv1D. Both come from
     `splits` ({param: s}) and `transposed` (params), else from the attributes
-    p.muon_split / p.muon_transpose.
+    p.muon_split / p.muon_transpose. state_rounding: rounding of 4-bit momentum codes,
+    "nearest" or "stochastic" (default: STATE4_ROUNDING, "nearest").
     """
 
     _TAG = 1
@@ -260,12 +263,15 @@ class Muon(_ChunkedOptimizer):
 
     def __init__(self, params, lr=1e-3, momentum=0.95, nesterov=True, ns_steps=5,
                  weight_decay=0.0, scale="moonlight", state_bits=32, stochastic=True,
-                 ns="quintic", sr_seed=0, splits=None, transposed=(), chunk=STEP_CHUNK):
-        assert scale in ("moonlight", "jordan") and state_bits in (32, 8)
-        assert ns in ("quintic", "polar")
+                 ns="quintic", sr_seed=0, splits=None, transposed=(), chunk=STEP_CHUNK,
+                 state_rounding=None):
+        state_rounding = state_rounding or STATE4_ROUNDING
+        assert scale in ("moonlight", "jordan") and state_bits in (32, 8, 4)
+        assert ns in ("quintic", "polar") and state_rounding in ("nearest", "stochastic")
         defaults = dict(lr=lr, momentum=momentum, nesterov=nesterov, ns_steps=ns_steps,
                         weight_decay=weight_decay, scale=scale, state_bits=state_bits,
-                        stochastic=stochastic, ns=ns, sr_seed=sr_seed)
+                        stochastic=stochastic, ns=ns, sr_seed=sr_seed,
+                        state_rounding=state_rounding)
         super().__init__(params, defaults, chunk)
         self._split = {p: int(s) for p, s in (splits or {}).items()}
         self._transposed = {p: True for p in transposed}
@@ -324,12 +330,14 @@ class Muon(_ChunkedOptimizer):
         # momentum (8-bit buffers are decoded and re-encoded chunk by chunk) -> G in fp32
         G = torch.empty(p.shape, dtype=torch.float32, device=p.device)
         gf, Gf = grad.reshape(-1), G.view(-1)
-        for s in range(0, n, C):
+        q_sr = isinstance(st["buf"], QState4) and group["state_rounding"] == "stochastic"
+        for ci, s in enumerate(range(0, n, C)):
             e = min(s + C, n)
             g = gf[s:e].float()
             buf = self._get(st["buf"], s, e)
             buf.lerp_(g, 1 - mom)
-            self._put(st["buf"], buf, s)
+            gen = self._rng(group, p, index, st["step"], ci, stream=1) if q_sr else None
+            self._put(st["buf"], buf, s, q_sr, gen)
             if group["nesterov"]:
                 torch.lerp(g, buf, mom, out=Gf[s:e])
             else:
@@ -368,16 +376,21 @@ class AdamWLowMem(_ChunkedOptimizer):
     v8/v32 1.09 at beta2=0.99, 1.2-1.25 at 0.999; unbiased at 0.95);
     "stochastic" rounding keeps it unbiased (median 0.99-1.01) at somewhat more
     per-element noise. "auto" (default): stochastic when betas[1] > 0.95.
+    state_rounding: rounding of 4-bit m codes, as Muon's.
     """
 
     _TAG = 2
 
     def __init__(self, params, lr=1e-3, betas=(0.9, 0.95), eps=1e-8, weight_decay=0.0,
-                 state_bits=8, stochastic=True, v_rounding="auto", sr_seed=0, chunk=STEP_CHUNK):
-        assert state_bits in (32, 8) and v_rounding in ("auto", "nearest", "stochastic")
+                 state_bits=8, stochastic=True, v_rounding="auto", sr_seed=0, chunk=STEP_CHUNK,
+                 state_rounding=None):
+        state_rounding = state_rounding or STATE4_ROUNDING
+        assert state_bits in (32, 8, 4) and v_rounding in ("auto", "nearest", "stochastic")
+        assert state_rounding in ("nearest", "stochastic")
         super().__init__(params, dict(lr=lr, betas=betas, eps=eps, weight_decay=weight_decay,
                                       state_bits=state_bits, stochastic=stochastic,
-                                      v_rounding=v_rounding, sr_seed=sr_seed), chunk)
+                                      v_rounding=v_rounding, sr_seed=sr_seed,
+                                      state_rounding=state_rounding), chunk)
 
     @torch.no_grad()
     def step(self, closure=None):
@@ -405,6 +418,8 @@ class AdamWLowMem(_ChunkedOptimizer):
                 t = st["step"]
                 bc1, bc2 = 1 - b1 ** t, 1 - b2 ** t
                 v_sr_p = v_sr and isinstance(st["v"], QState)
+                rank1 = getattr(st["v"], "rank1", False)     # 4-bit v: stats of the whole v
+                m_sr = isinstance(st["m"], QState4) and group["state_rounding"] == "stochastic"
                 sr = group["stochastic"] and p.dtype == torch.bfloat16
                 w = p if p.is_contiguous() else p.detach().contiguous()
                 pf, gf, n = w.view(-1), p.grad.reshape(-1), p.numel()
@@ -415,10 +430,22 @@ class AdamWLowMem(_ChunkedOptimizer):
                     m, v = self._get(st["m"], s, e), self._get(st["v"], s, e)
                     m.lerp_(g, 1 - b1)
                     v.mul_(b2).addcmul_(g, g, value=1 - b2)
-                    self._put(st["m"], m, s)
-                    self._put(st["v"], v, s, v_sr_p, gen)
+                    mgen = self._rng(group, p, index, t, ci, stream=2) if m_sr else None
+                    self._put(st["m"], m, s, m_sr, mgen)
+                    if rank1:
+                        st["v"].observe(v, s)
+                    else:
+                        self._put(st["v"], v, s, v_sr_p, gen)
                     upd = (m / bc1).div_((v / bc2).sqrt_().add_(eps))
                     self._write(pf[s:e], upd, decay, -lr, group["stochastic"], gen)
+                if rank1:                    # recompute v chunk by chunk, store with the new stats
+                    for ci, s in enumerate(range(0, n, self.chunk)):
+                        e = min(s + self.chunk, n)
+                        g = gf[s:e].float()
+                        v = st["v"].get(s, e).mul_(b2).addcmul_(g, g, value=1 - b2)
+                        gen = self._rng(group, p, index, t, ci, stream=1) if v_sr_p else None
+                        st["v"].set(v, s, v_sr_p, gen)
+                    st["v"].commit()
                 if w is not p:
                     p.copy_(w)
         return loss
@@ -639,7 +666,7 @@ def build_optimizer(model, name, lr, weight_decay, betas=(0.9, 0.95), fused=None
     Every group carries g["lr_scale"], so a schedule sets
     g["lr"] = scheduled_lr * g["lr_scale"].
 
-    state_bits=8, or bf16 parameters, switch AdamW to AdamWLowMem (8-bit
+    state_bits=8 or 4, or bf16 parameters, switch AdamW to AdamWLowMem (8- / 4-bit
     moments / stochastic-rounding writes); otherwise torch's fused AdamW is used.
     sr_seed seeds the rounding noise (keep it equal on every DDP rank).
     """
@@ -667,7 +694,7 @@ def build_optimizer(model, name, lr, weight_decay, betas=(0.9, 0.95), fused=None
                "lr": lr * s, "lr_scale": s} for (kind, s), ps in adam.items()]
     trainable = [p for p in model.parameters() if p.requires_grad]
     bf16_params = any(p.dtype == torch.bfloat16 for p in trainable)
-    if state_bits == 8 or bf16_params:
+    if state_bits in (8, 4) or bf16_params:
         adamw = AdamWLowMem(groups, lr=lr, betas=betas, eps=1e-8, state_bits=state_bits,
                             sr_seed=sr_seed)
     else:

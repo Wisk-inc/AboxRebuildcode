@@ -1,0 +1,160 @@
+{
+ "what": "upgrade opt4bit: 4-bit optimizer state, pretraining protocol runs (CPU, 1 thread, OMP_NUM_THREADS=1, shared 4-core machine; train_time is noisy)",
+ "torch": "2.15.0+cpu",
+ "python": "3.13.18",
+ "conditions": "ZoomGPT d=256, 6 layers, 4 heads, seq 256, batch 16, fp32 weights, TinyStories tok4k, seed 0 unless _s1",
+ "runs": {
+  "opt4bit_s_muon32": {
+   "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 1.5e13 --zoom 1 --threads 1 --evals 2 --final_eval_seqs 1024 --out results/upgrades04 --optim muon --lr 1.6e-2 --state_bits 32 --name opt4bit_s_muon32",
+   "final_val_loss": 3.571913167834282,
+   "final_val_loss_eval_seqs": 3.326255440711975,
+   "evals": [
+    8.3518,
+    3.829,
+    3.3263
+   ],
+   "optimizer_state_bytes": 27289656,
+   "steps": 100,
+   "train_time_s": 204.2,
+   "state_bits": 32,
+   "budget": 15000000000000.0,
+   "seed": 0
+  },
+  "opt4bit_s_muon8": {
+   "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 1.5e13 --zoom 1 --threads 1 --evals 2 --final_eval_seqs 1024 --out results/upgrades04 --optim muon --lr 1.6e-2 --state_bits 8 --name opt4bit_s_muon8",
+   "final_val_loss": 3.5745990723371506,
+   "final_val_loss_eval_seqs": 3.3289498686790466,
+   "evals": [
+    8.3518,
+    3.8255,
+    3.3289
+   ],
+   "optimizer_state_bytes": 6945436,
+   "steps": 100,
+   "train_time_s": 212.6,
+   "state_bits": 8,
+   "budget": 15000000000000.0,
+   "seed": 0
+  },
+  "opt4bit_s_muon4": {
+   "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 1.5e13 --zoom 1 --threads 1 --evals 2 --final_eval_seqs 1024 --out results/upgrades04 --optim muon --lr 1.6e-2 --state_bits 4 --name opt4bit_s_muon4",
+   "final_val_loss": 3.638255536556244,
+   "final_val_loss_eval_seqs": 3.3910648822784424,
+   "evals": [
+    8.3518,
+    3.8855,
+    3.3911
+   ],
+   "optimizer_state_bytes": 3612316,
+   "steps": 100,
+   "train_time_s": 231.9,
+   "state_bits": 4,
+   "budget": 15000000000000.0,
+   "seed": 0
+  },
+  "opt4bit_s_muon4sr": {
+   "command": "OMP_NUM_THREADS=1 python3 experiments/u4_opt4bit_run.py stochastic --data /home/user/data/tinystories/tok4k --budget 1.5e13 --zoom 1 --threads 1 --evals 2 --final_eval_seqs 1024 --out results/upgrades04 --optim muon --lr 1.6e-2 --state_bits 4 --name opt4bit_s_muon4sr",
+   "final_val_loss": 3.680569812655449,
+   "final_val_loss_eval_seqs": 3.4437835216522217,
+   "evals": [
+    8.3518,
+    3.9277,
+    3.4438
+   ],
+   "optimizer_state_bytes": 3612316,
+   "steps": 100,
+   "train_time_s": 250.3,
+   "state_bits": 4,
+   "budget": 15000000000000.0,
+   "seed": 0
+  },
+  "opt4bit_s_adamw8": {
+   "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 1.5e13 --zoom 1 --threads 1 --evals 2 --final_eval_seqs 1024 --out results/upgrades04 --optim adamw --lr 1e-3 --state_bits 8 --name opt4bit_s_adamw8",
+   "final_val_loss": 4.482601284980774,
+   "final_val_loss_eval_seqs": 4.299171686172485,
+   "evals": [
+    8.3518,
+    4.682,
+    4.2992
+   ],
+   "optimizer_state_bytes": 11811484,
+   "steps": 100,
+   "train_time_s": 189.6,
+   "state_bits": 8,
+   "budget": 15000000000000.0,
+   "seed": 0
+  },
+  "opt4bit_s_adamw4": {
+   "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 1.5e13 --zoom 1 --threads 1 --evals 2 --final_eval_seqs 1024 --out results/upgrades04 --optim adamw --lr 1e-3 --state_bits 4 --name opt4bit_s_adamw4",
+   "final_val_loss": 4.453780829906464,
+   "final_val_loss_eval_seqs": 4.266315460205078,
+   "evals": [
+    8.3518,
+    4.6789,
+    4.2663
+   ],
+   "optimizer_state_bytes": 6069916,
+   "steps": 100,
+   "train_time_s": 223.3,
+   "state_bits": 4,
+   "budget": 15000000000000.0,
+   "seed": 0
+  },
+  "opt4bit_s_adamw8_s1": {
+   "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 1.5e13 --zoom 1 --threads 1 --evals 2 --final_eval_seqs 1024 --out results/upgrades04 --optim adamw --lr 1e-3 --state_bits 8 --seed 1 --name opt4bit_s_adamw8_s1",
+   "final_val_loss": 4.390957146883011,
+   "final_val_loss_eval_seqs": 4.188545823097229,
+   "evals": [
+    8.3604,
+    4.5251,
+    4.1885
+   ],
+   "optimizer_state_bytes": 11811484,
+   "steps": 100,
+   "train_time_s": 200.7,
+   "state_bits": 8,
+   "budget": 15000000000000.0,
+   "seed": 1
+  },
+  "opt4bit_s_adamw4_s1": {
+   "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 1.5e13 --zoom 1 --threads 1 --evals 2 --final_eval_seqs 1024 --out results/upgrades04 --optim adamw --lr 1e-3 --state_bits 4 --seed 1 --name opt4bit_s_adamw4_s1",
+   "final_val_loss": 4.388664782047272,
+   "final_val_loss_eval_seqs": 4.183428168296814,
+   "evals": [
+    8.3604,
+    4.5674,
+    4.1834
+   ],
+   "optimizer_state_bytes": 6069916,
+   "steps": 100,
+   "train_time_s": 231.4,
+   "state_bits": 4,
+   "budget": 15000000000000.0,
+   "seed": 1
+  },
+  "opt4bit_full_muon4": {
+   "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e13 --zoom 1 --optim muon --lr 1.6e-2 --threads 1 --out results/upgrades04 --state_bits 4 --name opt4bit_full_muon4",
+   "final_val_loss": 2.7849128395318985,
+   "final_val_loss_eval_seqs": 2.50374698638916,
+   "evals": [
+    8.3518,
+    4.0836,
+    3.5103,
+    3.2445,
+    3.0818,
+    2.9408,
+    2.8249,
+    2.7064,
+    2.6121,
+    2.5491,
+    2.5037
+   ],
+   "optimizer_state_bytes": 3612316,
+   "steps": 450,
+   "train_time_s": 1048.9,
+   "state_bits": 4,
+   "budget": 68000000000000.0,
+   "seed": 0
+  }
+ }
+}
