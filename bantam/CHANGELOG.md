@@ -23,12 +23,12 @@ PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
   before LEB128 + zstd. It restarts every `--segment` tokens, so chunks decode as numpy
   lanes. TinyStories train: 5.045 vs 5.974 bits/token (−15.6 %); val: 6.040 vs 6.522. An
   isolated chunk decodes at a third of v2's speed (8.4M vs 26.7M tokens/s); batched reads
-  run at 21M tokens/s. v1/v2 packs still load, and the default writer still writes
-  byte-identical v2. See docs/METHOD.md §9.1.
+  run at about 20M tokens/s (v2: 21-27M). v1/v2 packs still load, and the default writer
+  still writes byte-identical v2. See docs/METHOD.md §9.1.
 - `TokPack.read_many(starts, length)` returns many windows in one call. On v3 it decodes
-  only the segments they cover: 16 random 260-token windows take 2.8 ms (v2: ~10 ms).
-  `bantam pretrain` reads its batches through it; the tokens are identical for every
-  source.
+  only the segments they cover: 16 random 260-token windows take 2.8 ms (v2, which still
+  decodes whole chunks: ~10 ms). `bantam pretrain` reads its batches through it; the
+  tokens are identical for every source.
 
 ## [0.3.0] - 2026-11-26
 

@@ -908,10 +908,12 @@ chunks with a shared dictionary stay the same.
 3. **Segments.** The transform restarts every `--segment` tokens (default
    128): a segment's first token is coded by global rank, its second with
    order 1 only. A chunk therefore decodes as independent lanes, one numpy
-   step per position for all lanes at once. This is the layout of CRAM 3.1's
-   order-1 rANS codec ([htscodecs](https://github.com/samtools/htscodecs)),
-   which gives each interleaved state
-   ([Giesen 2014](https://arxiv.org/abs/1402.3392)) a contiguous slice.
+   step per position for all lanes at once. A segment longer than the chunk
+   is stored as the chunk length (the codes are the same). This is the
+   layout of CRAM 3.1's order-1 rANS codec
+   ([htscodecs](https://github.com/samtools/htscodecs)), which gives each
+   interleaved state ([Giesen 2014](https://arxiv.org/abs/1402.3392)) a
+   contiguous slice.
    Order-2 lists sit in a hash table indexed by hash(a) XOR b. The writer
    keeps the most frequent context of each bucket, and other contexts that
    land in a kept bucket use its list, so decoding never compares keys.
@@ -930,26 +932,30 @@ Measured on TinyStories tok4k with one thread
 | train, 116.8M tokens | 5.974 bits/token, 87.3 MB | **5.045 bits/token, 73.7 MB (−15.6 %)** |
 | val, 4.9M tokens | 6.522 bits/token | 6.040 bits/token (−7.4 %) |
 | decode one isolated chunk | 26.7M tokens/s | 8.4M tokens/s |
-| decode long reads / `stream(256)` | 26M / 23M tokens/s | 21M / 21M tokens/s |
-| 16 random windows of 260 tokens, `read_many` | 10.6 ms | 2.8 ms |
+| decode long reads / `stream(256)` | 25-27M / 21-24M tokens/s | 18-23M / 20-21M tokens/s |
+| 16 random windows of 260 tokens, `read_many` | 10.6 ms (whole chunks) | 2.8 ms |
 | 16 random windows of 260 tokens, one `read()` each | 10.4 ms | 32 ms |
 
 For reference, the train stream's empirical conditional entropies (in-sample,
 with free statistics) are H0 8.66, H1 5.19, H2 3.89 and H3 2.94 bits/token. v3
-is below the free order-1 bound and v2 is above it.
+(which also uses order-2 contexts) codes below H1; v2 is above it.
 
 - **Long reads, `stream()` and `read_many` decode many lanes per numpy call.**
-  `read_many` decodes only the segments a batch of windows covers.
+  `read_many` decodes only the segments a batch of windows covers. On v2 it
+  still decodes whole chunks; zstd is only ~1 ms of v2's ~11 ms per batch, so
+  most of the read_many gap comes from decoding only the needed bytes, which
+  v2 could do too (not done: v2 reading is unchanged).
   `bantam pretrain` reads batches through `read_many`, which returns the same
   tokens for every source.
 - **One `read()` of one cold chunk runs at a third of v2's speed.** A loader
   that reads windows one at a time is slower on v3.
-- **A reader holds about 45 MB for this model** (24 MB of decode tables). The
-  writer holds the model sample (64 MB as uint16); the train write peaked at
-  0.85 GB RSS.
-- **v3 helps only where context helps.** On a 4M-token piece it gave 6.11
-  vs 6.57 bits/token, but on i.i.d. Zipf tokens it is larger than v2 (139 vs
-  124 KB): the model costs more than it saves.
+- **A reader holds about 50 MB for this model** (24 MB of decode tables;
+  tracemalloc after one read, 105 MB peak while the model loads; v2: 2 MB).
+  The writer holds the model sample (64 MB as uint16); the train write peaked
+  at 0.85-0.91 GB RSS.
+- **v3 helps only where context helps.** On the first 4M train tokens it gave
+  6.09 vs 6.55 bits/token, but on 120K i.i.d. Zipf tokens it is larger than v2
+  (137 vs 121 KB): the model costs more than it saves.
 - **Settings that changed little.** A model built from the whole train split
   is estimated at most 0.04 bits/token smaller, with twice the model and 1.5
   GB peak RSS to build. 64K-token chunks were 0.5 % smaller for both formats.

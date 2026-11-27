@@ -215,7 +215,9 @@ class TokPackWriter:
             raise ValueError(f"segment must be >= 1 and model_tokens >= 0, got {segment}, "
                              f"{model_tokens}")
         self.version = version
-        self.segment, self.model_tokens = int(segment), int(model_tokens)
+        # a segment longer than a chunk codes exactly like one chunk long (the transform also
+        # restarts at every chunk) but would make readers decode padded lanes: store the minimum
+        self.segment, self.model_tokens = min(int(segment), int(chunk)), int(model_tokens)
         self.model_opts = dict(model_opts or {})
         self.model, self.model_bytes = None, b""
         counts = np.asarray(counts, dtype=np.int64).reshape(-1)
@@ -517,6 +519,8 @@ class TokPack:
             raise ValueError(f"{self.path} is truncated")
         self.n = self.h["n_tokens"]
         self.chunk = self.h["chunk"]
+        # v3 lanes never need to be longer than a chunk (same tokens, see TokPackWriter)
+        self.segment = min(int(self.h["segment"]), self.chunk) if self.version == 3 else None
         self.out_dtype = np.uint16 if v <= 65536 else np.uint32
         self._model = None
         self.cache = OrderedDict()
@@ -556,7 +560,7 @@ class TokPack:
             return None
         if self._model is None:
             from .ctx_codec import ContextModel
-            m = ContextModel.from_bytes(self._model_buf, self.rank_to_tok, self.h["segment"])
+            m = ContextModel.from_bytes(self._model_buf, self.rank_to_tok, self.segment)
             with self._lock:
                 if self._model is None:
                     self._model = m
@@ -590,7 +594,7 @@ class TokPack:
                     todo.append(i)
         if not todo:
             return got
-        m, rows, lens = self.h["segment"], [], []
+        m, rows, lens = self.segment, [], []
         for i in todo:
             c = self._codes(i)
             lens.append(len(c))
@@ -697,7 +701,7 @@ class TokPack:
             for k, s in enumerate(starts):
                 out[k] = self.read(s, length)
             return out
-        C, m = self.chunk, self.h["segment"]
+        C, m = self.chunk, self.segment
         with self._lock:
             cached = {i: self.cache[i] for i in
                       set((starts // C).tolist()) | set(((starts + length - 1) // C).tolist())

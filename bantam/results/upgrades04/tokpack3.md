@@ -62,7 +62,9 @@ Wall clock, three repeats (min to max), cold cache for each measurement (`tokpac
 | 16 random 260-token windows, `read_many` (used by `bantam pretrain`) | 9.9-12.9 ms | 2.7-2.8 ms |
 
 A reader holds 24 MB of v3 decode tables and 20.6 MB of model arrays for the train pack (array
-`nbytes`, `tokpack3_reader_ram.json`). The isolated-chunk decode misses the 20M tokens/s target. A
+`nbytes`, `tokpack3_reader_ram.json`); counted with tracemalloc it held 65 MB, because two model
+arrays were views pinning the whole decoded model buffer. Fixed in review: 50 MB (105 MB peak while
+the model loads; v2: 2 MB), see below. The isolated-chunk decode misses the 20M tokens/s target. A
 chunk is 128 lanes, and each of the ~128 numpy steps costs ~12 µs whatever the width. The batched
 paths reach it: 4096 lanes decode at ~46-49M tokens/s.
 
@@ -80,3 +82,33 @@ paths reach it: 4096 lanes decode at ~46-49M tokens/s.
     OMP_NUM_THREADS=1 python3 experiments/tokpack3_ppm.py TMP/train.npy 4096 16777216 4
 
 TMP/train.npy and TMP/val.npy are copies decoded from the v2 packs (the data directory was only read).
+
+## Review (adversarial re-measurement, `tokpack3_review.json`)
+
+The source streams were decoded again from the v2 packs with the original 0.3.0 reader, and the
+measurements above were re-run on the same machine.
+
+| claim | engineer | reviewer |
+|---|---|---|
+| train v3 size | 73,636,941 B payload, 5.045 bits/token | identical bytes (73,702,534-byte file, 5.050 bits/token incl. header) |
+| train exact round trip | batched long reads | also every chunk one at a time, a pure-Python decoder written from the format description (12 chunks), 40 random `read_many` batches (lengths 1-40000): all exact |
+| val v3 size | 6.040 bits/token | identical bytes; exact (same three checks) |
+| H0 / H1 (full train), H2 (first 16M) | 8.660 / 5.186 / 3.678 | 8.660 / 5.186 / 3.678 (independent bincount / sort code) |
+| isolated chunk decode, v3 / v2 | 8.4-8.5M / 26.5-26.9M tok/s | 8.0-8.3M / 26.8-27.4M tok/s |
+| long read, v3 / v2 | 20.3-22.8M / 25.1-26.6M tok/s | 18.5-21.3M / 26.6-26.9M tok/s |
+| `stream(256)`, v3 / v2 | 20.4-21.0M / 21.1-24.4M tok/s | 20.0-20.1M / 21.8-24.5M tok/s |
+| 16 x 260 windows, `read_many`, v3 / v2 | 2.7-2.8 / 9.9-12.9 ms | 2.7-2.9 / 9.8-11.9 ms |
+| default v2 writer byte-identical to 0.3.0 | golden-hash test | also the real val split at defaults (sha256 equal) |
+| first 4M train tokens, v3 vs v2 (METHOD.md, no JSON before) | 6.11 vs 6.57 | 6.09 vs 6.55 |
+| 120K i.i.d. Zipf tokens, v3 vs v2 (METHOD.md, no JSON before) | 139 vs 124 KB | 137 vs 121 KB payload (140 vs 123 KB files) |
+| train write | 156 s, 846 MB peak RSS | 211 s, 910 MB (busier machine; RSS includes mapped source pages) |
+
+Found and fixed in review:
+
+- `--segment` above `--chunk` produced the same bytes but readers decoded padded lanes of the
+  segment length: 400K val tokens with chunk 1024 took 17.0 s to read at segment 65536 vs 0.29 s at
+  1024. The writer now stores min(segment, chunk) and readers clamp the header value.
+- A deserialized model kept len1/len2 as views of the whole decoded value buffer (+17 MB per open
+  train pack). They are copied now.
+- The `read_many` gap is mostly not the format: zstd is ~1.0 ms of v2's ~11.5 ms per batch, the rest
+  is varint-decoding whole chunks, which v2 could also skip. The docs now say so.

@@ -161,7 +161,7 @@ def main(argv=None):
                        "docs": tp.h["doc_index"]["n_docs"],
                        "doc_index_bytes": tp.h["doc_index"]["bytes"]}
         if args.format == 3:
-            stats[name].update(format=3, segment=args.segment, model_bytes=tp.h["model_bytes"],
+            stats[name].update(format=3, segment=tp.h["segment"], model_bytes=tp.h["model_bytes"],
                                model=tp.h["model"])
         if name == "train" and "dedup" in stats:
             stats["dedup"]["train_tokens_after"] = n

@@ -268,10 +268,10 @@ class ContextModel:
         body = zstd.ZstdDecompressor().decompress(bytes(buf[hs:]), max_output_size=blen)
         vals = leb128_decode(body, V + n1 + V + nctx + nctx + n2).astype(np.int64)
         rank_to_tok = np.asarray(rank_to_tok, np.int64)
-        len1, gs1 = vals[:V], vals[V:V + n1]
+        len1, gs1 = vals[:V].copy(), vals[V:V + n1]     # copies: views would keep all of vals
         p = V + n1
         nb, da, len2, r1 = vals[p:p + V], vals[p + V:p + V + nctx], \
-            vals[p + V + nctx:p + V + 2 * nctx], vals[p + V + 2 * nctx:]
+            vals[p + V + nctx:p + V + 2 * nctx].copy(), vals[p + V + 2 * nctx:]
         ctx_b = np.repeat(np.arange(V), nb)
         st = np.concatenate([[0], np.cumsum(nb)[:-1]])
         grp = np.repeat(st, nb)

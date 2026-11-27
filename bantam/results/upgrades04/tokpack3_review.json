@@ -1,0 +1,326 @@
+{
+ "what": "Adversarial review of TokPack v3 (branch u4-tokpack3, commit 8f88cc8): independent re-measurement",
+ "conditions": "same 4-core shared sandbox, OMP_NUM_THREADS=1, one process at a time; TMP/train.npy and TMP/val.npy decoded from the v2 packs with the ORIGINAL 0.3.0 reader (git show 93e1fcd:bantam/bantamtrain/data/tokpack.py); blake2b-128 train 14570c946290661aff9b32abc0edef46, val e554ddaa0f76f4a2422f89ac9e2d3067",
+ "versions": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "zstandard": "0.25.0",
+  "libzstd": "1.5.7"
+ },
+ "train_rerun": {
+  "command": "/usr/local/bin/python3 experiments/tokpack3_eval.py --src TMP/train.npy --v2 /home/user/data/tinystories/tok4k/train.tokpack --work TMP/work_train --out TMP/out/rv_train.json --reps 3",
+  "tokens": 116765743,
+  "versions": {
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "zstandard": "0.25.0",
+   "libzstd": "1.5.7"
+  },
+  "conditions": "4-core shared CPU sandbox, OMP_NUM_THREADS=1, single process; timings are wall clock, list = repeats",
+  "v3": {
+   "segment": 128,
+   "model_tokens": 33554432,
+   "model_opts": {
+    "min_ctx": 8,
+    "min_count2": 2
+   },
+   "payload_bytes": 73636941,
+   "file_bytes": 73702534,
+   "model_bytes": 2020492,
+   "dict_bytes": 1048576,
+   "model": {
+    "contexts": 150806,
+    "order2_entries": 1422164,
+    "order1_entries": 373926,
+    "hash_bits": 21,
+    "sample_tokens": 33554432
+   },
+   "bits_per_token": 5.045105806417898,
+   "file_bits_per_token": 5.049599795720908,
+   "ratio_vs_uint16": 3.1713903759255833,
+   "exact_round_trip": true,
+   "write_seconds": 210.9126205444336,
+   "verify_seconds": 6.197678327560425,
+   "peak_rss_mb_after_write": 910.41796875,
+   "speed": {
+    "single_chunk_Mtok_s": [
+     8.25241281957601,
+     8.299549912172024,
+     7.989298940232314
+    ],
+    "long_read_Mtok_s": [
+     19.799173819389512,
+     18.4805315135733,
+     21.335255110230737
+    ],
+    "batch16x260_read_ms": [
+     31.585883843717966,
+     31.583215781324725,
+     31.943362875040293
+    ],
+    "batch16x260_read_many_ms": [
+     2.856595843809373,
+     2.7454972187115345,
+     2.7257539687752796
+    ],
+    "stream256_Mtok_s": [
+     20.13825938087468,
+     20.13074392765169,
+     19.954631688206817
+    ]
+   }
+  },
+  "v2": {
+   "file": "/home/user/data/tinystories/tok4k/train.tokpack",
+   "payload_bytes": 87199918,
+   "file_bytes": 87265338,
+   "bits_per_token": 5.974349377453968,
+   "file_bits_per_token": 5.97883151396553,
+   "speed": {
+    "single_chunk_Mtok_s": [
+     26.759809062568458,
+     27.300538976231625,
+     27.388567755058556
+    ],
+    "long_read_Mtok_s": [
+     26.64560076121106,
+     26.561883514651647,
+     26.896333592288006
+    ],
+    "batch16x260_read_ms": [
+     9.768779125010951,
+     9.817662374985048,
+     9.751005031148452
+    ],
+    "batch16x260_read_many_ms": [
+     9.754299343740058,
+     9.920628375084561,
+     11.939715000039541
+    ],
+    "stream256_Mtok_s": [
+     21.790132608627086,
+     24.49335027342027,
+     24.39286482643703
+    ]
+   }
+  },
+  "v3_vs_v2_size": 0.8444611266721604,
+  "peak_rss_mb": 910.41796875
+ },
+ "val_rerun": {
+  "command": "/usr/local/bin/python3 experiments/tokpack3_eval.py --src TMP/val.npy --v2 /home/user/data/tinystories/tok4k/val.tokpack --work TMP/work_val --out TMP/out/rv_val.json --no_speed",
+  "tokens": 4884029,
+  "versions": {
+   "python": "3.13.18",
+   "numpy": "2.5.3",
+   "zstandard": "0.25.0",
+   "libzstd": "1.5.7"
+  },
+  "conditions": "4-core shared CPU sandbox, OMP_NUM_THREADS=1, single process; timings are wall clock, list = repeats",
+  "v3": {
+   "segment": 128,
+   "model_tokens": 33554432,
+   "model_opts": {
+    "min_ctx": 8,
+    "min_count2": 2
+   },
+   "payload_bytes": 3687328,
+   "file_bytes": 3698289,
+   "model_bytes": 540544,
+   "dict_bytes": 332477,
+   "model": {
+    "contexts": 48504,
+    "order2_entries": 329337,
+    "order1_entries": 140347,
+    "hash_bits": 19,
+    "sample_tokens": 4884029
+   },
+   "bits_per_token": 6.039813440911182,
+   "file_bits_per_token": 6.057767470258674,
+   "ratio_vs_uint16": 2.649088445616989,
+   "exact_round_trip": true,
+   "write_seconds": 58.17229962348938,
+   "verify_seconds": 0.30240917205810547,
+   "peak_rss_mb_after_write": 184.0625
+  },
+  "v2": {
+   "file": "/home/user/data/tinystories/tok4k/val.tokpack",
+   "payload_bytes": 3981759,
+   "file_bytes": 3992551,
+   "bits_per_token": 6.522089037554855,
+   "file_bits_per_token": 6.539766246269218
+  },
+  "v3_vs_v2_size": 0.9260550425075953,
+  "peak_rss_mb": 184.0625
+ },
+ "train_independent_checks": {
+  "tokens": 116765743,
+  "file_bytes": 73702534,
+  "file_bits_per_token": 5.049599795720908,
+  "payload_bits_per_token": 5.045105806417898,
+  "uint16_ratio_file": 3.1685679355339396,
+  "chunks_mismatched_single_path": 0,
+  "single_path_seconds": 16.0013689994812,
+  "scalar_ref_chunks": [
+   0,
+   1,
+   395,
+   1604,
+   4119,
+   4450,
+   4872,
+   5525,
+   5939,
+   6389,
+   6726,
+   7126
+  ],
+  "scalar_ref_mismatched": 0,
+  "scalar_ref_code_mix": {
+   "order2_hit": 0.8887557275173956,
+   "order1_hit": 0.09258560927354158,
+   "global": 0.01865866320906278
+  },
+  "read_many_mismatched_batches": 0,
+  "method": "every chunk decoded one at a time through the non-batched path; a pure-Python decoder written from the format description (own LEB128, own Knuth hash, list lookups) on 12 chunks incl. first and last; 40 read_many batches with lengths 1..40000 starting near chunk borders"
+ },
+ "entropy_independent": {
+  "H0_full": 8.660224746033975,
+  "H1_full": 5.185976787189663,
+  "H2_first16M": 3.678285191011377,
+  "peak_rss_mb": 1354.5546875,
+  "method": "dense 4096x4096 bigram bincount for H1 (full train); sort-based trigram counts for H2 (first 2^24 tokens)"
+ },
+ "unbacked_doc_claims_remeasured": {
+  "train_first_4194304": {
+   "v2": {
+    "payload_bytes": 3435810,
+    "file_bytes": 3446258,
+    "bits_per_token": 6.553287506103516,
+    "exact": true,
+    "model_bytes": 0,
+    "dict_bytes": 285285,
+    "write_seconds": 61.913325548172
+   },
+   "v3": {
+    "payload_bytes": 3193130,
+    "file_bytes": 3203747,
+    "bits_per_token": 6.090412139892578,
+    "exact": true,
+    "model_bytes": 483862,
+    "dict_bytes": 285285,
+    "write_seconds": 54.63641047477722
+   }
+  },
+  "zipf_iid_120000_v1000": {
+   "v2": {
+    "payload_bytes": 120524,
+    "file_bytes": 122788,
+    "bits_per_token": 8.034933333333333,
+    "exact": true,
+    "model_bytes": 0,
+    "dict_bytes": 0,
+    "write_seconds": 0.022089004516601562
+   },
+   "v3": {
+    "payload_bytes": 137308,
+    "file_bytes": 139735,
+    "bits_per_token": 9.153866666666667,
+    "exact": true,
+    "model_bytes": 18721,
+    "dict_bytes": 0,
+    "write_seconds": 0.06590604782104492
+   }
+  },
+  "command": "tokpack.write(..., version=2/3) defaults, level 19; Zipf as in the golden test (rng 123, p ~ 1/k, vocab 1000)",
+  "doc_said": {
+   "4M piece": "6.11 vs 6.57 bits/token",
+   "zipf": "139 vs 124 KB"
+  }
+ },
+ "v2_read_many_zstd_share": {
+  "v2_zstd_only_ms_per_batch": [
+   1.0436299062348553,
+   0.9563901874116709,
+   0.9505921874506384
+  ],
+  "v2_read_many_ms_per_batch": [
+   11.77615215624428,
+   11.452389156261233,
+   11.5186144062136
+  ],
+  "method": "16 random 260-token windows x 32 batches, cold cache, zstd decompress of the 16 chunks only vs full v2 read_many"
+ },
+ "reader_ram_tracemalloc": {
+  "before_fix": {
+   "v3": {
+    "retained_MB_after_one_read_cache_cleared": 65.42,
+    "peak_MB": 104.26
+   },
+   "v2": {
+    "retained_MB_after_one_read_cache_cleared": 2.17,
+    "peak_MB": 2.55
+   }
+  },
+  "after_fix": {
+   "v3": {
+    "retained_MB_after_one_read_cache_cleared": 49.830684,
+    "peak_MB": 105.522751
+   },
+   "v2": {
+    "retained_MB_after_one_read_cache_cleared": 2.167078,
+    "peak_MB": 2.554166
+   }
+  },
+  "method": "tracemalloc around TokPack open + one read + cache clear (numpy reports its buffers to tracemalloc); the engineer's 44.7 MB was a sum of model array nbytes, which missed that len1/len2 were views pinning the whole 17 MB decoded value buffer"
+ },
+ "segment_longer_than_chunk": {
+  "case": "val[:400000], chunk 1024, level 3",
+  "segment_1024": {
+   "payload_bytes": 378550,
+   "full_read_s": 0.292
+  },
+  "segment_65536_before_fix": {
+   "payload_bytes": 378550,
+   "full_read_s": 16.98,
+   "read_many_s": 0.696
+  },
+  "note": "same bytes (the transform restarts at every chunk anyway) but readers decoded 64x-padded lanes; fixed: the writer stores min(segment, chunk), readers clamp"
+ },
+ "default_v2_writer_byte_identical": {
+  "golden_cases": "both GOLDEN_V2 cases + the real val split at defaults (level 19, 1 MB dict, eos 0)",
+  "result": "sha256 identical between 0.3.0 (93e1fcd) tokpack.py and this branch",
+  "val_sha256": "a3ff3518520faa5d97c682bbd9b4ca423a3042c5a63c86b27ad0ea807572fbdb"
+ },
+ "val_independent_checks": {
+  "tokens": 4884029,
+  "file_bytes": 3698289,
+  "file_bits_per_token": 6.057767470258674,
+  "payload_bits_per_token": 6.039813440911182,
+  "uint16_ratio_file": 2.6412370693582896,
+  "chunks_mismatched_single_path": 0,
+  "single_path_seconds": 0.8642654418945312,
+  "scalar_ref_chunks": [
+   0,
+   1,
+   16,
+   67,
+   170,
+   182,
+   200,
+   229,
+   247,
+   263,
+   274,
+   298
+  ],
+  "scalar_ref_mismatched": 0,
+  "scalar_ref_code_mix": {
+   "order2_hit": 0.8013540790117754,
+   "order1_hit": 0.16586092915559808,
+   "global": 0.03278499183262659
+  },
+  "read_many_mismatched_batches": 0
+ },
+ "verifier_command": "OMP_NUM_THREADS=1 python3 experiments/tokpack3_verify.py TMP/work_{train,val}/v3.tokpack TMP/{train,val}.npy OUT.json"
+}

@@ -519,7 +519,7 @@ itself.
 | `--chunk` | 16384 | tokens per compressed chunk |
 | `--level` | 19 | zstd level |
 | `--format` | 2 | TokPack format: 2, or 3 for the context-rank transform (experimental; about 15 % smaller on TinyStories, see METHOD.md §9.1) |
-| `--segment` | 128 | `--format 3`: tokens per independently decodable segment (smaller decodes faster, larger is smaller) |
+| `--segment` | 128 | `--format 3`: tokens per independently decodable segment (smaller decodes faster, larger is smaller; at most `--chunk`, larger values are stored as `--chunk`) |
 | `--model_tokens` | 33554432 | `--format 3`: tokens of each split the context model is built from (held in RAM while packing) |
 
 ```bash
