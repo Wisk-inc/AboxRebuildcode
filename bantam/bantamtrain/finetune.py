@@ -41,6 +41,7 @@ import torch.distributed as dist
 import torch.nn as nn
 import torch.nn.functional as F
 
+from . import actmem as _actmem
 from . import lora as _lora
 from . import qweights as _qw
 from .device import DutyCycleLimiter, auto_precision, describe, setup_runtime
@@ -950,6 +951,14 @@ def main(argv=None):
                     help="with --quant: load and quantize tensor by tensor (qweights.load_quantized)")
     ap.add_argument("--eval_only", type=int, default=0, help="evaluate the held-out loss and exit")
     ap.add_argument("--grad_ckpt", type=int, default=0)
+    ap.add_argument("--act_bits", type=int, default=0, choices=[0, 8, 4],
+                    help="store the activations saved for backward in the MLP and attention-input "
+                         "regions in this many bits (bantamtrain.actmem); 0 = off. Not with --grad_ckpt")
+    ap.add_argument("--act_offload", type=int, default=0,
+                    help="1: keep those saved activations in pinned CPU memory until backward (CUDA)")
+    ap.add_argument("--act_scope", default="mlp_attn", choices=["mlp_attn", "block"],
+                    help="mlp_attn: MLPs + attention projection inputs; block (experimental): "
+                         "whole decoder layers, norms too")
     ap.add_argument("--ce_chunk", type=int, default=2048)
     ap.add_argument("--eval_every", type=int, default=50, help="0: evaluate only at step 0 and the end")
     ap.add_argument("--device", default="auto")
@@ -979,6 +988,8 @@ def main(argv=None):
         ap.error("--dora / --lora_plus need --lora > 0")
     if args.resume and args.eval_only:
         ap.error("--resume continues training; --eval_only does not train")
+    if (args.act_bits or args.act_offload) and args.grad_ckpt:
+        ap.error("--act_bits / --act_offload do not combine with --grad_ckpt")
     if not args.duty > 0:
         ap.error(f"--duty must be in (0, 1], got {args.duty}")
     if args.examples_per_step < 0:
@@ -1052,6 +1063,7 @@ def main(argv=None):
               "--grad_ckpt is ignored", flush=True)
     model.to(rt.device)
     model.train()
+    act = None if args.eval_only else _actmem.from_args(model, args)   # --act_bits / --act_offload
     trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)
     params = [p for p in model.parameters() if p.requires_grad]
 
@@ -1278,6 +1290,8 @@ def main(argv=None):
         log["train_time"] = t_train
         log["train_cpu_time"] = cpu_train
         log["optimizer_state_bytes"] = state_bytes(opt)      # allocated lazily at step 1
+        if act is not None:
+            log["act_mem"] = act.describe()
         log["final_eval_loss"] = log["evals"][-1]["eval_loss"]
         _fix_eos(model, tok, template)
         tok.save_pretrained(args.out)            # the chat template and eos the adapters were trained with

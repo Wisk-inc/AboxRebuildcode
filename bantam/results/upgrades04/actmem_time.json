@@ -1,0 +1,47 @@
+{
+ "command": "python3 experiments/actmem_eval.py time --repeats 3 --steps 5",
+ "versions": {
+  "torch": "2.15.0+cpu",
+  "transformers": "5.24.0",
+  "python": "3.13.18",
+  "threads": 1,
+  "machine": "x86_64"
+ },
+ "what": "wall time of one ZoomGPT training step (batch 16 x 256, Muon, 1 thread) on the shared 4-core machine; interleaved repeats",
+ "steps_per_repeat": 5,
+ "repeats": 3,
+ "results": {
+  "bits0": {
+   "median_step_s": 2.279618646000017,
+   "per_repeat_median_s": [
+    2.316929666998476,
+    2.257216519001304,
+    2.279618646000017
+   ],
+   "min_s": 2.106686663999426,
+   "max_s": 2.5406594980013324
+  },
+  "bits8": {
+   "median_step_s": 2.4975112389984133,
+   "per_repeat_median_s": [
+    2.7753558210006304,
+    2.5860075780001353,
+    2.353717948999474
+   ],
+   "min_s": 2.337429451999924,
+   "max_s": 2.7895640159986215,
+   "slowdown_vs_exact": 1.0955829140021847
+  },
+  "bits4": {
+   "median_step_s": 3.0299072720008553,
+   "per_repeat_median_s": [
+    3.1768870300002163,
+    2.9722261229999276,
+    2.978695174000677
+   ],
+   "min_s": 2.8532336210009817,
+   "max_s": 3.2079793560005783,
+   "slowdown_vs_exact": 1.3291290090635768
+  }
+ }
+}

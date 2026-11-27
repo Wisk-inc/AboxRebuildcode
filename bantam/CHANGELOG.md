@@ -14,6 +14,18 @@ commit instead.
 Every measured number in this file comes from one CPU-only sandbox (4 cores, 16 GB RAM,
 PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
 
+## [Unreleased]
+
+### Added
+
+- **Compressed saved activations** (`bantamtrain.actmem`; `--act_bits 8|4`, `--act_offload`,
+  `--act_scope` in `bantam pretrain` and `bantam finetune`, all off by default). The tensors
+  autograd saves inside the MLPs and at the attention-projection inputs are kept in
+  8 or 4 bits through saved-tensor hooks; the forward pass stays exact. Measured on CPU:
+  saved block activations 1.58x smaller for ZoomGPT and 2.17x for SmolLM2-135M LoRA at
+  8 bits; 8-bit pretraining loss 2.7351 vs the 2.737 +- 0.012 Muon baseline (no measurable
+  change); +10 % step time. See [docs/METHOD.md §16](docs/METHOD.md).
+
 ## [0.3.0] - 2026-11-26
 
 ### Highlights

@@ -35,6 +35,7 @@ import time  # noqa: E402
 
 import numpy as np  # noqa: E402
 
+from .. import actmem  # noqa: E402
 from ..data import open_tokens as open_tokens_any  # noqa: E402
 from ..data.tokpack import TokPack  # noqa: E402
 from ..device import (PRECISIONS, DutyCycleLimiter, describe,  # noqa: E402
@@ -343,6 +344,7 @@ def auto_micro_batch(args, vocab, sched, rt):
         if args.param_dtype == "bf16":
             m = m.to(torch.bfloat16)
         o = build_optimizer(m, args.optim, args.lr, args.wd, state_bits=args.state_bits, ns=args.ns)
+        actmem.from_args(m, args)
         for k in ks:
             nb = stage_batch(b, k, args.batch_scale, args.batch_scale_k)
             x = torch.randint(0, vocab, (nb, args.seq + k), device=rt.device)
@@ -391,6 +393,16 @@ def build_parser():
                          "at a time (logits recomputed in backward), so the (batch, seq, vocab) "
                          "logits are never materialized; same loss up to fp32 summation order. "
                          "0 = off (default); e.g. 2048. Not used by --out_mode bag at k > 1")
+    ap.add_argument("--act_bits", type=int, default=0, choices=[0, 8, 4],
+                    help="store the activations saved for backward in the MLP and attention-input "
+                         "regions in this many bits (bantamtrain.actmem: forward exact, gradient "
+                         "approximate); 0 = off (default). Not with --grad_ckpt / --compile")
+    ap.add_argument("--act_offload", type=int, default=0,
+                    help="1: keep those saved activations in pinned CPU memory until backward "
+                         "(CUDA only; with --act_bits 0 they are offloaded uncompressed)")
+    ap.add_argument("--act_scope", default="mlp_attn", choices=["mlp_attn", "block"],
+                    help="what --act_bits / --act_offload cover: mlp_attn (MLPs + attention "
+                         "projection inputs) or block (experimental: whole blocks, norms too)")
     ap.add_argument("--accum", type=int, default=1, help="gradient accumulation steps")
     ap.add_argument("--auto_batch", action="store_true",
                     help="GPU: split batch*accum into the largest micro-batch that fits in memory "
@@ -471,6 +483,8 @@ def main(argv=None):
             ap.error(f"--{flag} must be positive")
     if args.save_every_eval and not args.save:
         ap.error("--save_every_eval needs --save (the eval checkpoints are named after it)")
+    if (args.act_bits or args.act_offload) and (args.grad_ckpt or args.compile):
+        ap.error("--act_bits / --act_offload do not combine with --grad_ckpt or --compile")
     try:
         sched = ZoomSchedule.parse(args.zoom)
     except (ValueError, AssertionError) as e:
@@ -558,6 +572,7 @@ def main(argv=None):
     model = build_model(args, meta["vocab_size"], bool(args.grad_ckpt)).to(rt.device)
     if args.param_dtype == "bf16":
         model = model.to(torch.bfloat16)
+    act = actmem.from_args(model, args)          # --act_bits / --act_offload (None: off)
     n_params = sum(p.numel() for p in model.parameters())
     params = list(model.parameters())
     opt = build_optimizer(model, args.optim, args.lr, args.wd, state_bits=args.state_bits,
@@ -753,6 +768,8 @@ def main(argv=None):
                                        else evaluate(model, val, args, rt, args.eval_seqs))
     log["optimizer_state_bytes"] = state_bytes(opt)
     log["param_bytes"] = sum(p.numel() * p.element_size() for p in model.parameters())
+    if act is not None:
+        log["act_mem"] = act.describe()
     write_json(json_path, log)
     print(f"[{args.name}] final val={log['final_val_loss']:.4f} tokens={tokens/1e6:.1f}M "
           f"steps={step} train_time={train_time:.0f}s", flush=True)

@@ -172,6 +172,9 @@ transfer to Muon runs.
 | `--batch` | 16 | sequences per step (per process) |
 | `--accum` | 1 | gradient accumulation steps |
 | `--grad_ckpt` | 0 | 1: activation checkpointing per block |
+| `--act_bits` | 0 | 8 or 4: keep the activations saved for backward inside the MLPs and at the attention-projection inputs in 8 / 4 bits (blockwise, `bantamtrain.actmem`); the forward pass and the loss are exact, the gradient is approximate. 0 = off. Not with `--grad_ckpt` or `--compile`. See [METHOD.md §16](METHOD.md#16-compressed-saved-activations---act_bits) |
+| `--act_offload` | 0 | 1: keep those saved activations in pinned CPU memory until backward (CUDA only, untested; does nothing on CPU). With `--act_bits 0` they are offloaded uncompressed |
+| `--act_scope` | mlp_attn | what `--act_bits` / `--act_offload` cover: `mlp_attn` (the MLPs and the attention-projection inputs) or `block` (experimental: whole blocks, so the norms' saved inputs too; the attention kernel's tensors stay exact) |
 | `--ce_chunk N` | 0 | chunked cross-entropy: compute the loss over N positions at a time and recompute their logits in backward, so the full (batch, seq, vocab) logits are never built (for example 2048; 0 = off). Same loss up to fp32 summation order; one extra head matmul in backward (counted in `model_flops_exact`, not in the budget). `--out_mode bag` at k > 1 is not chunked |
 | `--auto_batch` | off | GPU only: split `batch x accum` into the largest micro-batch that fits, keeping the effective batch, schedule and data order. On CPU it prints a note and does nothing |
 
@@ -293,6 +296,9 @@ lines for chat data.
 | `--embed_quant` | `8` | embeddings and output head: `8` (int8), `same` as `--quant`, or `none` (float) |
 | `--low_ram` | 0 | 1 (with `--quant`): load and quantize tensor by tensor, never holding the float model. Needs `.safetensors` weights: with `pytorch_model.bin` only, it warns and loads the float model first (`report.quant.low_ram` is `false` in `log.json`; transformers loads `.bin` weights only on torch >= 2.6) |
 | `--grad_ckpt` | 0 | 1: activation checkpointing. Recommended with `--quant` (a note is printed otherwise) |
+| `--act_bits` | 0 | 8 or 4: compressed saved activations in the MLPs and at the attention-projection inputs (LoRA layers included), as in `bantam pretrain`. Not with `--grad_ckpt` |
+| `--act_offload` | 0 | 1: offload those saved activations to pinned CPU memory (CUDA only, untested) |
+| `--act_scope` | mlp_attn | `mlp_attn` or `block` (experimental: whole decoder layers, norms included), as in `bantam pretrain` |
 | `--ce_chunk` | 2048 | chunked cross-entropy: tokens per chunk, so the full logits are never built |
 
 **Optimizer and schedule**

@@ -1,0 +1,255 @@
+{
+ "command": "python3 experiments/actmem_eval.py rss --repeats 2",
+ "versions": {
+  "torch": "2.15.0+cpu",
+  "transformers": "5.24.0",
+  "python": "3.13.18",
+  "threads": 1,
+  "machine": "x86_64"
+ },
+ "what": "peak RSS (ru_maxrss) of a fresh process doing one fwd+bwd; peak_minus_before_fwd = the growth during fwd+bwd (activations, gradients, transient buffers); [min, max] over repeats",
+ "rows": [
+  {
+   "model": "zoomgpt",
+   "batch": 4,
+   "seq": 1024,
+   "bits": 0,
+   "scope": "mlp_attn",
+   "rep": 0,
+   "before_fwd_kib": 253644,
+   "peak_kib": 1028900
+  },
+  {
+   "model": "zoomgpt",
+   "batch": 4,
+   "seq": 1024,
+   "bits": 8,
+   "scope": "mlp_attn",
+   "rep": 0,
+   "before_fwd_kib": 253316,
+   "peak_kib": 907832
+  },
+  {
+   "model": "zoomgpt",
+   "batch": 4,
+   "seq": 1024,
+   "bits": 4,
+   "scope": "mlp_attn",
+   "rep": 0,
+   "before_fwd_kib": 253492,
+   "peak_kib": 831180
+  },
+  {
+   "model": "zoomgpt",
+   "batch": 4,
+   "seq": 1024,
+   "bits": 8,
+   "scope": "block",
+   "rep": 0,
+   "before_fwd_kib": 253668,
+   "peak_kib": 827428
+  },
+  {
+   "model": "zoomgpt",
+   "batch": 4,
+   "seq": 1024,
+   "bits": 0,
+   "scope": "mlp_attn",
+   "rep": 1,
+   "before_fwd_kib": 253660,
+   "peak_kib": 1037116
+  },
+  {
+   "model": "zoomgpt",
+   "batch": 4,
+   "seq": 1024,
+   "bits": 8,
+   "scope": "mlp_attn",
+   "rep": 1,
+   "before_fwd_kib": 253628,
+   "peak_kib": 904124
+  },
+  {
+   "model": "zoomgpt",
+   "batch": 4,
+   "seq": 1024,
+   "bits": 4,
+   "scope": "mlp_attn",
+   "rep": 1,
+   "before_fwd_kib": 253244,
+   "peak_kib": 840704
+  },
+  {
+   "model": "zoomgpt",
+   "batch": 4,
+   "seq": 1024,
+   "bits": 8,
+   "scope": "block",
+   "rep": 1,
+   "before_fwd_kib": 253644,
+   "peak_kib": 823292
+  },
+  {
+   "model": "smollm2_lora_bf16",
+   "batch": 1,
+   "seq": 512,
+   "bits": 0,
+   "scope": "mlp_attn",
+   "rep": 0,
+   "before_fwd_kib": 473372,
+   "peak_kib": 1395072
+  },
+  {
+   "model": "smollm2_lora_bf16",
+   "batch": 1,
+   "seq": 512,
+   "bits": 8,
+   "scope": "mlp_attn",
+   "rep": 0,
+   "before_fwd_kib": 472868,
+   "peak_kib": 1266520
+  },
+  {
+   "model": "smollm2_lora_bf16",
+   "batch": 1,
+   "seq": 512,
+   "bits": 4,
+   "scope": "mlp_attn",
+   "rep": 0,
+   "before_fwd_kib": 473120,
+   "peak_kib": 1194076
+  },
+  {
+   "model": "smollm2_lora_bf16",
+   "batch": 1,
+   "seq": 512,
+   "bits": 8,
+   "scope": "block",
+   "rep": 0,
+   "before_fwd_kib": 472892,
+   "peak_kib": 1221604
+  },
+  {
+   "model": "smollm2_lora_bf16",
+   "batch": 1,
+   "seq": 512,
+   "bits": 0,
+   "scope": "mlp_attn",
+   "rep": 1,
+   "before_fwd_kib": 473544,
+   "peak_kib": 1393100
+  },
+  {
+   "model": "smollm2_lora_bf16",
+   "batch": 1,
+   "seq": 512,
+   "bits": 8,
+   "scope": "mlp_attn",
+   "rep": 1,
+   "before_fwd_kib": 472772,
+   "peak_kib": 1258464
+  },
+  {
+   "model": "smollm2_lora_bf16",
+   "batch": 1,
+   "seq": 512,
+   "bits": 4,
+   "scope": "mlp_attn",
+   "rep": 1,
+   "before_fwd_kib": 473060,
+   "peak_kib": 1190552
+  },
+  {
+   "model": "smollm2_lora_bf16",
+   "batch": 1,
+   "seq": 512,
+   "bits": 8,
+   "scope": "block",
+   "rep": 1,
+   "before_fwd_kib": 473488,
+   "peak_kib": 1217848
+  }
+ ],
+ "summary": {
+  "smollm2_lora_bf16_bits0": {
+   "peak_gib": [
+    1.3285636901855469,
+    1.3304443359375
+   ],
+   "peak_minus_before_fwd_gib": [
+    0.8769569396972656,
+    0.8790016174316406
+   ]
+  },
+  "smollm2_lora_bf16_bits8": {
+   "peak_gib": [
+    1.200164794921875,
+    1.2078475952148438
+   ],
+   "peak_minus_before_fwd_gib": [
+    0.7492942810058594,
+    0.7568855285644531
+   ]
+  },
+  "smollm2_lora_bf16_bits4": {
+   "peak_gib": [
+    1.1353988647460938,
+    1.1387596130371094
+   ],
+   "peak_minus_before_fwd_gib": [
+    0.6842536926269531,
+    0.6875572204589844
+   ]
+  },
+  "smollm2_lora_bf16_bits8_block": {
+   "peak_gib": [
+    1.1614303588867188,
+    1.1650123596191406
+   ],
+   "peak_minus_before_fwd_gib": [
+    0.7098770141601562,
+    0.7140274047851562
+   ]
+  },
+  "zoomgpt_bits0": {
+   "peak_gib": [
+    0.9812355041503906,
+    0.9890708923339844
+   ],
+   "peak_minus_before_fwd_gib": [
+    0.7393417358398438,
+    0.747161865234375
+   ]
+  },
+  "zoomgpt_bits8": {
+   "peak_gib": [
+    0.8622398376464844,
+    0.8657760620117188
+   ],
+   "peak_minus_before_fwd_gib": [
+    0.620361328125,
+    0.6241950988769531
+   ]
+  },
+  "zoomgpt_bits4": {
+   "peak_gib": [
+    0.7926750183105469,
+    0.8017578125
+   ],
+   "peak_minus_before_fwd_gib": [
+    0.5509262084960938,
+    0.5602455139160156
+   ]
+  },
+  "zoomgpt_bits8_block": {
+   "peak_gib": [
+    0.7851524353027344,
+    0.7890968322753906
+   ],
+   "peak_minus_before_fwd_gib": [
+    0.5432586669921875,
+    0.54718017578125
+   ]
+  }
+ }
+}
