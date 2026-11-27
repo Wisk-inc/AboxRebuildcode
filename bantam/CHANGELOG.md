@@ -24,9 +24,9 @@ PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
   m use a dynamic-exponent map with B128 blocks, and v uses a linear map without
   zero, rank-1 normalized. On the 5.8M model the optimizer state is 0.63 B/param
   for Muon (8-bit: 1.20) and 1.05 for AdamW (8-bit: 2.05). Checkpoints are
-  weights_only and resume is exact. With Muon it costs loss here: +0.048 at the
-  6.8e13 protocol budget against 32-bit (2.785 vs 2.737 ± 0.012), where 8-bit
-  costs nothing measurable. Details and measurements are in
+  weights_only and resume is exact. With Muon it costs loss here: +0.040 at the
+  6.8e13 protocol budget against 32-bit (2.777, mean of 2 seeds, vs 2.737 ±
+  0.012), where 8-bit costs nothing measurable. Details and measurements are in
   [METHOD §3.1](docs/METHOD.md#31-4-bit-state---state_bits-4-experimental).
   `bantam memory --opt4bit` adds the matching scoreboard row. The default
   32-/8-bit paths and the formats of existing checkpoints are unchanged.

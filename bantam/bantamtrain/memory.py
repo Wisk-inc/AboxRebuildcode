@@ -223,8 +223,8 @@ def scoreboard(params=5e9, d=0, vocab=32000, seq=2048, gpu_gb=96.0, peak_tflops=
             "muon_ns_flops_per_step": ns_step, "global_batch_tokens": global_batch_tokens}
 
 
-OPT4BIT_NOTE = ("days assume row 5's loss; at 5.8M params 4-bit Muon state lost 0.048 val "
-                "loss at full budget (docs/METHOD.md 3.1)")
+OPT4BIT_NOTE = ("days assume row 5's loss; at 5.8M params 4-bit Muon state lost 0.04 val "
+                "loss at full budget (2 seeds, docs/METHOD.md 3.1)")
 
 
 def finetune_table(N, d, L, seq, micro, gpu_gb, lora_r=16, overhead_gb=2.0, act_factor=1.0,

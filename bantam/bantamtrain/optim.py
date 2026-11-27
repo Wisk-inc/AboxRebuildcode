@@ -425,13 +425,14 @@ class AdamWLowMem(_ChunkedOptimizer):
                 pf, gf, n = w.view(-1), p.grad.reshape(-1), p.numel()
                 for ci, s in enumerate(range(0, n, self.chunk)):
                     e = min(s + self.chunk, n)
-                    gen = self._rng(group, p, index, t, ci) if (sr or v_sr_p) else None
                     g = gf[s:e].float()
                     m, v = self._get(st["m"], s, e), self._get(st["v"], s, e)
                     m.lerp_(g, 1 - b1)
                     v.mul_(b2).addcmul_(g, g, value=1 - b2)
                     mgen = self._rng(group, p, index, t, ci, stream=2) if m_sr else None
                     self._put(st["m"], m, s, m_sr, mgen)
+                    # seeded after m's codes: _rng reseeds one generator per device
+                    gen = self._rng(group, p, index, t, ci) if (sr or v_sr_p) else None
                     if rank1:
                         st["v"].observe(v, s)
                     else:

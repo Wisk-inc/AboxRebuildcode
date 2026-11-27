@@ -592,14 +592,17 @@ as in §3. Results are in `results/upgrades04/opt4bit_*.json`, collected in
 |---|---|---|---|---|---|
 | Muon, lr 1.6e-2 | 1.5e13 | 3.572 | 3.575 | 3.638 | 3.681 |
 | AdamW, lr 1e-3 | 1.5e13 | 4.482 (§3, 0.2) | 4.483; seed 1: 4.391 | 4.454; seed 1: 4.389 | |
-| Muon, lr 1.6e-2 | 6.8e13 | 2.737 ± 0.012 (n=3) | 2.728 (§3: bf16 weights, 0.2) | 2.785 | |
+| Muon, lr 1.6e-2 | 6.8e13 | 2.737 ± 0.012 (n=3) | 2.728 (§3: bf16 weights, 0.2) | 2.785; seed 1: 2.769 | |
 
-With Muon, 4-bit state costs loss here: +0.066 at 1.5e13 and +0.048 at 6.8e13.
-The full-budget gap is about four seed standard deviations. On the periodic eval
-subset it held at every eval from 40% of the budget on, growing from +0.03 to
-+0.06 toward the end, as the LR decays.
+With Muon, 4-bit state costs loss here: +0.066 at 1.5e13 and, at 6.8e13, +0.048
+on seed 0 and +0.044 on seed 1 against the 32-bit run of the same seed
+(`opt4bit_review_full_muon4_s1.json`, from the review). The two-seed mean, 2.777,
+is 0.040 above the three-seed 32-bit mean, about three seed standard deviations.
+On the periodic eval subset 4-bit was behind at all ten evals of both seeds:
++0.03 to +0.07 early, +0.03 at 40-50% of the budget, then widening to +0.05-0.06
+at the end as the LR decays.
 Interpolating the 32-bit runs log-linearly between 1.5e13 and 6.8e13, the 32-bit
-baseline reaches 2.785 with about 0.92x the compute. That estimate is rough: two
+baseline reaches 2.777 with about 0.93x the compute. That estimate is rough: two
 points and two eval subsets. The 8-bit state costs nothing measurable.
 
 AdamW at lr 1e-3 is far from converged at 1.5e13. There, 4-bit matched 8-bit:
@@ -620,11 +623,11 @@ codes and took 518 and 422 ms per step. Their train time was 204 / 213 / 232 s f
 Peak RSS of a fresh process holding a model with gradients, after building the
 optimizer and taking 3 steps, was measured with `ru_maxrss`
 (`results/upgrades04/opt4bit_rss*.json`). At 5.8M parameters, every bit width
-lands at 390-404 MB: the 3 MB saved is below the step temporaries and the
-repeat noise (±5-10 MB). At d=768 (45.6M parameters), Muon peaks at 904 / 810
-/ 792 MB for 32 / 8 / 4 bits, and AdamW at 1046 / 838 / 819 MB. Going from 8
-to 4 bits saves 18-19 MB of the 23-44 MiB of state, because the 4-bit encode
-and decode temporaries (O(chunk)) are larger.
+lands at 390-404 MB: the 3-5 MiB of state saved is below the step temporaries
+and the repeat noise (±5-10 MB). At d=768 (45.6M parameters), Muon peaks at 904
+/ 810 / 792 MB for 32 / 8 / 4 bits, and AdamW at 1046 / 838 / 819 MB. Going
+from 8 to 4 bits lowers the peak by 18-19 MB while the state shrinks by 23-44
+MiB, because the 4-bit encode and decode temporaries (O(chunk)) are larger.
 
 Verdict: 4-bit roughly halves the 8-bit optimizer state, but at this scale it is
 not free with Muon. Use it only when about 0.5 B/param decides whether a run
@@ -1315,7 +1318,7 @@ A run whose loss becomes non-finite stops at once, writes its log with status
 - The Polar Express, 8-bit and bf16 runs with 0.3 numerics (the committed
   ones used the 0.2 coefficient list, log map and bf16 evaluation).
 - A tuned LR for Muon on LoRA matrices (the race tried 2e-4 and 1e-3 only).
-- 4-bit optimizer state with more than one seed, with bf16 weights, above 5.8M
+- 4-bit optimizer state with more than two seeds, with bf16 weights, above 5.8M
   parameters, at full budget with AdamW, or in fine-tuning (`bantam finetune`
   and `bantam weather` do not offer `--state_bits 4`).
 - Weather Zoom with batch scaling, and weather results on a held-out

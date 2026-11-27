@@ -275,3 +275,54 @@ def test_fast_code_paths_equal_bucketize():
     x = torch.cat([torch.rand(100_000) * 2 - 1, (DE4[1:] + DE4[:-1]) / 2, DE4])
     assert torch.equal(lowmem.quantize_to_map(x, DE4),
                        torch.bucketize(x, (DE4[1:] + DE4[:-1]) / 2).to(torch.uint8))
+
+
+def _fixed_grad_states(cls, bits, chunk=1 << 22, **kw):
+    """State after 12 steps of fixed gradients at lr 0 (it depends on the gradients only)."""
+    w = torch.nn.Parameter(torch.zeros(512, 300))
+    opt = cls([w], lr=0.0, state_bits=bits, chunk=chunk, **kw)
+    g = torch.Generator().manual_seed(0)
+    rows, cols = torch.rand(512, 1, generator=g) + 0.1, torch.rand(1, 300, generator=g) + 0.1
+    for _ in range(12):
+        w.grad = torch.randn(512, 300, generator=g) * rows * cols
+        opt.step()
+    return {k: (v.get() if isinstance(v, QState) else v).clone()
+            for k, v in opt.state[w].items() if k != "step"}
+
+
+@pytest.mark.parametrize("chunk", [1 << 22, 256 * 9])
+def test_4bit_state_tracks_the_fp32_state(chunk):
+    """The stored 4-bit moments follow the fp32 recurrences (within the 4-bit error; m and
+    the momentum lag because nearest codes freeze), with one chunk or many."""
+    def rel(a, b):
+        return ((a - b).norm() / b.norm()).item()
+    a, b = _fixed_grad_states(AdamWLowMem, 32), _fixed_grad_states(AdamWLowMem, 4, chunk)
+    assert rel(b["v"], a["v"]) < 0.2 and 0.9 < (b["v"] / a["v"]).median().item() < 1.2
+    assert rel(b["m"], a["m"]) < 0.45
+    a, b = _fixed_grad_states(Muon, 32), _fixed_grad_states(Muon, 4, chunk)
+    assert rel(b["buf"], a["buf"]) < 0.5
+
+
+@pytest.mark.parametrize("cls", [AdamWLowMem, Muon])
+def test_stochastic_state_codes_draw_from_their_own_seeded_stream(cls):
+    """state_rounding="stochastic" leaves the global RNG alone, and the weights' rounding
+    noise (bf16) is the same as with nearest codes: one step from the same state gives the
+    same weights (the update uses the fp32 state before it is stored)."""
+    def step(rounding):
+        w0 = torch.randn(512, 300, generator=torch.Generator().manual_seed(0))
+        w = torch.nn.Parameter(w0.to(torch.bfloat16))
+        opt = cls([w], lr=1e-2, state_bits=4, state_rounding=rounding)
+        w.grad = torch.randn(512, 300, generator=torch.Generator().manual_seed(1)).bfloat16()
+        torch.manual_seed(5)
+        before = torch.get_rng_state()
+        opt.step()
+        assert torch.equal(torch.get_rng_state(), before)
+        return w.detach().clone(), opt.state[w]["m" if cls is AdamWLowMem else "buf"].get()
+    (wn, sn), (ws, ss), (ws2, ss2) = step("nearest"), step("stochastic"), step("stochastic")
+    assert torch.equal(wn, ws) and not torch.equal(sn, ss)
+    assert torch.equal(ws, ws2) and torch.equal(ss, ss2)
+
+
+def test_decode_tables_are_cached_per_device():
+    assert lowmem._table("de", torch.device("cpu")) is lowmem._table("de", torch.device("cpu"))
+    assert torch.equal(lowmem._table("linear", torch.device("cpu")), lowmem.byte_table(LINEAR4))

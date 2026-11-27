@@ -279,6 +279,15 @@ def byte_table(qmap):
 _TABLES = {"de": byte_table(DE4), "linear": byte_table(LINEAR4)}
 
 
+def _table(vmap, device):
+    """Decode table of `vmap` on `device`, cached (else every GPU get() copies it from the
+    host and waits for the copy)."""
+    t = _TABLES.get((vmap, device))
+    if t is None:
+        t = _TABLES[(vmap, device)] = _TABLES[vmap].to(device)
+    return t
+
+
 class QState4(QState):
     """A 4-bit buffer (two codes per byte) with QState's get()/set() over element ranges.
 
@@ -368,7 +377,7 @@ class QState4(QState):
         end = self.numel if end is None else end
         n = end - start
         b0, b1 = self._blocks_of(start, n)
-        table = _TABLES[self.vmap].to(self.q.device)
+        table = _table(self.vmap, self.q.device)
         v = table[self.q[b0:b1].long()].view(b1 - b0, self.block)
         if self.rank1:
             v = v.view(-1)[:n].mul_(self._scale(self.r, self.c, start, n))
