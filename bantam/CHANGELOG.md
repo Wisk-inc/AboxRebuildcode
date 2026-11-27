@@ -14,6 +14,21 @@ commit instead.
 Every measured number in this file comes from one CPU-only sandbox (4 cores, 16 GB RAM,
 PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
 
+## [Unreleased]
+
+### Added
+
+- `bantam pretrain --grow 3:0.25,6:0.75` (experimental, off by default): progressive depth
+  growth. The first part of the budget trains the bottom blocks only; then they are copied
+  into the deeper ones (G_stack, Du et al. 2024) and training continues at full depth.
+  FLOPs are charged at the current depth, the LR schedule continues, evals run at the
+  current depth, and resume is exact across the growth step. `--grow_init zero` makes the
+  step function-preserving; `--grow_state keep|copy|reset` picks the optimizer state of
+  the new blocks. Code in `bantamtrain/grow.py`; see docs/METHOD.md §16. Measured on
+  the 5.8M-parameter TinyStories protocol (CPU, 2 seeds each): `--grow 3:0.25,6:0.75`
+  2.664 ± 0.010 vs 2.737 ± 0.012 for the Muon baseline (1.18x compute to match), and
+  with `--recipe best` 2.551 ± 0.007 vs 2.589 ± 0.006 (1.55x vs 1.41x).
+
 ## [0.3.0] - 2026-11-26
 
 ### Highlights

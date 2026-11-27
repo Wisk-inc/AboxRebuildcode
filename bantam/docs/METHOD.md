@@ -39,6 +39,7 @@ Contents
 13. [Runtime details](#13-runtime-details)
 14. [What has not been measured](#14-what-has-not-been-measured)
 15. [Where the code lives](#15-where-the-code-lives)
+16. [Progressive depth growth (experimental)](#16-progressive-depth-growth-experimental)
 
 ---
 
@@ -1216,3 +1217,156 @@ A run whose loss becomes non-finite stops at once, writes its log with status
 | Memory scoreboard | `bantamtrain/memory.py` |
 | Weight files (WeightPack) | `bantamtrain/weightpack.py` |
 | Result tables, compute-to-target | `experiments/summarize.py` |
+
+---
+
+## 16. Progressive depth growth (experimental)
+
+`bantam pretrain --grow 3:0.25,6:0.75` trains only blocks 0-2 for the first 25% of
+the FLOP budget, then copies them into blocks 3-5 and trains all six for the rest.
+A 3-block step costs fewer FLOPs, so the same budget buys more steps and tokens.
+This is model stacking: G_stack of [Du et al. 2024](https://arxiv.org/abs/2405.15319)
+and the progressive stacking of [Gong et al. 2019](https://proceedings.mlr.press/v97/gong19a.html).
+It is off by default. The code is `bantamtrain/grow.py`, a `depth` attribute on
+`ZoomGPT` and a few lines in `cli/pretrain.py`.
+
+### 16.1 How it works
+
+- **One model, a running depth.** The model is built at full depth from the start.
+  `ZoomGPT.depth` is how many blocks `forward()` and `generate()` run, and
+  `flops_per_step` charges that many blocks. The idle blocks get no gradient, so
+  neither Muon nor AdamW touches them: no optimizer state, no weight decay. The
+  optimizer and the checkpoints therefore never change shape. All blocks are
+  initialized as for the full model (output projections at std 0.02/sqrt(2·6)),
+  also while only three of them run.
+- **The growth step.** At the first step whose budget fraction reaches the next
+  stage, block `j` is overwritten with a copy of block `map[j]`. The map repeats
+  the trained stack end to end: 3 → 6 gives `0 1 2 0 1 2`. When the new depth is
+  not a multiple of the old one, the top blocks are repeated once more (4 → 6
+  gives `0 1 2 3 2 3`), because Du et al. found stacking the top or middle of the
+  small model better than stacking its bottom. Du et al. also found the whole
+  stack repeated better than interpolation (each block repeated next to itself,
+  `0 0 1 1 2 2`), so interpolation is not offered.
+- **Weights of the new blocks** (`--grow_init`). `copy` (default) uses exact
+  copies. The grown model is then a different function, and the loss jumps at the
+  growth step (below). `zero` also zeroes each new block's attention and MLP
+  output projections (`proj`, `fc_out`). Each new block then adds nothing to the
+  residual stream, so the grown model computes exactly what the shallow one did
+  (tested bit for bit). This is `copying_zeroL` in
+  [Bu 2025](https://arxiv.org/abs/2511.04981), the one study here that also uses
+  Muon. Du et al. and Gong et al. found that strict function preservation is not
+  needed. Gong et al.'s zero-output variant, with random rather than copied
+  weights, trained much more slowly than stacking.
+- **Optimizer state** (`--grow_state`). `keep` (default): the old parameters
+  keep their Muon momentum and Adam moments; the new ones start empty. This is
+  what MSG does ([Yao et al. 2023](https://arxiv.org/abs/2305.02869)). `copy`
+  gives each new parameter a deep copy of its source's state. `reset` clears all
+  state, as Gong et al. do and as the G_stack code does (it starts a new
+  optimizer). Bu 2025 compared all three with Muon and found similar final losses,
+  with copying a little less stable. A fresh Muon momentum is harmless: the update
+  is orthogonalized, so its size does not depend on the momentum's.
+- **Learning rate.** The schedule is a function of the budget fraction, so it
+  just continues across the growth step. Gong et al. keep the schedule; Bu 2025
+  uses the same hyperparameters before and after. MSG resets the LR to its peak at
+  growth (BERT), and the G_stack code restarts warm-up and cosine (it starts a new
+  run). A restart was not tried here; for Zoom stages it measured worse
+  (`--lr_restart`, §1.5).
+- **Evals and logs.** Periodic evals run at the current depth, and each eval
+  entry records `depth`. The final eval always runs at full depth, because the
+  last stage is the full model. `log["grow"]["events"]` records each growth step:
+  the eval-subset loss right before it and right after it (no update in between),
+  the train losses of the 25 steps before and the 50 after, and the eval-subset
+  loss 50 steps later.
+- **Resume.** The checkpoint's progress record stores the depth. Resume is
+  bit-exact from a checkpoint written before or after the growth step (tested:
+  losses, evals, growth log and FLOP counters match an uninterrupted run).
+- **DDP.** Runs with `--grow` set `find_unused_parameters`, because the idle
+  blocks have no gradient. The ranks grow identically (tested with 2 gloo ranks).
+- **Caveat.** A `--save_every_eval` file written during the shallow phase holds
+  the idle blocks at their initial values. The eval entry's `depth` says how many
+  blocks to run.
+
+### 16.2 What it costs
+
+- **FLOPs.** On the main config a 3-block step costs 0.585x a 6-block step
+  (8.86e10 vs 1.51e11 FLOPs). It is not 0.5x because the tied head (17% of a
+  6-block step) runs at every depth. With 25% of the budget at depth 3, the run
+  takes 1.18x the steps and tokens of the baseline (529 vs 450 steps).
+- **Optimizer FLOPs** (not charged by default, §1.7). Muon on 3 blocks is half
+  the Newton-Schulz work. The `--grow 3:0.25,6:0.75` runs log 1.31e13 optimizer
+  FLOPs, against 450 × 3.03e10 = 1.37e13 for a baseline. So they get slightly
+  less uncharged compute than the baseline, not more.
+- **Memory.** Nothing is saved: all six blocks are allocated from the start.
+  Only the idle blocks' optimizer state waits until the growth step. This is a
+  speed technique, not a memory one.
+- **Wall time** (1 thread, shared machine). In the two `--grow 3:0.25,6:0.75`
+  runs, 3-block steps took 1.24 s and 6-block steps 2.14-2.15 s (sd ≤ 0.05 s over
+  25-step windows), a ratio of 0.58 that tracks the FLOP ratio. Run totals are in
+  §16.3.
+
+### 16.3 Measured
+
+Protocol of §1 (TinyStories, 5.8M parameters, Muon, 6.8e13 model FLOPs, final loss
+on the first 2,048 validation windows). The growth setting was chosen from the
+literature before any run (G_stack's 2x factor; growth early, as Bu 2025
+recommends for short runs, and well before half the budget, past which Bu finds
+that runs with a cosine schedule no longer catch up), and not tuned. Files:
+`results/upgrades04/grow*.json` (run logs, and `grow.json` with commands, versions
+and the compute-to-target), table `results/upgrades04/grow.md`, made by
+`experiments/grow_summary.py`.
+
+| run | n | final val loss | vs the same recipe without `--grow` | compute to match the plain baseline |
+|---|---|---|---|---|
+| plain Muon baseline | 3 | 2.737 ± 0.012 | | 1.00x |
+| `--grow 3:0.25,6:0.75` | 2 | **2.664 ± 0.010** (2.657, 2.671) | −0.073 | **1.18x** (1.19x, 1.16x) |
+| `--recipe best` (§1.5) | 2 | 2.589 ± 0.006 | | 1.41x |
+| `--recipe best --grow 3:0.25,6:0.75` | 2 | **2.551 ± 0.007** (2.556, 2.546) | −0.038 | **1.55x** (1.53x, 1.57x) |
+
+Both seeds of both settings beat their reference by more than the noise level
+(0.015 for one seed). Growth alone gained about as much as giving the baseline 18%
+more compute, and it took 18% more steps and tokens (529 vs 450 steps, 2.17M vs
+1.84M tokens) for the same FLOPs. It also stacked with the best recipe (Zoom +
+QK-norm): −0.030 and −0.047 against the two seeds of `--recipe best`, which it
+moves from 1.41x to 1.55x. `--recipe best` itself is unchanged (it does not set
+`--grow`).
+
+The growth step of `--grow 3:0.25,6:0.75` (eval-subset losses: the first 256
+validation windows, which read lower than the final 2,048-window loss):
+
+| | seed 0 | seed 1 |
+|---|---|---|
+| eval loss of the 3-block model right before growth (step 192, 25% of the budget) | 3.051 | 3.069 |
+| right after growth, before any update | 3.300 (+0.25) | 3.288 (+0.22) |
+| 50 steps later (step 242, 36% of the budget) | 2.918 | 2.941 |
+| baseline at 20% / 30% of the budget (mean of 2 runs per seed) | 3.440 / 3.208 | 3.433 / 3.208 |
+| train loss: mean of the last 10 steps before / the first step after / mean of the first 10 after | 3.313 / 3.571 / 3.362 | 3.292 / 3.420 / 3.336 |
+
+So the copied model loses about a quarter of a nat at the growth step, but it is
+still no worse than the baseline at the same compute, and by the next eval, 23
+steps later, it is below its pre-growth loss (3.011 and 3.007). From there on the
+grown run's eval curve stays below the baseline's at every eval point, but the gap
+shrinks over training: −0.20 at 30% of the budget, −0.12 to −0.16 at 50%, −0.06
+to −0.08 at the end (seeds 0 and 1). With `--recipe best` the eval runs at k=1
+while training still merges pairs (k=2) at the growth step. There the eval loss
+jumps more (3.92 → 4.37 for seed 0), while the k=2 train loss barely moves (3.77
+before, 3.82 on the first step after, 3.78 over the first 10).
+
+Wall time follows the FLOPs: the `--recipe best --grow` runs trained for
+1034-1035 s, against 1082-1111 s for `--recipe best`; the plain `--grow` runs
+958-962 s, against 790-1067 s for the baselines (one thread, shared machine).
+
+`--grow_init zero` and `--grow_state copy|reset` are implemented and tested
+but have no full run.
+
+### 16.4 Limits
+
+- One model size, one dataset, one budget, CPU only. Du et al. and Gong et al.
+  report their gains at 100M-7B parameters and with far longer training. This
+  run is very short (about 2M tokens for a 5.8M-parameter model), and a shallow
+  model is relatively strong at small compute. The gain may shrink or vanish at
+  larger budgets.
+- The growth point (25%) and factor (2x) were chosen from the literature, not
+  tuned. Du et al.'s growth-timing formula, `log10(d) = 0.88·log10(N) +
+  163.27/log10(C) − 5.74`, was fitted at 410M-7B parameters and does not apply
+  here: for N = 5.8M and C = 6.8e13 it gives d ≈ 1e12 tokens, against 2.2M
+  tokens for the whole run.

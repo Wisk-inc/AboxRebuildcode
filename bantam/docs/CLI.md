@@ -147,6 +147,14 @@ k=2 only, with a larger batch while zoomed (`--zoom 2:0.5,1:0.5 --batch_scale_k 
 worse than the baseline; with `--batch_scale_k 1` the original k=4 schedule only
 matched it (1 seed). Numbers and conditions are in [../RESULTS.md](../RESULTS.md).
 
+**Progressive depth growth** (experimental; [METHOD.md §16](METHOD.md#16-progressive-depth-growth-experimental))
+
+| flag | default | meaning |
+|---|---|---|
+| `--grow SPEC` | `''` (off) | depth schedule as `depth:fraction,...` over the FLOP budget, depths increasing, the last one `--layers`. `3:0.25,6:0.75` trains blocks 0-2 for the first 25%, then copies them into blocks 3-5 (0 1 2 0 1 2) and trains all six. FLOPs are charged at the current depth; evals run at the current depth |
+| `--grow_init` | `copy` | new blocks: `copy` (exact copies), or `zero` (copies with zeroed attention and MLP output projections: the grown model computes exactly what the shallow one did) |
+| `--grow_state` | `keep` | optimizer state at a growth step: `keep` (old parameters keep theirs, new ones start empty), `copy` (new ones get a copy of their source's), `reset` (all cleared) |
+
 **Optimizer and schedule**
 
 | flag | default | meaning |

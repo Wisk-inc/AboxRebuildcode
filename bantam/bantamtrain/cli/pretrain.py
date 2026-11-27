@@ -643,9 +643,9 @@ def main(argv=None):
         mix_rng.bit_generator.state = resume["mix_rng"]
     grower, step_opt_flops = None, opt_step_flops     # optimizer FLOPs of a step at this depth
     if gsched is not None:
-        grower = Grower(gsched, model, opt, log, lambda: (evaluate(model, val, args, rt, args.eval_seqs)
-                                                          if is_main else None),
-                        args.grow_init, args.grow_state)
+        def grow_eval():            # rank 0 only, like the periodic evals
+            return evaluate(model, val, args, rt, args.eval_seqs) if is_main else None
+        grower = Grower(gsched, model, opt, log, grow_eval, args.grow_init, args.grow_state)
         grower.start(resume["progress"].get("depth") if resume is not None else None)
         step_opt_flops = grower.opt_flops(optimizer_step_flops) * world
 

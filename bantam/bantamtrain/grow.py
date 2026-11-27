@@ -153,8 +153,9 @@ def grow(model, opt=None, depth=None, init="copy", state="keep"):
 
 @contextmanager
 def idle_frozen(model):
-    """Mark the idle blocks' parameters requires_grad=False inside the block (e.g. to count
-    one optimizer step at the current depth: optimizer_flops skips frozen parameters)."""
+    """Mark the idle blocks' parameters requires_grad=False for the duration of the `with`
+    (e.g. to count one optimizer step at the current depth: optimizer_flops skips frozen
+    parameters)."""
     idle = [p for b in model.blocks[model.depth:] for p in b.parameters() if p.requires_grad]
     for p in idle:
         p.requires_grad_(False)
