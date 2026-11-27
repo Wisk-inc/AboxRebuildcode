@@ -51,7 +51,7 @@ DEFAULTS = {"llm": {"state_bits": 32, "param_dtype": "fp32", "accum": 1, "batch_
                     "mix_fine": 0.0, "merge_mode": "", "qk_norm": 0, "mlp": "gelu", "softcap": 0.0,
                     "zero_init_proj": 0, "ns": "quintic", "warmup": 0.05, "gated": 1,
                     "out_mode": "slot", "rope_pos": "token", "data_format": "auto",
-                    "flops_mode": "model"},
+                    "flops_mode": "model", "grow": "", "grow_init": "copy", "grow_state": "keep"},
             "weather": {"state_bits": 32, "coarse_mode": "merge", "batch_scale_k": 0,
                         "sched": "cosine", "decay_frac": 0.45, "ns": "quintic", "lr_restart": 0,
                         "mix_fine": 0.0, "merge_mode": "", "gated": 1, "warmup": 0.05,
@@ -60,7 +60,8 @@ DEFAULTS = {"llm": {"state_bits": 32, "param_dtype": "fp32", "accum": 1, "batch_
 VARIANT = {"zoom": "1", "batch_scale_k": 0, "batch_scale": 0.0, "mix_fine": 0.0, "lr_restart": 0,
            "merge_mode": "", "gated": 1, "out_mode": "slot", "rope_pos": "token", "mlp": "gelu",
            "softcap": 0.0, "zero_init_proj": 0, "sched": "cosine", "decay_frac": 0.45,
-           "ns": "quintic", "qk_norm": 0, "coarse_mode": "merge"}
+           "ns": "quintic", "qk_norm": 0, "coarse_mode": "merge",
+           "grow": "", "grow_init": "copy", "grow_state": "keep"}
 CTT_METHOD = ("baseline = completed runs with the run's optimizer, LR, model, data and eval set and "
               "every Zoom/upgrade option at its default; final_val_loss averaged over seeds at each "
               "budget; FLOPs to reach the target by linear interpolation in log-FLOPs; eval-curve "

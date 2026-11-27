@@ -155,6 +155,7 @@ class ZoomGPT(nn.Module):
         self.blocks = nn.ModuleList(Block(d, n_head, qk_norm=qk_norm, mlp=mlp)
                                     for _ in range(n_layer))
         self.ln_f = RMSNorm(d)
+        self.depth = n_layer      # blocks forward() runs (bantamtrain.grow trains a prefix first)
         self.merge = nn.ModuleDict({str(k): SlotMerge(k, d, gated, merge_mode) for k in zoom_ks})
         self.unmerge = nn.ModuleDict(
             {str(k): SlotUnmerge(k, d, gated, merge_mode) for k in zoom_ks} if out_mode == "slot" else {})
@@ -234,7 +235,7 @@ class ZoomGPT(nn.Module):
         if k > 1:
             x = self.merge[str(k)](x.view(B, T // k, k, self.d))
         cos, sin = self._rope(x.shape[1], k)
-        for blk in self.blocks:
+        for blk in self.blocks[:self.depth]:
             if self.grad_ckpt and self.training:
                 x = checkpoint(blk, x, cos, sin, use_reentrant=False)
             else:
@@ -290,7 +291,7 @@ class ZoomGPT(nn.Module):
         Kernels that skip the masked half (CPU flash attention) do less attention
         work than counted here; the default charge is closer to them."""
         n = seq // k
-        d, L, V = self.d, self.n_layer, self.vocab
+        d, L, V = self.d, self.depth, self.vocab
         head_slots = k if (k > 1 and self.out_mode == "slot") else 1
         head = 2 * d * V * head_slots
         merge = 0                                    # per group; gate/mean modes are free
@@ -331,7 +332,7 @@ class ZoomGPT(nn.Module):
             mask = ((ki <= qi) & v[:, None, :]) | (ki == qi)   # a pad attends to itself
             mask = mask.unsqueeze(1)
         x = self.emb(tok)
-        for i, blk in enumerate(self.blocks):
+        for i, blk in enumerate(self.blocks[:self.depth]):
             x = blk(x, cos, sin, None if caches is None else (caches[i], start), mask)
         return self.ln_f(x)
 

@@ -39,6 +39,7 @@ from ..data import open_tokens as open_tokens_any  # noqa: E402
 from ..data.tokpack import TokPack  # noqa: E402
 from ..device import (PRECISIONS, DutyCycleLimiter, describe,  # noqa: E402
                       find_batch_size, maybe_compile, setup_runtime)
+from ..grow import INITS as GROW_INITS, STATES as GROW_STATES, GrowSchedule, Grower  # noqa: E402
 from ..models import ZoomGPT  # noqa: E402
 from ..lowmem import QState, load_checkpoint, state_bytes  # noqa: E402
 from ..optim import build_optimizer  # noqa: E402
@@ -137,7 +138,8 @@ MODEL_FIELDS = ("d", "layers", "heads", "zoom", "gated", "out_mode", "rope_pos",
 # --allow_arg_change; batch and accum are compared as batch*accum; other changes warn
 RESUME_FIELDS = MODEL_FIELDS + ("seq", "seed", "budget", "batch_scale", "batch_scale_k", "optim",
                                 "state_bits", "param_dtype", "lr", "sched", "warmup", "decay_frac",
-                                "lr_restart", "mix_fine", "wd", "ns", "evals", "flops_mode")
+                                "lr_restart", "mix_fine", "wd", "ns", "evals", "flops_mode",
+                                "grow", "grow_init", "grow_state")
 RESUME_IGNORE = ("resume", "stop_step", "ckpt_every", "ckpt", "threads", "allow_arg_change",
                  "auto_batch", "batch", "accum",
                  "recipe_applied")       # the values --recipe set are compared as options
@@ -422,6 +424,18 @@ def build_parser():
     ap.add_argument("--mlp", default="gelu", choices=["gelu", "relu2"])
     ap.add_argument("--softcap", type=float, default=0.0, help="logit softcap (0 = off; 15 typical)")
     ap.add_argument("--zero_init_proj", type=int, default=0)
+    ap.add_argument("--grow", default="",
+                    help="progressive depth growth (stacking), depth:fraction stages: e.g. "
+                         "3:0.25,6:0.75 trains blocks 0-2 for the first 25%% of the budget, then "
+                         "copies them into blocks 3-5 (0 1 2 | 0 1 2). The last depth must be "
+                         "--layers. Off by default")
+    ap.add_argument("--grow_init", default="copy", choices=GROW_INITS,
+                    help="--grow: new blocks are copies (copy), or copies with zeroed output "
+                         "projections (zero: the grown model computes what the shallow one did)")
+    ap.add_argument("--grow_state", default="keep", choices=GROW_STATES,
+                    help="--grow: optimizer state at a growth step: the old parameters keep theirs "
+                         "and the new ones start empty (keep), the new ones copy their source's "
+                         "(copy), or all of it is cleared (reset)")
     ap.add_argument("--ns", default="quintic", choices=["quintic", "polar"], help="Muon orthogonalizer")
     ap.add_argument("--evals", type=int, default=10)
     ap.add_argument("--eval_seqs", type=int, default=256,
@@ -480,6 +494,14 @@ def main(argv=None):
     if bad:
         ap.error(f"--zoom {args.zoom}: zoom level(s) {bad} must be >= 1 and divide --seq {args.seq}")
     kmax = max(ks)
+    gsched = None
+    if args.grow:
+        try:
+            gsched = GrowSchedule.parse(args.grow)
+        except ValueError as e:
+            ap.error(f"--grow {args.grow!r}: {e}")
+        if gsched.final != args.layers:
+            ap.error(f"--grow {args.grow}: the last depth must be --layers {args.layers}")
     world = int(os.environ.get("WORLD_SIZE", "1"))
     rank = int(os.environ.get("RANK", "0"))
     is_main = rank == 0
@@ -567,7 +589,7 @@ def main(argv=None):
     if world > 1:
         from torch.nn.parallel import DistributedDataParallel as DDP
         ddp = DDP(model, device_ids=[rt.device.index] if rt.device.type == "cuda" else None,
-                  find_unused_parameters=bool(sched.ks))   # merge gates idle at other k
+                  find_unused_parameters=bool(sched.ks) or gsched is not None)  # idle gates/blocks
         fwd = maybe_compile(ddp, rt)
     else:
         fwd = maybe_compile(model, rt)
@@ -619,6 +641,13 @@ def main(argv=None):
         if resume.get("scaler") and rt.scaler is not None:
             rt.scaler.load_state_dict(resume["scaler"])
         mix_rng.bit_generator.state = resume["mix_rng"]
+    grower, step_opt_flops = None, opt_step_flops     # optimizer FLOPs of a step at this depth
+    if gsched is not None:
+        grower = Grower(gsched, model, opt, log, lambda: (evaluate(model, val, args, rt, args.eval_seqs)
+                                                          if is_main else None),
+                        args.grow_init, args.grow_state)
+        grower.start(resume["progress"].get("depth") if resume is not None else None)
+        step_opt_flops = grower.opt_flops(optimizer_step_flops) * world
 
     def budget_flops():
         return model_flops + (opt_flops if args.flops_mode == "total" else 0.0)
@@ -626,7 +655,8 @@ def main(argv=None):
     def progress():
         return {"flops": budget_flops(), "model_flops": model_flops, "opt_flops": opt_flops,
                 "model_flops_exact": exact_flops, "tokens": tokens, "step": step,
-                "train_time": train_time, "next_eval": next_eval}
+                "train_time": train_time, "next_eval": next_eval,
+                **({"depth": model.depth} if grower else {})}
 
     if resume is not None and is_main:
         print(f"  resumed at step {step} (frac={budget_flops()/args.budget:.3f})", flush=True)
@@ -643,7 +673,8 @@ def main(argv=None):
                 log["evals"].append({"frac": frac, "flops": flops, "tokens": tokens, "step": step,
                                      "train_time": train_time, "val_loss": vl,
                                      "opt_flops": opt_flops, "total_flops": model_flops + opt_flops,
-                                     "model_flops_exact": exact_flops})
+                                     "model_flops_exact": exact_flops,
+                                     **({"depth": model.depth} if grower else {})})
                 print(f"  frac={frac:.3f} step={step} tok={tokens/1e6:.2f}M "
                       f"t={train_time:.0f}s val={vl:.4f}", flush=True)
                 if args.save and args.save_every_eval and step > 0:
@@ -655,6 +686,8 @@ def main(argv=None):
                 write_json(json_path, log)
         if frac >= 1.0:
             break
+        if grower and grower.maybe_grow(frac, step, {"tokens": tokens, "model_flops": model_flops}):
+            step_opt_flops = grower.opt_flops(optimizer_step_flops) * world
         k, s0, s1 = sched.stage_at(frac)
         if k > 1 and args.mix_fine > 0 and mix_rng.random() < args.mix_fine:
             k = 1
@@ -689,9 +722,11 @@ def main(argv=None):
         model_flops += model.flops_per_step(batch, args.seq, k) * args.accum * world
         if exact_flops is not None:
             exact_flops += model.flops_per_step(batch, args.seq, k, exact=True) * args.accum * world
-        opt_flops += opt_step_flops
+        opt_flops += step_opt_flops
         tokens += batch * args.seq * args.accum * world
         step += 1
+        if grower:
+            grower.record(step, lv)
         if step % 25 == 0 or nonfinite:
             log["train"].append({"step": step, "frac": frac, "k": k, "loss": lv,
                                  "train_time": train_time})
