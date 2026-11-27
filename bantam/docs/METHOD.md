@@ -1305,25 +1305,27 @@ GPT-2 1.5B start length. All runs are listed; files in `results/upgrades04/`.
 | run | `--seq_warmup` | seeds | final val loss | steps | baseline compute to match |
 |---|---|---|---|---|---|
 | Muon baseline | off | 3 | 2.737 ± 0.012 | 450 | 1.00x |
-| SLW, truncate | `64:0.3` | 2 | **2.708 ± 0.004** (2.7052, 2.7115) | 453 | **1.07x** (1.073, 1.058) |
+| SLW, truncate | `64:0.3` | 3 | **2.707 ± 0.004** (2.7052, 2.7115, 2.7036) | 453 | **1.07x** (1.073, 1.058, 1.077) |
 | SLW, split (same tokens as the baseline) | `split:64:0.3` | 1 | 2.706 | 455 | 1.07x |
 | `--recipe best` | off | 2 | 2.589 ± 0.006 | 432 | 1.41x |
 | `--recipe best` + SLW | `64:0.3` | 2 | **2.572 ± 0.001** (2.5733, 2.5716) | 433 | **1.47x** (1.463, 1.470) |
 
-Per seed against the baseline of the same seed: −0.030 (seed 0) and −0.015 (seed 1) for
-truncate, −0.030 for split (seed 0), and −0.012 and −0.022 for the stack against
+Per seed against the baseline of the same seed: −0.030 (seed 0), −0.015 (seed 1) and
+−0.046 (seed 2, run by the review after the first two) for truncate, −0.030 for split
+(seed 0), and −0.012 and −0.022 for the stack against
 `--recipe best`. The extra tokens that the cheaper short steps buy (0.7%, split 1.1%)
 explain only about 0.003-0.005 of that (the baseline curve gains about 0.45 nats per
 e-fold of compute here). The gain is largest early: on the periodic eval (first 256
 windows) the truncate runs lead their baselines by 0.15-0.17 nats at 10% of the budget
-and by 0.07 at 30%, where the ramp ends, and keep 0.016-0.027 at the end. Split mode gives
-the same final loss as truncate on seed 0, so the gain does not come from reading more
-distinct windows per step: short contexts early help by themselves at this scale. With
+and by 0.06-0.07 at 30%, where the ramp ends, and keep 0.016-0.045 at the end. Split mode
+gives the same final loss as truncate on seed 0, which suggests that the gain does not come
+from reading more distinct windows per step but from the short contexts early (one seed). With
 `--recipe best` (QK-norm, Zoom k=2 for the first third with batch × 2) the two warm-ups
 overlap (k=2 on rows of 64-256 tokens) and the gain is about 0.017 (2 seeds each), a
-little smaller than alone but outside the seed spread of either. The gains are of the
-same order as the seed spread of the baseline (0.012), so two seeds are a first
-measurement, not a settled one.
+little smaller than alone but outside the seed spread of either. Alone, all three
+warm-up seeds are below all five baseline runs (2.7250-2.7495), and the mean gain of 0.030
+is about 2.5x the baseline's seed sd of 0.012 (Welch t = 4.2, 3 vs 3 seeds). The stacked
+gain (2 seeds) and the split ablation (1 seed) are closer to the noise.
 
 Not measured: other schedules, start lengths or durations (no sweep was run), longer
 contexts (where attention is a larger share and SLW should save more FLOPs), larger

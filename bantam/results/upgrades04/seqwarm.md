@@ -31,7 +31,8 @@ of 8, batch x 256/len rows per step) was fixed from the literature before any ru
 | Muon baseline (3 seeds) | off | 0,1,2 | 2.737 +- 0.012 | | | 450 | 1.843M | 1.00x |
 | seqwarm_lin64-30_s0 | `64:0.3` | 0 | 2.7052 | 2.7353 | -0.030 | 453 | 1.855M | 1.073x |
 | seqwarm_lin64-30_s1 | `64:0.3` | 1 | 2.7115 | 2.7261 | -0.015 | 453 | 1.855M | 1.058x |
-| mean of 2 | `64:0.3` | | **2.708 +- 0.004** | | -0.023 | | | **1.066x** |
+| seqwarm_lin64-30_s2 (review) | `64:0.3` | 2 | 2.7036 | 2.7495 | -0.046 | 453 | 1.855M | 1.077x |
+| mean of 3 | `64:0.3` | | **2.707 +- 0.004** | | -0.030 | | | **1.069x** |
 | seqwarm_split_lin64-30_s0 | `split:64:0.3` | 0 | 2.7057 | 2.7353 | -0.030 | 455 | 1.864M | 1.072x |
 | `--recipe best` (2 seeds) | off | 0,1 | 2.589 +- 0.006 (2.5853, 2.5934) | | | 432 | 2.306M | 1.41x |
 | seqwarm_best_lin64-30_s0 | `--recipe best` + `64:0.3` | 0 | 2.5733 | 2.5853 | -0.012 | 433 | 2.315M | 1.463x |
@@ -39,16 +40,17 @@ of 8, batch x 256/len rows per step) was fixed from the literature before any ru
 | mean of 2 | `--recipe best` + `64:0.3` | | **2.572 +- 0.001** | | -0.017 | | | **1.467x** |
 
 Same-seed baseline = mean of the committed runs of that seed (seed 0: main_muon_base_s0,
-up_base_s0; seed 1: main_muon_base_s1, up_base_s1). Single-seed differences under ~0.015
-are noise.
+up_base_s0; seed 1: main_muon_base_s1, up_base_s1; seed 2: main_muon_base_s2). Single-seed
+differences under ~0.015 are noise. The seed-2 run was added by the adversarial review
+(`seqwarm_review.md`), with the same command plus `--seed 2`, after the first two seeds.
 
 Periodic eval (first 256 windows, not comparable with the finals) at 10 / 30 / 50 / 100%
 of the budget:
 
 | run | 0.1 | 0.3 | 0.5 | 1.0 |
 |---|---|---|---|---|
-| baseline s0 / s1 | 4.024 / 3.985 | 3.209 / 3.208 | 2.907 / 2.891 | 2.448 / 2.450 |
-| `64:0.3` s0 / s1 | 3.851 / 3.832 | 3.142 / 3.134 | 2.843 / 2.858 | 2.421 / 2.434 |
+| baseline s0 / s1 / s2 | 4.024 / 3.985 / 4.006 | 3.209 / 3.208 / 3.211 | 2.907 / 2.891 / 2.920 | 2.448 / 2.450 / 2.473 |
+| `64:0.3` s0 / s1 / s2 | 3.851 / 3.832 / 3.835 | 3.142 / 3.134 / 3.148 | 2.843 / 2.858 / 2.863 | 2.421 / 2.434 / 2.428 |
 | `split:64:0.3` s0 | 3.925 | 3.142 | 2.874 | 2.429 |
 | recipe best s0 / s1 | 4.624 / 4.633 | 3.985 / 4.027 | 2.780 / 2.810 | 2.301 / 2.315 |
 | recipe best + `64:0.3` s0 / s1 | 4.450 / 4.479 | 3.952 / 3.966 | 2.774 / 2.776 | 2.297 / 2.299 |
@@ -59,8 +61,10 @@ is the short context early, not more distinct windows per step. The extra tokens
 cheaper short steps (0.7%, split 1.1%) explain only about 0.003-0.005 of the gain.
 Stacked on `--recipe best` (QK-norm + Zoom k=2 for the first third, batch x2; the two
 warm-ups overlap) the gain is -0.017 (2 seeds each, -0.012 / -0.022 by seed): smaller than
-alone, but both seeds are outside the recipe's seed spread. All gains are of the order of the
-baseline seed sd (0.012); two seeds per arm is a first measurement.
+alone, but both seeds are outside the recipe's seed spread. Alone, all three warm-up seeds
+(2.7036-2.7115) are below all five baseline runs (2.7250-2.7495); the mean gain (0.030) is
+about 2.5x the baseline seed sd (0.012), Welch t = 4.2 on 3 vs 3 seeds. The stacked arm has
+two seeds and a gain (0.017) close to the seed sd.
 
 ## Cost per step (`seqwarm_bench.json`)
 

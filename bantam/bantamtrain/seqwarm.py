@@ -28,9 +28,9 @@ MODE (how a step's rows are formed):
                       divide --seq.
 Every length must be a multiple of every zoom level (the zoom merge groups k tokens).
 
-Measured (TinyStories, 5.8M ZoomGPT, Muon, 6.8e13 FLOPs, 2 seeds, CPU): 64:0.3 gave 2.708
+Measured (TinyStories, 5.8M ZoomGPT, Muon, 6.8e13 FLOPs, CPU): 64:0.3 gave 2.707 (3 seeds)
 against 2.737 for the baseline (1.07x compute to match) and 2.572 against 2.589 on top of
---recipe best; split:64:0.3 matched truncate (1 seed). docs/METHOD.md section 16.
+--recipe best (2 seeds); split:64:0.3 matched truncate (1 seed). docs/METHOD.md section 16.
 """
 import math
 
@@ -173,7 +173,7 @@ class SeqWarmup:
         if head in MODES:
             mode, spec = head, rest
         head, _, rest = spec.partition(":")
-        kind = "steps" if head == "steps" or "," in spec else "linear"
+        kind = "steps" if head == "steps" or ("," in spec and head != "linear") else "linear"
         if head in ("linear", "steps"):
             spec = rest
         try:

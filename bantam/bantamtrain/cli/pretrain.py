@@ -494,6 +494,8 @@ def main(argv=None):
         warm = SeqWarmup.parse(args.seq_warmup, args.seq, ks)
     except ValueError as e:
         ap.error(f"--seq_warmup {args.seq_warmup!r}: {e}")
+    if warm is None:        # "off"/"none"/"0" log as the default, so --resume and summarize match
+        args.seq_warmup = ""
     world = int(os.environ.get("WORLD_SIZE", "1"))
     rank = int(os.environ.get("RANK", "0"))
     is_main = rank == 0

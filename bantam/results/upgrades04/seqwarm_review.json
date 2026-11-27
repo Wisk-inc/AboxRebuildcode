@@ -1,0 +1,118 @@
+{
+ "id": "seqwarm_review",
+ "what": "adversarial review of --seq_warmup (branch u4-seqwarm): re-measurements, bug fixes, verdict",
+ "versions": {
+  "torch": "2.15.0+cpu",
+  "python": "3.13.18"
+ },
+ "conditions": "CPU-only sandbox, 4 cores shared by 10 engineers, 16 GB RAM; OMP_NUM_THREADS=1 --threads 1 for every run, one run at a time",
+ "checks": [
+  {
+   "what": "headline reproducibility: HEAD with --seq_warmup 64:0.3 --stop_step 50 vs the committed seqwarm_lin64-30_s0.json",
+   "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e13 --zoom 1 --optim muon --lr 1.6e-2 --threads 1 --name pre_sw_s0 --out <scratch> --stop_step 50 --seq_warmup 64:0.3",
+   "result": "bit-identical: train loss at step 25 4.484206199645996 (seq 96) and eval at step 47 3.8509344458580017, flops 6834167611392, tokens 192800 equal the committed log"
+  },
+  {
+   "what": "baseline comparability: HEAD default path --stop_step 50 vs results/llm main_muon_base_s0 / up_base_s0 (older code)",
+   "command": "same as above without --seq_warmup, --name pre_base_s0",
+   "result": "train loss at step 25 bit-identical (4.756420612335205); eval at step 45 4.0241865516 vs 4.0241866116 / 4.0241861343 (fp32 rounding; the two references differ from each other by the same amount). The reference baselines are the right comparison."
+  },
+  {
+   "what": "golden default-path values in tests/test_u4seqwarm_pretrain.py",
+   "command": "git archive 93e1fcd bantam | tar -x; run the test's TINY config through the pristine 93e1fcd pretrain.main",
+   "result": "both golden dicts (base, zoom) reproduced exactly from 93e1fcd"
+  },
+  {
+   "what": "compute-to-match, recomputed by hand (log-FLOP interpolation on the 3-seed 1x mean 2.73698 and the 1.25x/1.5x/2x single-seed runs)",
+   "result": "s0 1.0732x, s1 1.0583x, split s0 1.0720x, best+SLW 1.4635x / 1.4696x, recipe best 1.4203x / 1.3919x: all match seqwarm_summary.json"
+  },
+  {
+   "what": "FLOP accounting: flops_per_step(rows, s, k) at constant 4,096 tokens",
+   "result": "charged 0.9521x at s=64, exact 0.8971x; baseline exact for 450 steps 7.393e13 vs 7.316e13 for the 64:0.3 run; attention is 6.4% of the charged per-token FLOPs at seq 256. Nothing computed is uncharged except 3 extra Muon steps (opt FLOPs are outside the budget for every run). Eval always scores full --seq windows (evaluate() unchanged)."
+  },
+  {
+   "what": "NEW seed-2 replicate (one full protocol run)",
+   "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e13 --zoom 1 --optim muon --lr 1.6e-2 --threads 1 --name seqwarm_lin64-30_s2 --out results/upgrades04 --seq_warmup 64:0.3 --seed 2",
+   "baseline": "main_muon_base_s2 2.7495",
+   "result": {
+    "final_val_loss": 2.703609064221382,
+    "steps": 453,
+    "tokens": 1854968,
+    "model_flops": 68034611970048.0,
+    "train_time_s": 967.3880029099018,
+    "delta_vs_same_seed": -0.04590620845556259,
+    "compute_to_match": 1.0774
+   },
+   "file": "results/upgrades04/seqwarm_lin64-30_s2.json"
+  },
+  {
+   "what": "3-seed summary of --seq_warmup 64:0.3 (plain Muon)",
+   "result": "2.7068 +- 0.0042 (2.7052, 2.7115, 2.7036) vs baseline 2.7370 +- 0.0118 (3 seeds); paired deltas -0.030 / -0.015 / -0.046; Welch t = 4.19; compute-to-match of the mean 1.069x",
+   "file": "results/upgrades04/seqwarm_summary.json (regenerated with experiments/seqwarm_report.py)"
+  },
+  {
+   "what": "memory at constant tokens per step, independent method: peak RSS (ru_maxrss) of a fresh subprocess running 3 fwd+bwd of the main config at 4,096 tokens",
+   "result": {
+    "s64_rows64_MiB": [
+     1028.7,
+     1028.9
+    ],
+    "s128_rows32_MiB": [
+     1018.7
+    ],
+    "s256_rows16_MiB": [
+     1026.8,
+     1033.0
+    ]
+   },
+   "reading": "no saving (spread +-10 MiB); confirms the engineer's saved-tensor count (578.7 MiB at every length)"
+  },
+  {
+   "what": "per-step wall-clock, experiments/seqwarm_bench.py --repeats 3 re-run (shared machine)",
+   "result": {
+    "64": {
+     "rows": 64,
+     "flops_vs_full": 0.9521276595744681,
+     "saved_bytes": 606828036,
+     "median_s": 1.9022834975003207,
+     "min_s": 1.8937518180027837,
+     "max_s": 1.9524056110021775,
+     "time_vs_full": 0.9099977206002319
+    },
+    "128": {
+     "rows": 32,
+     "flops_vs_full": 0.9680851063829787,
+     "saved_bytes": 606827780,
+     "median_s": 2.037097745498613,
+     "min_s": 1.956149497997103,
+     "max_s": 2.0489009715020075,
+     "time_vs_full": 0.9744889799441141
+    },
+    "256": {
+     "rows": 16,
+     "flops_vs_full": 1.0,
+     "saved_bytes": 606827652,
+     "median_s": 2.090426661998208,
+     "min_s": 2.0858327164969523,
+     "max_s": 2.1335086805011088,
+     "time_vs_full": 1.0
+    }
+   },
+   "reading": "0.910x at s=64 and 0.974x at s=128 vs the engineer's 0.94x / 0.96x: same direction, within machine noise",
+   "command": "OMP_NUM_THREADS=1 python3 experiments/seqwarm_bench.py --repeats 3 --out <scratch>/bench.json"
+  },
+  {
+   "what": "mutation tests (copy of the tree)",
+   "result": "charging flops_per_step(batch, seq) for warm-up steps -> test_warmup_run_accounting fails; truncate targets ignoring k -> test_truncate_rows_are_window_prefixes[2] fails; dropping seq_warmup from RESUME_FIELDS -> test_resume_mid_warmup fails"
+  },
+  {
+   "what": "future-token leak",
+   "result": "perturbing token t of a warm-up row changes no logit before t in that row and nothing in other rows (truncate and split): tests/test_u4seqwarm_review.py"
+  }
+ ],
+ "bugs_fixed": [
+  "--seq_warmup off/none/0 was logged verbatim: --resume of a run without the flag refused it (\"\" != \"off\"), and experiments/summarize.py keyed such a run as a variant, not the baseline. Now normalized to \"\" (cli/pretrain.py, 2 lines).",
+  "seqwarm.parse read 'linear:64:0.1,128:0.2' silently as a staircase; an explicit linear: prefix with commas is now a spec error."
+ ],
+ "verdict": "small-win confirmed and strengthened: 3 of 3 seeds beat the baseline (mean -0.030, 1.07x compute to match). Stacked and split results unchanged (2 and 1 seeds)."
+}

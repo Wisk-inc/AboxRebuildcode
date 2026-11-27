@@ -24,7 +24,7 @@ PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
   with `batch x seq / len` rows per step so tokens per step stay constant; `split:` cuts
   the usual windows instead of reading one window per row. Evaluation stays at `--seq`;
   works with `--zoom`, `--resume` and DDP. Measured (TinyStories, 5.8M parameters, Muon,
-  6.8e13 FLOPs, CPU): `64:0.3` gave 2.708 ± 0.004 (2 seeds) against 2.737 ± 0.012, which
+  6.8e13 FLOPs, CPU): `64:0.3` gave 2.707 ± 0.004 (3 seeds) against 2.737 ± 0.012, which
   the baseline needs 1.07x the compute to match; stacked on `--recipe best`, 2.572 ± 0.001
   against 2.589 ± 0.006 (2 seeds each; 1.47x against 1.41x). The cheaper short steps buy
   only 0.7% more tokens (about 0.003 of the gain). Code in `bantamtrain/seqwarm.py`; see

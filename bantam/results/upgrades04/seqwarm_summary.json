@@ -817,6 +817,209 @@
    "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --zoom 1 --budget 68000000000000.0 --optim muon --lr 0.016 --seq_warmup 64:0.3 --seed 1 --threads 1 --name seqwarm_lin64-30_s1 --out /home/user/wt6/seqwarm/bantam/results/upgrades04"
   },
   {
+   "name": "seqwarm_lin64-30_s2",
+   "seq_warmup": "64:0.3",
+   "recipe": "none",
+   "seed": 2,
+   "final_val_loss": 2.703609064221382,
+   "steps": 453,
+   "tokens": 1854968,
+   "model_flops": 68034611970048.0,
+   "model_flops_exact": 73164131205120.0,
+   "opt_flops": 13745710697472.0,
+   "train_time_s": 967.3880029099018,
+   "baseline_1x_mean": 2.7369763056437173,
+   "compute_to_match": 1.076993970780528,
+   "compute_to_match_status": "ok",
+   "by_length": {
+    "64": {
+     "steps": 6,
+     "tokens": 24576,
+     "model_flops": 864899039232.0
+    },
+    "72": {
+     "steps": 6,
+     "tokens": 24624,
+     "model_flops": 868403773440.0
+    },
+    "80": {
+     "steps": 6,
+     "tokens": 24480,
+     "model_flops": 865130250240.0
+    },
+    "88": {
+     "steps": 6,
+     "tokens": 24816,
+     "model_flops": 878834221056.0
+    },
+    "96": {
+     "steps": 6,
+     "tokens": 24768,
+     "model_flops": 878960443392.0
+    },
+    "104": {
+     "steps": 6,
+     "tokens": 24336,
+     "model_flops": 865423982592.0
+    },
+    "112": {
+     "steps": 5,
+     "tokens": 20720,
+     "model_flops": 738361344000.0
+    },
+    "120": {
+     "steps": 6,
+     "tokens": 24480,
+     "model_flops": 874154557440.0
+    },
+    "128": {
+     "steps": 6,
+     "tokens": 24576,
+     "model_flops": 879394553856.0
+    },
+    "136": {
+     "steps": 6,
+     "tokens": 24480,
+     "model_flops": 877764280320.0
+    },
+    "144": {
+     "steps": 6,
+     "tokens": 24192,
+     "model_flops": 869221269504.0
+    },
+    "152": {
+     "steps": 6,
+     "tokens": 24624,
+     "model_flops": 886558556160.0
+    },
+    "160": {
+     "steps": 5,
+     "tokens": 20800,
+     "model_flops": 750413414400.0
+    },
+    "168": {
+     "steps": 6,
+     "tokens": 24192,
+     "model_flops": 874572152832.0
+    },
+    "176": {
+     "steps": 6,
+     "tokens": 24288,
+     "model_flops": 879833382912.0
+    },
+    "184": {
+     "steps": 6,
+     "tokens": 24288,
+     "model_flops": 881624088576.0
+    },
+    "192": {
+     "steps": 5,
+     "tokens": 20160,
+     "model_flops": 733269196800.0
+    },
+    "200": {
+     "steps": 6,
+     "tokens": 24000,
+     "model_flops": 874708992000.0
+    },
+    "208": {
+     "steps": 6,
+     "tokens": 24960,
+     "model_flops": 911537602560.0
+    },
+    "216": {
+     "steps": 5,
+     "tokens": 20520,
+     "model_flops": 750901985280.0
+    },
+    "224": {
+     "steps": 6,
+     "tokens": 24192,
+     "model_flops": 887057547264.0
+    },
+    "232": {
+     "steps": 6,
+     "tokens": 25056,
+     "model_flops": 920585502720.0
+    },
+    "240": {
+     "steps": 5,
+     "tokens": 20400,
+     "model_flops": 751022899200.0
+    },
+    "248": {
+     "steps": 6,
+     "tokens": 25296,
+     "model_flops": 933133418496.0
+    },
+    "256": {
+     "steps": 314,
+     "tokens": 1286144,
+     "model_flops": 47538845515776.0
+    }
+   },
+   "evals": [
+    [
+     0,
+     0.0,
+     8.338244915008545
+    ],
+    [
+     47,
+     0.10050246487341176,
+     3.8344991207122803
+    ],
+    [
+     94,
+     0.20196396044047057,
+     3.3555580377578735
+    ],
+    [
+     139,
+     0.30140833020988234,
+     3.1479504108428955
+    ],
+    [
+     184,
+     0.40159791658164706,
+     2.986987829208374
+    ],
+    [
+     229,
+     0.5017875029534118,
+     2.863388955593109
+    ],
+    [
+     274,
+     0.6019770893251765,
+     2.734721839427948
+    ],
+    [
+     319,
+     0.7021666756969411,
+     2.6351042985916138
+    ],
+    [
+     363,
+     0.800129826816,
+     2.548255205154419
+    ],
+    [
+     408,
+     0.9003194131877648,
+     2.482269585132599
+    ],
+    [
+     453,
+     1.0005089995595293,
+     2.4280510544776917
+    ]
+   ],
+   "same_recipe_reference_runs": [],
+   "runtime": "device=cpu amp=None compile=False threads=1 pid=29422",
+   "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --zoom 1 --budget 68000000000000.0 --optim muon --lr 0.016 --seq_warmup 64:0.3 --seed 2 --threads 1 --name seqwarm_lin64-30_s2 --out /home/user/wt6/seqwarm/bantam/results/upgrades04"
+  },
+  {
    "name": "seqwarm_split_lin64-30_s0",
    "seq_warmup": "split:64:0.3",
    "recipe": "none",
@@ -963,12 +1166,13 @@
    "seq_warmup": "64:0.3",
    "runs": [
     "seqwarm_lin64-30_s0",
-    "seqwarm_lin64-30_s1"
+    "seqwarm_lin64-30_s1",
+    "seqwarm_lin64-30_s2"
    ],
-   "n": 2,
-   "mean": 2.708347100764513,
-   "sd": 0.004430935062442736,
-   "compute_to_match_of_mean": 1.0657101333027195
+   "n": 3,
+   "mean": 2.706767755250136,
+   "sd": 0.004159277524419363,
+   "compute_to_match_of_mean": 1.0694582150778775
   },
   {
    "recipe": "none",
