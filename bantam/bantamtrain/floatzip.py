@@ -658,6 +658,28 @@ class SafetensorsRef:
         return {"kind": "safetensors", "files": self.files, "prefix": self.prefix, "id": self.id}
 
 
+def needs(ref, path):
+    """True if decoding a delta against `ref` (a floatzip path or Reader) needs the file
+    `path`: it is `ref` or a file `ref` is itself a delta against (followed next to it)."""
+    if not isinstance(ref, Reader):
+        if isinstance(ref, SafetensorsRef) or not is_floatzip(ref):
+            return False
+        ref = Reader(ref)
+    dst, seen = os.path.realpath(path), set()
+    while ref is not None and os.path.realpath(ref.path) not in seen:
+        if os.path.realpath(ref.path) == dst:
+            return True
+        seen.add(os.path.realpath(ref.path))
+        info = ref.header.get("ref") or {}
+        nxt = os.path.join(os.path.dirname(os.path.abspath(ref.path)), str(info.get("file") or ""))
+        try:                                    # found where Reader.ref_reader looks for it
+            ref = Reader(nxt) if (info.get("kind") != "safetensors" and info.get("file")
+                                  and is_floatzip(nxt)) else None
+        except ValueError:                      # a damaged file ends the chain
+            ref = None
+    return False
+
+
 def save(path, obj, ref=None, level=1, coder="zstd", threads=0):
     """Write obj (nested dict / list / tuple of tensors, numbers, strings, None, bytes) to
     `path`; returns the file size. ref: a floatzip file (path or Reader) or a SafetensorsRef
@@ -667,8 +689,8 @@ def save(path, obj, ref=None, level=1, coder="zstd", threads=0):
     tensors = []
     tree = _pack(obj, tensors, "")
     rr = None if ref is None else (ref if isinstance(ref, (Reader, SafetensorsRef)) else Reader(ref))
-    if isinstance(rr, Reader) and os.path.abspath(rr.path) == os.path.abspath(path):
-        raise ValueError(f"{path}: a delta cannot overwrite its own reference")
+    if isinstance(rr, Reader) and needs(rr, path):
+        raise ValueError(f"{path}: a delta cannot overwrite its own reference (or a file it needs)")
     entries, first = [], {}
     with open(path, "wb") as f:
         f.write(MAGIC)

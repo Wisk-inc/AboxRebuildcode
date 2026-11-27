@@ -102,6 +102,24 @@ def test_save_checkpoint_codecs(tmp_path):
         save_checkpoint(obj, str(tmp_path / "x"), "gzip")
 
 
+def test_a_delta_checkpoint_cannot_replace_its_reference(tmp_path):
+    w = torch.randn(256, 512, generator=torch.Generator().manual_seed(0)) * 0.02
+    a, b = str(tmp_path / "run.ckpt"), str(tmp_path / "b.ckpt")
+    save_checkpoint({"w": w}, a, "floatzip")
+    # the temporary file passes floatzip.save's own check, but the rename would destroy the
+    # reference and leave a checkpoint that cannot be decoded
+    with pytest.raises(ValueError, match="own reference"):
+        save_checkpoint({"w": w + 1e-7}, a, "floatzip", ref=a)
+    assert torch.equal(load_checkpoint(a)[0]["w"], w) and not os.path.exists(a + ".tmp")
+    save_checkpoint({"w": w + 1e-7}, b, "floatzip", ref=a)          # into another file: fine
+    assert floatzip.stats(b)["delta_tensors"] == 1
+    with pytest.raises(ValueError, match="own reference"):           # b is a delta against a
+        save_checkpoint({"w": w}, a, "floatzip", ref=b)
+    with pytest.raises(ValueError, match="own reference"):
+        floatzip.save(a, {"w": w}, ref=b)
+    assert torch.equal(load_checkpoint(b)[0]["w"], w + 1e-7)
+
+
 def _run(data, name, out, extra):
     env = {**os.environ, "OMP_NUM_THREADS": "1",
            "PYTHONPATH": ROOT + os.pathsep + os.environ.get("PYTHONPATH", "")}

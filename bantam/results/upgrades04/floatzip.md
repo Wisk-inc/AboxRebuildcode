@@ -244,3 +244,27 @@ tiny models for pretrain and finetune, against uninterrupted runs.
 | zstd -19 of the file (first 64 MiB) | yes | 0.922 | 4 | - | - |
 | floatzip file (coder zstd) | yes | 0.832 | 217 (212-246) | 368 (361-368) | 305 / 297 |
 | floatzip file (coder huff) | yes | 0.824 | 105 (87-109) | 100 (93-101) | 323 / 298 |
+
+## Review (independent re-measurement)
+
+[floatzip_review.json](floatzip_review.json): the reviewer's own scripts, sizes from the file
+sizes, bit-exactness checked with integer views, exponent entropy computed from the raw bits.
+
+| check | engineer | reviewer |
+|---|---|---|
+| SmolLM2-135M bf16: floatzip / huff / WeightPack v2 / zstd -3 | 0.683 / 0.667 / 0.699 / 0.782 | 0.6833 / 0.6674 / 0.6992 / 0.7822, bit-exact |
+| gpt2 fp32: floatzip / huff (without masks) | 0.764 / 0.757 (0.841 / 0.833) | 0.7641 / 0.7568 (0.8413 / 0.8333), bit-exact |
+| 8-bit Muon checkpoint, step 450: floatzip / huff; weights alone | 0.873 / 0.863; 0.845 / 0.834 | 0.8731 / 0.8629; 0.8448 / 0.8335 |
+| SmolLM2 exponent plane, bits: zstd -1 / -3 / -9 / -19, Huffman | 2.927 / 3.322 / 3.128 / 2.695, 2.686 | the same to 4 digits |
+| SmolLM2 peak RSS MB, save / load: WeightPack v2, v3 | 1273 / 917, 512 / 492 | 1272 / 917, 512 / 491 (v2 save with the 0.3.0 code: 1508) |
+| full fine-tune, `--ckpt_delta_base 1` checkpoint / plain floatzip / torch.save | 291.5 / 435.0 / 544.8 MB | 291.5 / 435.0 / 544.9 MB |
+| resume from a CLI-written floatzip checkpoint (step 225) to the end of the budget | - | final val loss 2.7351692467927933 = run A's, every digit |
+| pretraining delta, 225-step gap | 1.000 at 200 steps | 0.9999 |
+
+Also: the default `weightpack.save` writes the same bytes as the 0.3.0 module (bits 32/16/8/4),
+300 random bit flips of a file all raise `ValueError`, 8 fine-tune configurations (AdamW/Muon,
+8/32-bit state, LoRA/full, `--quant 8/4/nf4`) decode to the torch checkpoint's state, and the
+new tests catch 16 of 16 deliberate code mutations. One bug was fixed: a delta checkpoint
+written with `lowmem.save_checkpoint(..., ref=path)` over its own reference was renamed over it
+(the call succeeded; the file could not be decoded and the previous checkpoint was lost); this
+and overwriting a file the reference depends on are now refused.

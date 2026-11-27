@@ -1166,10 +1166,11 @@ dicts, lists, tuples, tensors and scalars.
   `coder="huff"`, Huffman-coded, whichever is smallest. A plane whose 256 KB sample
   does not compress (mantissa bytes) is stored raw without compressing the rest.
   zstd's match finder hurts on exponent bytes: on SmolLM2's exponent plane zstd -1
-  reached 2.95 bits, -3 3.35, -9 3.16 and -19 2.70 (at ~1 MB/s). The Huffman coder
-  is canonical with codes of at most 12 bits; numpy packs the codes with a cumulative
-  sum and decodes all lanes of a plane (~2√n symbols each) in lockstep, one table
-  lookup per symbol per step. It reaches 2.70 bits there, at tens of MB/s.
+  reached 2.93 bits, -3 3.32, -9 3.13 and -19 2.70 (at ~1 MB/s), against an order-0
+  entropy of 2.66. The Huffman coder is canonical with codes of at most 12 bits;
+  numpy packs the codes with a cumulative sum and decodes all lanes of a plane
+  (~2√n symbols each) in lockstep, one table lookup per symbol per step. It reaches
+  2.69 bits there, at tens of MB/s.
 - **Container.** The plane streams, then a JSON header (the object tree, a tensor
   table with each plane's method, size, offset and CRC32) and a trailer with the
   header's offset, length and CRC32. Loading parses no pickle, checks every size and
@@ -1186,8 +1187,10 @@ dicts, lists, tuples, tensors and scalars.
   (`floatzip.SafetensorsRef`). Loading needs the reference: an earlier file is found
   next to the delta and checked by a random id in its header, safetensors files at the
   path they had; every delta tensor also stores the CRC32 of its decoded bits, so a
-  changed reference raises an error instead of decoding wrong values.
-  `bantam finetune --ckpt_delta_base 1` (with a floatzip codec) stores the trainable
+  changed reference raises an error instead of decoding wrong values. Writing a delta
+  over its own reference, or over a file the reference is itself a delta against, is
+  refused (`floatzip.save` and `lowmem.save_checkpoint`, whose rename would otherwise
+  replace the reference). `bantam finetune --ckpt_delta_base 1` (with a floatzip codec) stores the trainable
   tensors that match the base model's safetensors, which is full fine-tuning, as deltas
   against them; the base files must stay in place to resume.
 
@@ -1211,7 +1214,9 @@ floatzip's zstd coder encodes at 200-300 MB/s and decodes at 220-530 MB/s, the H
 coder at 50-130 MB/s (one thread). Peak RSS for SmolLM2: WeightPack v2 1273 MB to save,
 917 MB to load; v3 512 / 492 MB. A resume from a floatzip checkpoint of the protocol
 run reproduced the uninterrupted run's step-250 checkpoint bit for bit (every value; any
-resume reorders the keys of the per-parameter Muon state dicts).
+resume reorders the keys of the per-parameter Muon state dicts), and a run resumed from
+a floatzip checkpoint written by `--ckpt_codec floatzip` at step 225 ended with the
+uninterrupted run's final validation loss in every digit (2.7351692467927933).
 
 Delta, measured: between checkpoints of one pretraining run (Muon lr 1.6e-2, every
 25 steps) the XOR delta is 0.96 of the standalone size on average and 1.00 at a 200-step

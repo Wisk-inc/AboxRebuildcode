@@ -238,6 +238,8 @@ def save_checkpoint(obj, path, codec="torch", ref=None):
         torch.save(obj, tmp)
     else:
         from . import floatzip
+        if ref is not None and floatzip.needs(ref, path):     # the rename would destroy it
+            raise ValueError(f"{path}: a delta cannot replace its own reference (or a file it needs)")
         floatzip.save(tmp, obj, ref=ref, coder="huff" if codec == "floatzip-huff" else "zstd")
     os.replace(tmp, path)
     return os.path.getsize(path)

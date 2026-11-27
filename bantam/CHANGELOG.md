@@ -28,8 +28,9 @@ PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
   1 and 2 still load, and the default still writes byte-identical version-2 files), and
   `floatzip.save(path, obj, ref=prev)` for XOR deltas against an earlier file. Measured, as a
   fraction of the raw bytes: trained fp32 weights 0.84 (0.83 with `floatzip-huff`; zstd at any
-  level 0.93), bf16 SmolLM2-135M 0.68 (0.67; zstd 0.77-0.78), resumable checkpoints 0.82-0.87;
-  for SmolLM2 WeightPack v3 peaks at 40 % (save) / 54 % (load) of version 2's RSS. A delta between
+  level 0.93), bf16 SmolLM2-135M 0.68 (0.67; zstd 0.77-0.78), resumable checkpoints 0.82-0.87
+  (0.78-0.80 with bf16 weights); for SmolLM2 WeightPack v3 peaks at 40 % (save) / 54 % (load)
+  of version 2's RSS. A delta between
   checkpoints of one pretraining run saves 0-9 %, so `pretrain` has no delta option;
   `bantam finetune --ckpt_delta_base 1` stores a full fine-tune's weights as deltas against the
   base model's safetensors (SmolLM2-135M, 10 steps: checkpoint 291 MB instead of 435 MB with

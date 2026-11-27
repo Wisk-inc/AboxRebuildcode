@@ -451,7 +451,7 @@ def build_parser():
     ap.add_argument("--ckpt", default="", help="resumable checkpoint path (default <out>/<name>.ckpt)")
     ap.add_argument("--ckpt_codec", default="torch", choices=CKPT_CODECS,
                     help="checkpoint file format: torch (torch.save) or floatzip[-huff] (lossless "
-                         "bit-plane compression, ~80%% of the size; --resume reads either)")
+                         "bit-plane compression, ~0.8-0.87 of the size; --resume reads either)")
     ap.add_argument("--resume", default="", help="resume from this resumable checkpoint")
     ap.add_argument("--allow_arg_change", action="store_true",
                     help="--resume even if model / data-order / schedule options differ")
