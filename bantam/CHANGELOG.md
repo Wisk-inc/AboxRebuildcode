@@ -23,7 +23,8 @@ PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
   so the decoded values are bit-identical at the same `--err_frac`; the integers are coded
   with a fitted linear predictor, a longitude difference, zigzag and context-split zstd
   streams. ERA5 2010-2018 at `--err_frac 0.05`: 81.1 MB instead of 123.4 MB (7.97x instead
-  of 5.24x vs float32), decoding about 3x slower. Integers may exceed int16, so `--err_frac`
+  of 5.24x vs float32; 0.68x of v1 at the same zstd level 19), decoding 3.4x to 4.7x slower
+  (10-12 s instead of 2.5-3 s for the whole dataset). Integers may exceed int16, so `--err_frac`
   can go below v1's limit. See docs/METHOD.md §9.4 and results/upgrades04/gridpack2.md.
 
 ## [0.3.0] - 2026-11-26

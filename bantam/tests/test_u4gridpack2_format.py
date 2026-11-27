@@ -118,6 +118,21 @@ def test_integer_coding_is_lossless_at_the_extremes():
                     gridpack2.decode_chunk(p + b"x", n, (C, H, W), pred, sw, dz)
 
 
+def test_integer_coding_width_boundaries():
+    """Streams whose largest zigzag value sits at a byte-width edge (255/256, 65535/65536)."""
+    dz, cz = zstd.ZstdDecompressor(), gridpack2.compressor(3)
+    for top in (255, 256, 65535, 65536, 2 ** 27 - 1):
+        e = -(top + 1) // 2 if top % 2 else top // 2          # zigzag(e) == top
+        q = np.zeros((3, 1, 1, 4), np.int64)
+        q[1, 0, 0] = [e, 0, -1, 1]                            # step 1: delta residual
+        q[2] = q[1]
+        for pred, sw in (("delta", None),
+                         ("lpc", gridpack2.stencil(np.zeros((1, 1, gridpack2.N_FEAT), int)))):
+            p = gridpack2.encode_chunk(q, pred, sw, cz)
+            back = gridpack2.decode_chunk(p, 3, (1, 1, 4), pred, sw, dz)
+            assert np.array_equal(back, q), (top, pred)
+
+
 def test_stencil_equals_feature_sum():
     rng = np.random.default_rng(2)
     C, H, W = 3, 5, 7
@@ -166,6 +181,9 @@ def test_v2_constant_channels_nonfinite_and_bad_args(tmp_path):
         gridpack.write(tmp_path / "g.gp", x, dstd, version=3)
     with pytest.raises(ValueError, match="predictor"):
         gridpack.write(tmp_path / "g.gp", x, dstd, version=2, predictor="cubic")
+    with pytest.raises(ValueError, match="at most 2184 channels"):     # int16 stream keys
+        gridpack.write(tmp_path / "g.gp", np.zeros((2, 2185, 1, 1), np.float32),
+                       np.ones(2185), version=2)
     assert not (tmp_path / "g.gp").exists()
 
 

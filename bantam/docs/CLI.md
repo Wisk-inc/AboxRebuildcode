@@ -560,8 +560,8 @@ same data as `fields.npy`.
 | `--err_frac` | 0.05 | maximum error as a fraction of each channel's 6 h change standard deviation |
 | `--chunk` | 64 | time steps per compressed chunk |
 | `--level` | 10 (19 with `--format 2`) | zstd level |
-| `--format` | 1 | 2 writes GridPack v2 (experimental): the same quantized values, about 1.5x smaller on ERA5, about 3x slower to decode ([METHOD.md §9.4](METHOD.md#94-gridpack-v2-predictive-coding-opt-in)) |
-| `--predictor` | lpc | `--format 2` only: `lpc` (fitted linear predictor) or `delta` (v1's previous-step predictor, faster to decode) |
+| `--format` | 1 | 2 writes GridPack v2 (experimental): the same quantized values, about 1.5x smaller on ERA5, about 4x slower to decode ([METHOD.md §9.4](METHOD.md#94-gridpack-v2-predictive-coding-opt-in)) |
+| `--predictor` | lpc | `--format 2` only (an error with format 1): `lpc` (fitted linear predictor) or `delta` (v1's previous-step predictor, faster to decode) |
 
 ```bash
 bantam pack-era5 --data data/era5_64x32

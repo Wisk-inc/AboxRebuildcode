@@ -6,6 +6,7 @@ import shutil
 import sys
 
 import numpy as np
+import pytest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_weather_cli import CPU, W, hours6, make_era5, train  # noqa: E402
@@ -46,3 +47,11 @@ def test_pack_era5_default_is_format1(tmp_path):
     y = gridpack.GridPack(os.path.join(d, "fields.gridpack")).read_all()
     x = np.load(os.path.join(d, "fields.npy"))
     assert y.shape == x.shape
+
+
+def test_pack_era5_predictor_needs_format2(tmp_path):
+    d = str(tmp_path)
+    make_era5(d, hours6("2017-12-20", 20))
+    with pytest.raises(SystemExit):
+        pack_era5.main(["--data", d, "--predictor", "delta"])     # would silently write v1
+    assert not os.path.exists(os.path.join(d, "fields.gridpack"))

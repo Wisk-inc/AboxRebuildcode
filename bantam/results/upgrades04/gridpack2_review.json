@@ -1,0 +1,214 @@
+{
+ "what": "Adversarial review of GridPack v2: independent re-measurement on the real ERA5 data",
+ "data": "/home/user/data/era5_64x32/fields.npy + meta.json (read only), shape [13148, 6, 32, 64]",
+ "conditions": "OMP_NUM_THREADS=1, one process at a time on the shared 4-core CPU sandbox; chunk 64; v1 zstd level 10, v2 lpc level 19 unless stated; sizes are os.path.getsize of the written file",
+ "versions": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "zstandard": "0.25.0"
+ },
+ "commands": {
+  "roundtrip": "OMP_NUM_THREADS=1 python3 verify.py <scratch> 0.05,0.2,0.001 3 (script below)",
+  "levels": "OMP_NUM_THREADS=1 python3 levels.py (script below; each write in a fresh subprocess)"
+ },
+ "roundtrip_checks": "per chunk: np.array_equal(v2.read_chunk(i), v1.read_chunk(i)) with both decoders; max |x_hat - x| in float64 against err_frac * float64(meta diff_std) and against the header bounds; decode = read_chunk over all 206 chunks, 3 repeats",
+ "roundtrip": [
+  {
+   "err_frac": 0.05,
+   "v1_file_bytes": 123386353,
+   "v2_file_bytes": 81150568,
+   "v1_ratio_file": 5.237617291435788,
+   "v2_ratio_file": 7.963597938094531,
+   "v2_over_v1": 0.6576948424758126,
+   "v2_decodes_bit_identical_to_fresh_v1": true,
+   "max_err": [
+    11.37890625,
+    0.06195068359375,
+    0.118133544921875,
+    0.07678890228271484,
+    0.09269475936889648,
+    12.4921875
+   ],
+   "rms_err": [
+    6.568408924067688,
+    0.035764798782696915,
+    0.06819292204878002,
+    0.044337111961185185,
+    0.05351376122926215,
+    7.213964550286302
+   ],
+   "bound_err_frac_x_meta_diff_std_f64": [
+    11.379379272460938,
+    0.06195679306983948,
+    0.11813690662384034,
+    0.07679046988487244,
+    0.09269636869430542,
+    12.498479461669923
+   ],
+   "bound_holds_vs_meta": true,
+   "bound_holds_vs_header": true,
+   "write_s": {
+    "v1": 14.096360404000734,
+    "v2": 40.46955188799984
+   },
+   "v2_decodes_bit_identical_to_data_dir_v1_pack": false,
+   "decode_s_v1": [
+    2.6523872719990322,
+    2.447093312002835,
+    2.6839828949996445
+   ],
+   "decode_s_v2": [
+    10.58696611599953,
+    11.088394716000039,
+    10.489562287999433
+   ]
+  },
+  {
+   "err_frac": 0.2,
+   "v1_file_bytes": 85250836,
+   "v2_file_bytes": 49652241,
+   "v1_ratio_file": 7.5805766409141135,
+   "v2_ratio_file": 13.015535310883552,
+   "v2_over_v1": 0.5824252679469325,
+   "v2_decodes_bit_identical_to_fresh_v1": true,
+   "max_err": [
+    45.515625,
+    0.2478179931640625,
+    0.4725341796875,
+    0.3071603775024414,
+    0.37078356742858887,
+    49.9921875
+   ],
+   "rms_err": [
+    26.280260557357366,
+    0.14307701564069283,
+    0.2729176086633793,
+    0.17731486774977345,
+    0.2141000246466381,
+    28.864459267013764
+   ],
+   "bound_err_frac_x_meta_diff_std_f64": [
+    45.51751708984375,
+    0.2478271722793579,
+    0.47254762649536136,
+    0.30716187953948976,
+    0.3707854747772217,
+    49.99391784667969
+   ],
+   "bound_holds_vs_meta": true,
+   "bound_holds_vs_header": true,
+   "write_s": {
+    "v1": 17.010394750999694,
+    "v2": 71.25031050699909
+   },
+   "decode_s_v1": [
+    2.6869314540017513,
+    2.605716491001658,
+    2.6969697560016357
+   ],
+   "decode_s_v2": [
+    11.456537148998905,
+    11.464722841999901,
+    10.562327334999281
+   ]
+  },
+  {
+   "err_frac": 0.001,
+   "v1_file_bytes": 217438381,
+   "v2_file_bytes": 202148607,
+   "v1_ratio_file": 2.9721086637413845,
+   "v2_ratio_file": 3.1969079856187186,
+   "v2_over_v1": 0.9296822670878883,
+   "v2_decodes_bit_identical_to_fresh_v1": true,
+   "max_err": [
+    0.2265625,
+    0.001220703125,
+    0.002349853515625,
+    0.0015344619750976562,
+    0.001852273941040039,
+    0.2421875
+   ],
+   "rms_err": [
+    0.12998516676044738,
+    0.0007056139018919792,
+    0.0013532505437626728,
+    0.000885566270235958,
+    0.0010691916467106169,
+    0.1417666022580066
+   ],
+   "bound_err_frac_x_meta_diff_std_f64": [
+    0.22758758544921875,
+    0.0012391358613967896,
+    0.0023627381324768065,
+    0.0015358093976974487,
+    0.0018539273738861085,
+    0.24996958923339843
+   ],
+   "bound_holds_vs_meta": true,
+   "bound_holds_vs_header": true,
+   "write_s": {
+    "v1": 11.027197847000934,
+    "v2": 93.56351699699735
+   },
+   "decode_s_v1": [
+    2.844708091997745,
+    2.545294649000425,
+    2.4686704849991656
+   ],
+   "decode_s_v2": [
+    11.7107811019996,
+    12.142671528999927,
+    11.927901545001077
+   ]
+  }
+ ],
+ "roundtrip_process_VmHWM_MiB": 1515.5703125,
+ "levels_and_v1_identity": [
+  {
+   "root": "base 93e1fcd (git archive)",
+   "level": 10,
+   "version": 1,
+   "file_bytes": 123386353,
+   "sha256": "5b57e736210bd08e795db525ffcef8bd5a1e3b15f54d2e065eac64ac7677a9c7",
+   "write_s": 13.678243539001414
+  },
+  {
+   "root": "u4-gridpack2",
+   "level": 10,
+   "version": 1,
+   "file_bytes": 123386353,
+   "sha256": "5b57e736210bd08e795db525ffcef8bd5a1e3b15f54d2e065eac64ac7677a9c7",
+   "write_s": 14.44707493900205
+  },
+  {
+   "root": "u4-gridpack2",
+   "level": 19,
+   "version": 1,
+   "file_bytes": 119186377,
+   "sha256": "bcfd4bc14766b9afd0d1945f78ae8b7099d67227b09e8ae84d48ac615085a6c9",
+   "write_s": 149.75969397600056
+  },
+  {
+   "root": "u4-gridpack2",
+   "level": 10,
+   "version": 2,
+   "file_bytes": 82661432,
+   "sha256": "fc656d7ca13fae15c22ba07743b3cacc99613a3ce57736ae1a9bd973f73f69b9",
+   "write_s": 31.05526393800028
+  }
+ ],
+ "summary": {
+  "size_0.05": "v1 123,386,353 B (5.238x), v2 81,150,568 B (7.964x), v2/v1 0.658 (engineer: 123.4 MB, 81.1 MB, 0.66)",
+  "size_0.2": "v2/v1 0.582 (engineer 0.58)",
+  "size_0.001": "v2/v1 0.930 (engineer 0.93)",
+  "bit_identical": "v2 decodes to exactly the fresh v1 pack's floats at all three err_fracs; bound holds on every value",
+  "matched_zstd_level": "v1 level 19: 119,186,377 B (150 s write); v2/v1 at level 19 = 0.681; v2 lpc level 10: 82,661,432 B, v2/v1 at level 10 = 0.670",
+  "v1_default_path": "v1 pack written by 93e1fcd code and by this branch: same sha256 on the real data",
+  "decode": "v1 2.45-2.68 s, v2 lpc 10.5-11.1 s at 0.05 (4.0x; engineer 3.4x); 4.3x at 0.2, 4.7x at 0.001",
+  "old_pack": "the pre-0.3 v1 pack in the data dir (no bounds field) still loads and decodes; it is not byte-equal to a fresh 0.3 pack (older scale margin), as expected"
+ },
+ "scripts": {
+  "verify.py": "\"\"\"Reviewer's independent check of GridPack v2 on the real ERA5 data.\"\"\"\nimport json, os, sys, time\nimport numpy as np\nsys.path.insert(0, \"/home/user/wt6/gridpack2/bantam\")\nfrom bantamtrain.data import gridpack\n\nD = \"/home/user/data/era5_64x32\"\nOUT = sys.argv[1]\nefs = [float(v) for v in sys.argv[2].split(\",\")]\nreps = int(sys.argv[3])\nmeta = json.load(open(os.path.join(D, \"meta.json\")))\nx = np.load(os.path.join(D, \"fields.npy\"))           # into RAM, file untouched\ndstd32 = np.asarray(meta[\"diff_std\"], np.float32)\ndstd64 = np.asarray(meta[\"diff_std\"], np.float64)\nres = {\"shape\": list(x.shape), \"float32_bytes\": int(x.nbytes), \"runs\": []}\nref_data = gridpack.GridPack(os.path.join(D, \"fields.gridpack\"), verify=False)\nres[\"data_dir_v1_pack_file_bytes\"] = os.path.getsize(os.path.join(D, \"fields.gridpack\"))\nfor ef in efs:\n    p1, p2 = OUT + f\"/v1_{ef}.gp\", OUT + f\"/v2_{ef}.gp\"\n    t0 = time.perf_counter(); gridpack.write(p1, x, dstd32, ef, 64, 10); w1 = time.perf_counter() - t0\n    t0 = time.perf_counter(); gridpack.write(p2, x, dstd32, ef, 64, 19, version=2); w2 = time.perf_counter() - t0\n    g1, g2 = gridpack.GridPack(p1, verify=False), gridpack.GridPack(p2, verify=False)\n    assert g1.version == 1 and g2.version == 2\n    same, same_data = True, True\n    mx, ss = np.zeros(6), np.zeros(6)\n    for i in range(g1.h[\"n_chunks\"]):\n        a, b = g1.read_chunk(i), g2.read_chunk(i)\n        same &= bool(np.array_equal(a, b)) and a.dtype == b.dtype == np.float32\n        if ef == 0.05:\n            same_data &= bool(np.array_equal(b, ref_data.read_chunk(i)))\n        d = np.abs(b.astype(np.float64) - x[i * 64:(i + 1) * 64].astype(np.float64))\n        mx = np.maximum(mx, d.max(axis=(0, 2, 3)))\n        ss += (d * d).sum(axis=(0, 2, 3))\n    s1, s2 = os.path.getsize(p1), os.path.getsize(p2)\n    r = {\"err_frac\": ef, \"v1_file_bytes\": s1, \"v2_file_bytes\": s2,\n         \"v1_ratio_file\": x.nbytes / s1, \"v2_ratio_file\": x.nbytes / s2, \"v2_over_v1\": s2 / s1,\n         \"v2_decodes_bit_identical_to_fresh_v1\": same,\n         \"max_err\": mx.tolist(), \"rms_err\": np.sqrt(ss / (x.size / 6)).tolist(),\n         \"bound_err_frac_x_meta_diff_std_f64\": (ef * dstd64).tolist(),\n         \"bound_holds_vs_meta\": bool((mx <= ef * dstd64).all()),\n         \"bound_holds_vs_header\": bool((mx <= np.asarray(g2.h[\"bounds\"])).all()),\n         \"write_s\": {\"v1\": w1, \"v2\": w2}}\n    if ef == 0.05:\n        r[\"v2_decodes_bit_identical_to_data_dir_v1_pack\"] = same_data\n    for name, g in ((\"v1\", g1), (\"v2\", g2)):\n        ts = []\n        for _ in range(reps):\n            t0 = time.perf_counter()\n            for i in range(g.h[\"n_chunks\"]):\n                g.read_chunk(i)\n            ts.append(time.perf_counter() - t0)\n        r[f\"decode_s_{name}\"] = ts\n    print(json.dumps(r), flush=True)\n    res[\"runs\"].append(r)\n    os.remove(p1); os.remove(p2)\nres[\"VmHWM_MiB\"] = [int(l.split()[1]) for l in open(\"/proc/self/status\") if l.startswith(\"VmHWM\")][0] / 1024\njson.dump(res, open(OUT + \"/verify.json\", \"w\"), indent=1)\nprint(\"VmHWM\", res[\"VmHWM_MiB\"])\n",
+  "levels.py": "\"\"\"v1 at higher zstd levels (is the comparison fair?) and v1 bytes: base code vs branch on real data.\"\"\"\nimport hashlib, json, os, subprocess, sys, time\nimport numpy as np\nS = os.path.dirname(os.path.abspath(__file__))\nD = \"/home/user/data/era5_64x32\"\ncode = \"\"\"\nimport sys, json, time, hashlib, numpy as np\nsys.path.insert(0, sys.argv[1])\nfrom bantamtrain.data import gridpack\nx = np.load('%s/fields.npy'); d = np.asarray(json.load(open('%s/meta.json'))['diff_std'], np.float32)\nlvl, ver, out = int(sys.argv[2]), int(sys.argv[3]), sys.argv[4]\nkw = {} if ver == 1 else {'version': 2}\nt0 = time.perf_counter(); gridpack.write(out, x, d, 0.05, 64, lvl, **kw); dt = time.perf_counter() - t0\nprint(json.dumps({'root': sys.argv[1], 'level': lvl, 'version': ver, 'file_bytes': __import__('os').path.getsize(out),\n                  'sha256': hashlib.sha256(open(out, 'rb').read()).hexdigest(), 'write_s': dt}))\n__import__('os').remove(out)\n\"\"\" % (D, D)\nres = []\nfor root, lvl, ver in ((S + \"/base/bantam\", 10, 1), (\"/home/user/wt6/gridpack2/bantam\", 10, 1),\n                       (\"/home/user/wt6/gridpack2/bantam\", 19, 1), (\"/home/user/wt6/gridpack2/bantam\", 10, 2)):\n    r = subprocess.run([sys.executable, \"-c\", code, root, str(lvl), str(ver), S + \"/lv.gp\"],\n                       capture_output=True, text=True, check=True, env=dict(os.environ, OMP_NUM_THREADS=\"1\"))\n    res.append(json.loads(r.stdout.strip().splitlines()[-1])); print(res[-1], flush=True)\njson.dump(res, open(S + \"/levels.json\", \"w\"), indent=1)\n"
+ }
+}

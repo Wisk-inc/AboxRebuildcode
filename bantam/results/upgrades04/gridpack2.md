@@ -89,7 +89,26 @@ then `bantam weather --budget 5e12 --optim muon --lr 1.6e-2 --threads 1` from ea
 ## Verdict
 
 At the default bound the pack is 0.66x the size of v1 (7.97x instead of 5.24x vs float32),
-with the same values, so training results do not change. The cost is decoding: about 3.4x
-slower (10 s instead of 3 s for the whole dataset, once per training run), and a slower
+with the same values, so training results do not change. The cost is decoding: 3.4x to 4.7x
+slower (10-12 s instead of 2.5-3 s for the whole dataset, once per training run), and a slower
 write. The gain is larger at looser bounds (0.58x at 0.2) and small at very tight ones
 (0.93x at 0.001). v2 also allows bounds below v1's int16 limit.
+
+## Review re-measurement (`gridpack2_review.json`)
+
+An independent script (source embedded in the JSON) wrote v1 and v2 packs of the full
+dataset, compared every decoded chunk of v2 with v1 using both decoders, checked
+`|x_hat - x| <= err_frac * diff_std` in float64 against meta.json, and timed decoding three
+times. File sizes are `os.path.getsize` of the written files.
+
+| err_frac | v1 bytes | v2 lpc bytes | v2 / v1 | same floats | bound holds | v1 decode s | v2 decode s |
+|---|---|---|---|---|---|---|---|
+| 0.05 | 123,386,353 (5.238x) | 81,150,568 (7.964x) | 0.658 | yes | yes | 2.65, 2.45, 2.68 | 10.59, 11.09, 10.49 |
+| 0.2 | 85,250,836 (7.581x) | 49,652,241 (13.016x) | 0.582 | yes | yes | 2.69, 2.61, 2.70 | 11.46, 11.46, 10.56 |
+| 0.001 | 217,438,381 (2.972x) | 202,148,607 (3.197x) | 0.930 | yes | yes | 2.84, 2.55, 2.47 | 11.71, 12.14, 11.93 |
+
+Sizes, ratios and errors reproduce. Decoding is 4.0x to 4.7x slower in this rerun (3.4x in
+the engineer's run). At the same zstd level the gain holds: v1 at level 19 is 119,186,377
+bytes (write 150 s), so v2/v1 = 0.681 at level 19; v2 lpc at level 10 is 82,661,432 bytes,
+0.670 of v1 at level 10. A v1 pack of the real data written by the 93e1fcd code and by this
+branch has the same sha256.

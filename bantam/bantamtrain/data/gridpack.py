@@ -189,6 +189,9 @@ def write(path, fields, diff_std, err_frac=0.05, chunk=64, level=10, extra=None,
     if fields.ndim != 4:
         raise ValueError(f"fields must be (T, C, H, W), got shape {fields.shape}")
     T, C, H, W = fields.shape
+    if version == 2 and C * gridpack2.N_STREAMS > 32767:     # int16 stream keys
+        raise ValueError(f"GridPack v2 holds at most {32767 // gridpack2.N_STREAMS} channels, "
+                         f"got {C}")
     diff_std = np.asarray(diff_std, dtype=np.float64).reshape(-1)
     if len(diff_std) != C:
         raise ValueError(f"diff_std has {len(diff_std)} entries for {C} channels")

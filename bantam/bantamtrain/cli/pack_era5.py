@@ -27,9 +27,12 @@ def main(argv=None):
                     help="zstd level (default 10 for --format 1, 19 for --format 2)")
     ap.add_argument("--format", type=int, default=1, choices=(1, 2),
                     help="GridPack format: 1 (default) or 2 (predictive coding, smaller)")
-    ap.add_argument("--predictor", default="lpc", choices=gridpack.gridpack2.PREDICTORS,
-                    help="format 2 only: lpc (fitted linear predictor) or delta (v1's)")
+    ap.add_argument("--predictor", default=None, choices=gridpack.gridpack2.PREDICTORS,
+                    help="format 2 only: lpc (default; fitted linear predictor) or delta (v1's)")
     args = ap.parse_args(argv)
+    if args.predictor is not None and args.format != 2:
+        ap.error("--predictor needs --format 2")
+    args.predictor = args.predictor or "lpc"
     if args.level is None:
         args.level = 10 if args.format == 1 else 19
     meta = json.load(open(os.path.join(args.data, "meta.json")))

@@ -984,15 +984,19 @@ channels, 646 MB float32; `experiments/gridpack2_bench.py`,
 | 0.2 | 85.2 MB (7.58x) | 49.6 MB (13.02x) | 0.58 |
 | 0.0001 | not possible (int16) | 269.9 MB (2.39x) | |
 
-At 0.05, `--predictor delta` (zigzag, context split and the Lorenzo first step, without
-the fitted predictor) gives 100.5 MB (6.43x): of the 42 MB saved, 23 MB come from the
-coding and 19 MB from the fitted predictor. Every v2 pack decodes to exactly v1's floats, and the
-bound held on every value. The gain shrinks at tight bounds, where most of each residual
-is noise below what a predictor can know.
+v1 is at its default zstd level 10 here. At the same level the ratio is about the same: v1
+at level 19 is 119.2 MB (0.68 for v2 at 19, and v1's write takes 150 s), and v2 at level
+10 is 82.7 MB (0.67 of v1 at 10). At 0.05, `--predictor delta` (zigzag, context split and
+the Lorenzo first step, without the fitted predictor) gives 100.5 MB (6.43x): of the 42 MB
+saved, 23 MB come from the coding and 19 MB from the fitted predictor. Every v2 pack
+decodes to exactly v1's floats, and the bound held on every value. The gain shrinks at
+tight bounds, where most of each residual is noise below what a predictor can know.
 
 What it costs: decoding loops over the time steps of a chunk in numpy (each step needs
 the previous one), so reading all 646 MB takes 10.1 s instead of v1's 3.0 s (`delta`:
-5.1 s; one thread, two runs each, spread under 0.3 s). Peak memory of that read is the
+5.1 s; one thread, two runs each, spread under 0.3 s). A review rerun measured 10.5 to 11.1 s
+against 2.5 to 2.7 s (4.0x), and 4.3x and 4.7x at err_frac 0.2 and 0.001
+(`results/upgrades04/gridpack2_review.json`). Peak memory of that read is the
 same (742 vs 778 MiB, of which 616 MiB is the output array). Writing takes 37 s at the
 default zstd level 19 (24 s at level 3, 0.9% larger) against 10 to 28 s for v1. Every
 chunk length from 1 to 256 steps is smaller in v2 on this grid
