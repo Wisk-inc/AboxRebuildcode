@@ -4,6 +4,7 @@ import json
 import os
 import sys
 
+import numpy as np
 import pytest
 import torch
 
@@ -98,7 +99,8 @@ def test_split_mode_trains_on_the_baseline_tokens_in_the_same_order(data, run, m
 
     def fwd(self, idx, targets=None, k=1):
         if self.training:
-            seen.setdefault(run.tag, []).append((idx.reshape(-1).clone(), targets.reshape(-1).clone()))
+            seen.setdefault(run.tag, []).append((idx.reshape(-1).clone(),
+                                                 targets.reshape(-1).clone()))
         return orig(self, idx, targets, k)
     monkeypatch.setattr(gpt.ZoomGPT, "forward", fwd)
     for tag, extra in (("base", []), ("split", ["--seq_warmup", "split:8:0.5"])):
@@ -144,3 +146,54 @@ def test_bad_seq_warmup_fails_before_any_file_is_written(tmp_path, run, capsys, 
         run(small, *extra)
     assert e.value.code == 2 and msg in capsys.readouterr().err
     assert not os.path.exists(run.out)
+
+
+DDP_DRIVER = """
+import json, os, sys
+sys.path.insert(0, {root!r})
+from bantamtrain.cli import pretrain
+
+seen, orig = [], pretrain.ChunkStream.next
+
+def nxt(self, batch, length=None):         # record the windows this rank reads
+    c = orig(self, batch, length)
+    i = self.pos - batch * self.world + self.rank * batch
+    seen.extend(int(s) for s in self.starts[i:i + batch])
+    return c
+
+pretrain.ChunkStream.next = nxt
+try:
+    rc = pretrain.main()
+finally:
+    json.dump(seen, open(os.path.join(os.environ["OUT"], "seen%s.json" % os.environ["RANK"]), "w"))
+sys.exit(rc)
+"""
+
+
+@pytest.mark.dist
+@pytest.mark.parametrize("spec", ["8:0.5", "split:8:0.5"])
+def test_ddp_ranks_read_disjoint_rows(tmp_path, monkeypatch, spec):
+    import test_pretrain_ddp as ddp
+    d = tmp_path / "tok"
+    os.makedirs(d)
+    rng = np.random.default_rng(0)
+    rng.integers(0, 64, 120_000).astype(np.uint16).tofile(os.path.join(d, "train.bin"))
+    rng.integers(0, 64, 3_000).astype(np.uint16).tofile(os.path.join(d, "val.bin"))
+    json.dump({"vocab_size": 64}, open(os.path.join(d, "meta.json"), "w"))
+    monkeypatch.setattr(ddp, "DRIVER", DDP_DRIVER)
+    out, res = ddp._launch(tmp_path, str(d), extra=["--seq_warmup", spec])
+    for rc, _, e in res:
+        assert rc == 0, e[-3000:]
+    log = json.load(open(os.path.join(out, "ddp.json")))
+    assert log["status"] == "finished" and log["world_size"] == 2 and log["data_epochs"] < 1
+    seen = [json.load(open(os.path.join(out, f"seen{r}.json"))) for r in range(2)]
+    assert not set(seen[0]) & set(seen[1]) and len(set(seen[0])) == len(seen[0])
+    w = SeqWarmup.parse(spec, 32, [2, 1])
+    by = log["seq_warmup_by_length"]
+    assert sum(e["tokens"] for e in by.values()) == log["tokens"]
+    # truncate: one window per row; split: the usual windows of 32, cut into rows
+    rows = sum(e["tokens"] // int(L) for L, e in by.items())      # over steps, accum, ranks
+    if w.mode == "truncate":
+        assert len(seen[0]) * 2 == rows
+    else:
+        assert len(seen[0]) * 2 * 32 == log["tokens"]

@@ -6,8 +6,8 @@ SeqLengthWarmup, GrowLength (Jin et al., 2023, 128 -> 256 -> ... ) and Dataset
 Decomposition (Pouransari et al., 2024, buckets of 2^i-token sequences) are variants, and
 modded-nanogpt grows its attention window instead. Here the number of tokens per step stays
 the same at every length: a step at length s trains on rows(batch, s) ~ batch * seq / s rows
-of s tokens, so the LR schedule (a function of the FLOP fraction) and the data budget are
-those of the run without warm-up. Each step is charged ZoomGPT.flops_per_step(rows, s, k):
+of s tokens, so the LR schedule (a function of the FLOP fraction) and the tokens per step
+are those of the run without warm-up. Each step is charged ZoomGPT.flops_per_step(rows, s, k):
 only attention gets cheaper, so the saving per token is small at short --seq (about 5% at
 s=64 for the 5.8M model at seq 256). Evaluation always uses the full --seq.
 
@@ -27,6 +27,10 @@ MODE (how a step's rows are formed):
                       attention stops at the row boundaries (Composer truncate=False). s must
                       divide --seq.
 Every length must be a multiple of every zoom level (the zoom merge groups k tokens).
+
+Measured (TinyStories, 5.8M ZoomGPT, Muon, 6.8e13 FLOPs, 2 seeds, CPU): 64:0.3 gave 2.708
+against 2.737 for the baseline (1.07x compute to match) and 2.572 against 2.589 on top of
+--recipe best; split:64:0.3 matched truncate (1 seed). docs/METHOD.md section 16.
 """
 import math
 
@@ -74,7 +78,8 @@ class SeqWarmup:
 
     def _rule(self):
         if self.mode == "split":
-            return f"split mode needs a divisor of --seq {self.seq} that is a multiple of {self.quantum}"
+            return (f"split mode needs a divisor of --seq {self.seq} that is a multiple of "
+                    f"{self.quantum}")
         return f"lengths must be multiples of {self.quantum} (the zoom levels)"
 
     def allowed(self, L):
@@ -186,8 +191,8 @@ class SeqWarmup:
                         raise ValueError
                     stages.append((int(L), float(f)))
         except ValueError:
-            raise ValueError("expected [MODE:]START:FRAC[:STEP] or [MODE:]steps:LEN:FRAC[,LEN:FRAC...] "
-                             "(e.g. 64:0.3)") from None
+            raise ValueError("expected [MODE:]START:FRAC[:STEP] or "
+                             "[MODE:]steps:LEN:FRAC[,LEN:FRAC...] (e.g. 64:0.3)") from None
         return SeqWarmup(kind, stages, seq, ks, mode, step)
 
 

@@ -147,6 +147,18 @@ k=2 only, with a larger batch while zoomed (`--zoom 2:0.5,1:0.5 --batch_scale_k 
 worse than the baseline; with `--batch_scale_k 1` the original k=4 schedule only
 matched it (1 seed). Numbers and conditions are in [../RESULTS.md](../RESULTS.md).
 
+**Sequence-length warm-up** (experimental; [METHOD.md §16](METHOD.md#16-sequence-length-warm-up-experimental))
+
+| flag | default | meaning |
+|---|---|---|
+| `--seq_warmup SPEC` | `''` (off) | train on shorter windows first, with `batch x seq / len` rows per step so tokens per step stay the same. `START:FRAC` grows the length linearly from START to `--seq` over the first FRAC of the budget, rounded down to a multiple of 8 (`START:FRAC:STEP` for another step); `steps:LEN:FRAC,...` is a staircase (each LEN for its share, then `--seq`). Prefix `split:` to cut each of the usual windows into `seq/len` rows (same tokens and data order as without warm-up; LEN must divide `--seq`) instead of the default `truncate:` (one stream window per row, cut to LEN). Lengths must be multiples of every `--zoom` level. Evaluation stays at `--seq`; `--resume` refuses a changed SPEC |
+
+On TinyStories at 5.8M parameters (CPU, Muon, 6.8e13 FLOPs, 2 seeds) `--seq_warmup 64:0.3`
+gave 2.708 against 2.737 for the baseline (1.07x compute to match), and 2.572 against 2.589
+on top of `--recipe best` (1.47x against 1.41x). At seq 256 the short steps save only ~5% of
+the FLOPs per token, so most of the gain is not from the extra tokens. It is not part of
+`--recipe best`.
+
 **Optimizer and schedule**
 
 | flag | default | meaning |
