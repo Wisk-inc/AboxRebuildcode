@@ -174,6 +174,8 @@ transfer to Muon runs.
 | `--grad_ckpt` | 0 | 1: activation checkpointing per block |
 | `--ce_chunk N` | 0 | chunked cross-entropy: compute the loss over N positions at a time and recompute their logits in backward, so the full (batch, seq, vocab) logits are never built (for example 2048; 0 = off). Same loss up to fp32 summation order; one extra head matmul in backward (counted in `model_flops_exact`, not in the budget). `--out_mode bag` at k > 1 is not chunked |
 | `--auto_batch` | off | GPU only: split `batch x accum` into the largest micro-batch that fits, keeping the effective batch, schedule and data order. On CPU it prints a note and does nothing |
+| `--fused_step` | 0 | 1 (experimental): each parameter is updated by its optimizer inside backward as soon as its gradient is complete, and the gradient is freed, so the gradients of all parameters never exist at once ([METHOD.md §16](METHOD.md#16-optimizer-step-inside-backward---fused_step)). Single process only (refused under `torchrun`), no fp16 GradScaler. With `--accum` > 1 the update is the same but nothing is saved. `--auto_batch` still probes with the normal step |
+| `--fused_clip` | `param` | clipping (max norm 1.0) with `--fused_step`: `param` clips each parameter's gradient to norm 1 (the same as the default global clip on every step where the global norm is <= 1; otherwise weaker); `global` is exact global clipping with a second backward per step, charged to the budget as 2/3 of the step's model FLOPs; `none` |
 
 The `bantam memory` scoreboard rows 2-5 assume chunked cross-entropy (`--ce_chunk 2048`).
 
@@ -293,6 +295,7 @@ lines for chat data.
 | `--embed_quant` | `8` | embeddings and output head: `8` (int8), `same` as `--quant`, or `none` (float) |
 | `--low_ram` | 0 | 1 (with `--quant`): load and quantize tensor by tensor, never holding the float model. Needs `.safetensors` weights: with `pytorch_model.bin` only, it warns and loads the float model first (`report.quant.low_ram` is `false` in `log.json`; transformers loads `.bin` weights only on torch >= 2.6) |
 | `--grad_ckpt` | 0 | 1: activation checkpointing. Recommended with `--quant` (a note is printed otherwise) |
+| `--fused_step`, `--fused_clip` | 0, `param` | as in `pretrain`: the optimizer step inside backward, no gradient buffer (single process; `global` costs a second backward per step and is not charged anywhere, since fine-tuning counts steps). Saves little with LoRA, whose gradients are small |
 | `--ce_chunk` | 2048 | chunked cross-entropy: tokens per chunk, so the full logits are never built |
 
 **Optimizer and schedule**

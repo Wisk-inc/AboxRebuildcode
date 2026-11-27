@@ -1,0 +1,73 @@
+{
+ "what": "40 steps of the protocol model on TinyStories: default step vs --fused_step",
+ "commands": {
+  "normal": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 1e16 --zoom 1 --optim muon --lr 1.6e-2 --threads 1 --sched wsd --warmup 0 --stop_step 40 --ckpt_every 40 --evals 1 --eval_seqs 16 --name normal",
+  "fused_global": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 1e16 --zoom 1 --optim muon --lr 1.6e-2 --threads 1 --sched wsd --warmup 0 --stop_step 40 --ckpt_every 40 --evals 1 --eval_seqs 16 --name fused_global --fused_step 1 --fused_clip global",
+  "fused_param": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 1e16 --zoom 1 --optim muon --lr 1.6e-2 --threads 1 --sched wsd --warmup 0 --stop_step 40 --ckpt_every 40 --evals 1 --eval_seqs 16 --name fused_param --fused_step 1 --fused_clip param",
+  "fused_none": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 1e16 --zoom 1 --optim muon --lr 1.6e-2 --threads 1 --sched wsd --warmup 0 --stop_step 40 --ckpt_every 40 --evals 1 --eval_seqs 16 --name fused_none --fused_step 1 --fused_clip none"
+ },
+ "conditions": "constant LR (wsd, no warmup, budget 1e16) so that the FLOPs --fused_clip global charges for its second backward do not change the LR; CPU 1 thread",
+ "versions": {
+  "torch": "2.15.0+cpu",
+  "python": "3.13.18",
+  "machine": "x86_64",
+  "cpu_count": 4,
+  "omp_threads": 1
+ },
+ "runs": {
+  "normal": {
+   "bit_identical_to_normal": true,
+   "max_abs_weight_diff": 0.0,
+   "loss_at_step_40": 4.580104351043701,
+   "model_flops": 6055903887360.0,
+   "train_time_s": 82.74889147900285,
+   "fused_step_stats": null
+  },
+  "fused_global": {
+   "bit_identical_to_normal": true,
+   "max_abs_weight_diff": 0.0,
+   "loss_at_step_40": 4.580104351043701,
+   "model_flops": 10093173145600.0,
+   "train_time_s": 135.95984823500476,
+   "fused_step_stats": {
+    "steps": 40,
+    "global_over_clip": 17,
+    "params_clipped": 0,
+    "two_pass_steps": 40,
+    "fallback_steps": 0,
+    "max_norm": 21.432424545288086
+   }
+  },
+  "fused_param": {
+   "bit_identical_to_normal": false,
+   "max_abs_weight_diff": 0.44733986258506775,
+   "loss_at_step_40": 4.564711093902588,
+   "model_flops": 6055903887360.0,
+   "train_time_s": 84.23084545200072,
+   "fused_step_stats": {
+    "steps": 40,
+    "global_over_clip": 18,
+    "params_clipped": 108,
+    "two_pass_steps": 0,
+    "fallback_steps": 0,
+    "max_norm": 22.191722869873047
+   }
+  },
+  "fused_none": {
+   "bit_identical_to_normal": false,
+   "max_abs_weight_diff": 0.5382345914840698,
+   "loss_at_step_40": 4.577981948852539,
+   "model_flops": 6055903887360.0,
+   "train_time_s": 84.41271906500333,
+   "fused_step_stats": {
+    "steps": 40,
+    "global_over_clip": 0,
+    "params_clipped": 0,
+    "two_pass_steps": 0,
+    "fallback_steps": 0,
+    "max_norm": 0.0
+   }
+  }
+ },
+ "note": "fused_global was run twice: the first run (before the budget charged its second backward; same weights, also bit-identical) took 132.6 s of train time, the rerun recorded here 136.0 s, against 82.7 s for normal"
+}

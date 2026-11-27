@@ -44,6 +44,7 @@ import torch.nn.functional as F
 from . import lora as _lora
 from . import qweights as _qw
 from .device import DutyCycleLimiter, auto_precision, describe, setup_runtime
+from .fused_step import CLIP_MODES, FusedStep
 from .lora import apply_lora, load_lora_state_dict, lora_state_dict, merge_lora, unwrap_lora
 from .losses import chunked_cross_entropy
 from .lowmem import state_bytes
@@ -678,12 +679,13 @@ def _batch(windows, idx, device):
     return [torch.tensor([windows[i][k] for i in idx], device=device) for k in range(4)]
 
 
-def accumulate(fwd, mbs, rt, ce_chunk):
+def accumulate(fwd, mbs, rt, ce_chunk, fused=None):
     """Forward + backward over one optimizer step's micro-batches [(ids, labels, weights,
     segments)] through `fwd` (LossModule, or DDP around it). The step's loss is the sum of
     token losses over the supervised tokens of the whole step (every micro-batch, every
     rank) divided by their number, so --batch 2 --accum 2 equals --batch 4; under DDP the
-    gradients are all-reduced once, after the last micro-batch.
+    gradients are all-reduced once, after the last micro-batch. fused (a FusedStep): the
+    parameters step inside the last backward (the caller then calls fused.finish()).
     -> (mean token loss of the step, number of supervised targets)."""
     ddp = hasattr(fwd, "no_sync")
     world = dist.get_world_size() if ddp else 1
@@ -696,7 +698,10 @@ def accumulate(fwd, mbs, rt, ce_chunk):
         with fwd.no_sync() if ddp and a < len(mbs) - 1 else contextlib.nullcontext():
             with rt.autocast():
                 s = fwd(xs[:, :-1], ys[:, 1:], ws[:, 1:], gs[:, :-1], ce_chunk)
-            rt.backward(s * norm, None, None, step=False)
+            if fused is not None:
+                fused.backward(s * norm, last=a == len(mbs) - 1)
+            else:
+                rt.backward(s * norm, None, None, step=False)
         loss_sum += s.detach().double()
     if ddp:
         dist.all_reduce(loss_sum)
@@ -950,6 +955,12 @@ def main(argv=None):
                     help="with --quant: load and quantize tensor by tensor (qweights.load_quantized)")
     ap.add_argument("--eval_only", type=int, default=0, help="evaluate the held-out loss and exit")
     ap.add_argument("--grad_ckpt", type=int, default=0)
+    ap.add_argument("--fused_step", type=int, default=0,
+                    help="1: each parameter steps inside backward and its gradient is freed "
+                         "(bantamtrain.fused_step); single process, no fp16 GradScaler")
+    ap.add_argument("--fused_clip", default="param", choices=list(CLIP_MODES),
+                    help="clipping (norm 1.0) with --fused_step: param (per-parameter norm), "
+                         "global (exact, a second backward per step) or none")
     ap.add_argument("--ce_chunk", type=int, default=2048)
     ap.add_argument("--eval_every", type=int, default=50, help="0: evaluate only at step 0 and the end")
     ap.add_argument("--device", default="auto")
@@ -983,6 +994,9 @@ def main(argv=None):
         ap.error(f"--duty must be in (0, 1], got {args.duty}")
     if args.examples_per_step < 0:
         ap.error(f"--examples_per_step must be >= 0, got {args.examples_per_step}")
+    if args.fused_step and int(os.environ.get("WORLD_SIZE", "1")) > 1:
+        ap.error("--fused_step is single-process (DDP all-reduces the gradients after the "
+                 "per-parameter hook would step)")
 
     # ---- distributed (torchrun) ----
     world = int(os.environ.get("WORLD_SIZE", "1"))
@@ -1076,9 +1090,14 @@ def main(argv=None):
             ratio = args.lora_plus
             okw["lr_scale"] = lambda n, p: ratio if "lora_B" in n else 1.0
         opt = build_optimizer(model, args.optim, args.lr, args.wd, **okw)
+        if args.fused_step and rt.scaler is not None:
+            raise SystemExit("[finetune] --fused_step does not support fp16 with a GradScaler; "
+                             "use --precision bf16 or fp32")
         optimizers = [[type(o).__name__, sum(p.numel() for g in o.param_groups for p in g["params"])]
                       for o in getattr(opt, "optimizers", [opt])]
     fwd = wrap_ddp(model, rt) if (world > 1 and not args.eval_only) else LossModule(model)
+    fused = (FusedStep(opt, params, clip=1.0, clip_mode=args.fused_clip)
+             if args.fused_step and opt is not None else None)
 
     # ---- data ----
     dstats = {}
@@ -1200,6 +1219,8 @@ def main(argv=None):
             torch.cuda.set_rng_state(own["cuda_rng"])        # this rank's device
         start, (t_train, cpu_train) = st["step"], st["times"]
         log = {**log, **st["log"], "args": vars(args), "resumed_from": args.resume}
+    if fused is not None:                      # clip counters, kept across --resume
+        log["fused_step_stats"] = fused.stats = {**fused.stats, **log.get("fused_step_stats", {})}
     if is_main:
         print(f"[finetune] {args.model} trainable={trainable/1e6:.2f}M "
               f"model={log['model_bytes']/1e6:.0f}MB "
@@ -1237,8 +1258,11 @@ def main(argv=None):
         opt.zero_grad(set_to_none=True)
         idx, pos = step_windows(order, pos, rng, args.batch, args.accum, args.drop_last)
         mbs = [_batch(train_w, i, rt.device) for i in idx]
-        loss_v, n_tok = accumulate(fwd, mbs, rt, args.ce_chunk)
-        rt.step(opt, params)
+        loss_v, n_tok = accumulate(fwd, mbs, rt, args.ce_chunk, fused)
+        if fused is not None:
+            fused.finish()
+        else:
+            rt.step(opt, params)
         dt = time.perf_counter() - t0
         t_train += dt
         cpu_train += time.process_time() - c0

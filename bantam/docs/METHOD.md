@@ -39,6 +39,7 @@ Contents
 13. [Runtime details](#13-runtime-details)
 14. [What has not been measured](#14-what-has-not-been-measured)
 15. [Where the code lives](#15-where-the-code-lives)
+16. [Optimizer step inside backward (`--fused_step`)](#16-optimizer-step-inside-backward---fused_step)
 
 ---
 
@@ -1216,3 +1217,124 @@ A run whose loss becomes non-finite stops at once, writes its log with status
 | Memory scoreboard | `bantamtrain/memory.py` |
 | Weight files (WeightPack) | `bantamtrain/weightpack.py` |
 | Result tables, compute-to-target | `experiments/summarize.py` |
+| Optimizer step inside backward | `bantamtrain/fused_step.py`, `experiments/fused_step_bench.py` |
+
+---
+
+## 16. Optimizer step inside backward (`--fused_step`)
+
+Experimental and off by default: `bantam pretrain --fused_step 1`, `bantam finetune
+--fused_step 1`, or `bantamtrain.fused_step.FusedStep` from Python.
+
+### 16.1 The idea
+
+A normal step keeps a gradient for every trainable parameter from the moment backward
+produces it until `optimizer.step()` runs. With `--fused_step 1` a post-accumulate-grad
+hook (`Tensor.register_post_accumulate_grad_hook`) runs the parameter's own update as soon
+as autograd has finished its gradient (Newton-Schulz for a Muon matrix, the 32- or 8-bit
+Adam moments for the rest) and then drops the gradient. At most one gradient is alive at a
+time with `--accum 1`. This is the fused update of LOMO
+([Lv et al. 2023](https://arxiv.org/abs/2306.09782), plain SGD) with stateful optimizers, done
+the way PyTorch's
+[optimizer-step-in-backward tutorial](https://docs.pytorch.org/tutorials/intermediate/optimizer_step_in_backward_tutorial.html),
+[torchtune](https://github.com/pytorch/torchtune)'s `optimizer_in_bwd`, GaLore's per-layer weight updates
+([Zhao et al. 2024](https://arxiv.org/abs/2403.03507)) and FlashOptim's gradient release
+([Gonzalez-Ortiz et al. 2026](https://arxiv.org/abs/2602.23349)) do it.
+
+```python
+fs = FusedStep(opt, list(model.parameters()), clip=1.0, clip_mode="param")
+for g in opt.param_groups: g["lr"] = lr * g["lr_scale"]
+fs.backward(loss)          # every parameter steps in here
+norm = fs.finish()         # instead of clip_grad_norm_ + opt.step()
+```
+
+It does not save the whole gradient buffer. In a normal backward the activations are freed
+layer by layer while the gradients pile up, so the peak is about weights + optimizer state
++ max(activations, gradients + step temporaries). The fused peak is weights + state +
+activations + one gradient. The mode therefore helps when gradients outweigh the
+activations: small micro-batches, `--grad_ckpt 1`, and full fine-tuning of a model that is
+large next to its batch. It does nothing when the activations dominate. LoRA gradients are
+small, so LoRA gains little.
+
+### 16.2 Gradient clipping
+
+The global gradient norm needs every gradient, and they never exist at once.
+`--fused_clip` chooses what happens instead (max norm 1.0, as in the default step):
+
+| mode | what it does | cost | relation to the default global clip |
+|---|---|---|---|
+| `param` (default) | `clip_grad_norm_` applied to each parameter's gradient on its own | one norm per tensor | identical on every step where the global norm is <= 1 (each tensor's norm is <= the global one); when the global norm is above 1, only the tensors whose own norm is above 1 are scaled, and by less |
+| `global` | LOMO's two passes: a first backward (`retain_graph`) only measures the norms, a second one steps with the clip coefficient | one more backward per step: `bantam pretrain` charges 2/3 of the step's model FLOPs to the budget | bit-identical |
+| `none` | no clipping | 0 | identical when no step clips |
+
+`FusedStep.finish()` returns the global norm (from the per-tensor norms in `param` mode), and
+the run log counts the steps where it was above the threshold (`fused_step_stats`), so a
+run shows how often `param` differed from the default. AdaLomo's grouped update
+normalization ([Lv et al. 2023](https://arxiv.org/abs/2310.10195)) is a related per-tensor
+replacement for the global norm; it normalizes the update rather than the gradient and is
+not implemented.
+
+### 16.3 What carries over, and what is refused
+
+- The optimizer object is the one `build_optimizer` returns, so its `state_dict` and the
+  checkpoints are the same as without the flag (a run can resume with or without it).
+- LR schedules and `lr_scale` groups work unchanged: each parameter reads its group's `lr`
+  when it steps, and the group dicts are looked up again every step (`load_state_dict`
+  replaces them).
+- Muon orthogonalizes each matrix (and each `muon_split` block) on its own anyway.
+  Stochastic rounding of bf16 weights is seeded by (seed, step, parameter index, chunk);
+  `Muon.step(only=p)` / `AdamWLowMem.step(only=p)` update one parameter and keep its index,
+  so the noise is the same as in a full step. torch optimizers are stepped through a
+  one-parameter view of the parameter's group.
+- Gradient accumulation: the micro-batches before the last accumulate in `p.grad` as usual
+  and the parameters step during the last backward, so the update is the normal one. The
+  gradient buffers then exist between micro-batches and nothing is saved. A parameter that
+  got a gradient only in an earlier micro-batch is stepped by `finish()`. With `global`, the
+  last micro-batch takes the normal clip + step path.
+- Refused: DDP (`torchrun`): its reducer writes the averaged gradient after the bucket
+  all-reduce, later than the hook, and its buckets hold a gradient-sized buffer anyway (the
+  same limit as torchtune and FlashOptim). fp16 with a GradScaler: an overflow is only known
+  after the whole backward. A parameter that receives a second gradient in one backward
+  (reentrant activation checkpointing that reuses it) raises instead of stepping twice;
+  Bantam's own `--grad_ckpt` is non-reentrant.
+- `--auto_batch` still probes with the normal step, so it over-estimates the memory a
+  fused run needs. Nothing of this has run on a GPU.
+
+### 16.4 Measured
+
+Measured on the sandbox (CPU, 1 thread per process); details and commands in
+[results/upgrades04/fusedstep.md](../results/upgrades04/fusedstep.md).
+
+- **Exactness.** Without clipping, and with `--fused_clip global`, the parameters and the
+  optimizer state are bit-identical to backward + clip + `opt.step()` for torch AdamW, 8-bit
+  AdamW, Muon (32/8-bit), bf16 weights with stochastic rounding, `lr_scale` groups and
+  accumulation (`tests/test_u4fusedstep_*.py`), and after 40 real TinyStories steps of the
+  protocol model (constant LR).
+- **Memory** (peak RSS of a fresh process, and the peak of live gradient bytes from
+  `MemTracker`), on a 102M-parameter ZoomGPT (d=768, 14 layers, seq 256):
+
+  | optimizer, weights | grad_ckpt | batch | normal | fused | change |
+  |---|---|---|---|---|---|
+  | AdamW 8-bit, fp32 | 1 | 1 | 1155 MiB | 793 MiB | -31 % |
+  | AdamW 8-bit, fp32 | 0 | 1 | 1151 MiB | 976 MiB | -15 % |
+  | AdamW 8-bit, fp32 | 0 | 4 | 1599 MiB | 1620 MiB | +1 % |
+  | AdamW 8-bit, bf16 | 1 | 1 | 801 MiB | 612 MiB | -24 % |
+  | Muon 8-bit, fp32 | 1 | 1 | 1062 MiB | 692 MiB | -35 % |
+  | Muon 32-bit, bf16 | 1 | 1 | 986 MiB | 805 MiB | -18 % |
+
+  The gradients alive at the peak drop from all of them (390 MiB fp32, 195 MiB bf16) to one
+  tensor (4.5-12 MiB). The total follows only where the gradients outweighed the
+  activations. At the LM protocol settings (5.8M parameters, batch 16) the activations are
+  557 MiB and the gradients 22 MiB, and the peak does not move (836 vs 834 MiB).
+- **Time.** Paired per-step wall time on the protocol model: fused / normal = 0.98-1.02
+  (medians; interquartile ranges within 0.96-1.05) for Muon fp32, Muon 8-bit bf16 and AdamW.
+  `global` clipping took +60-64 % wall time in the 40-step runs.
+- **Loss** (protocol, `--fused_clip param`, 2 seeds): 2.7456 and 2.7354 against 2.7365 and
+  2.7250 for the same seeds with the default step (+0.009, +0.010; baseline 2.737 +- 0.011
+  over 3 seeds). Neutral within the noise; the global norm exceeded 1 on 32-33 of 450
+  steps, all within the first 40 (LR warmup), so that is the only place where `param` and
+  the default clip differ.
+
+In short: no loss or speed change, and a 15-35 % lower peak when gradients, not activations,
+set the peak (micro-batch 1, activation checkpointing, full fine-tuning of a model that is
+large next to its batch); nothing at the small-model protocol settings.

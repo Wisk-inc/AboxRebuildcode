@@ -1,0 +1,13 @@
+[fusedstep_param_s1] params=5.77M zoom=1:1 optim=muon budget=6.800e+13 world=1 device=cpu amp=None compile=False threads=1 pid=17320
+  frac=0.000 step=0 tok=0.00M t=0s val=8.3604
+  frac=0.100 step=45 tok=0.18M t=95s val=3.9338
+  frac=0.200 step=90 tok=0.37M t=191s val=3.4592
+  frac=0.301 step=135 tok=0.55M t=288s val=3.2183
+  frac=0.401 step=180 tok=0.74M t=386s val=3.0361
+  frac=0.501 step=225 tok=0.92M t=481s val=2.9012
+  frac=0.601 step=270 tok=1.11M t=575s val=2.7734
+  frac=0.701 step=315 tok=1.29M t=671s val=2.6751
+  frac=0.802 step=360 tok=1.47M t=767s val=2.5678
+  frac=0.902 step=405 tok=1.66M t=864s val=2.5026
+  frac=1.002 step=450 tok=1.84M t=960s val=2.4573
+[fusedstep_param_s1] final val=2.7354 tokens=1.8M steps=450 train_time=960s

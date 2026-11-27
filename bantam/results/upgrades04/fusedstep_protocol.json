@@ -1,0 +1,269 @@
+{
+ "what": "LM protocol (TinyStories tok4k, ZoomGPT d=256 L=6, Muon 1.6e-2, 6.8e13 FLOPs) with --fused_step 1 --fused_clip param, against the default (global clip) step",
+ "conditions": "CPU, 1 thread, shared 4-core machine; baseline runs from results/llm",
+ "versions": {
+  "torch": "2.15.0+cpu",
+  "python": "3.13.18",
+  "machine": "x86_64",
+  "cpu_count": 4,
+  "omp_threads": 1
+ },
+ "baseline": {
+  "main_muon_base_s0": 2.7341166734695435,
+  "main_muon_base_s1": 2.7272252291440964,
+  "main_muon_base_s2": 2.7495152726769447,
+  "up_base_s0": 2.7364826649427414,
+  "up_base_s1": 2.725002720952034
+ },
+ "baseline_mean_sd_3_seeds": [
+  2.7369523917635283,
+  0.011412382917524213
+ ],
+ "baseline_compute_curve": [
+  [
+   68000000000000.0,
+   2.7369523917635283
+  ],
+  [
+   85000000000000.0,
+   2.636594705283642
+  ],
+  [
+   102000000000000.0,
+   2.563371889293194
+  ],
+  [
+   136000000000000.0,
+   2.460663042962551
+  ]
+ ],
+ "runs": {
+  "fusedstep_param_s0": {
+   "final_val_loss": 2.7455535754561424,
+   "same_seed_baseline": "up_base_s0",
+   "baseline_final_val_loss": 2.7364826649427414,
+   "diff_vs_same_seed": 0.009070910513401031,
+   "evals_fused": [
+    [
+     0,
+     8.351752996444702
+    ],
+    [
+     45,
+     3.9658727049827576
+    ],
+    [
+     90,
+     3.4439223408699036
+    ],
+    [
+     135,
+     3.2053467631340027
+    ],
+    [
+     180,
+     3.050118386745453
+    ],
+    [
+     225,
+     2.914433240890503
+    ],
+    [
+     270,
+     2.798684060573578
+    ],
+    [
+     315,
+     2.67186838388443
+    ],
+    [
+     360,
+     2.5717724561691284
+    ],
+    [
+     405,
+     2.510498046875
+    ],
+    [
+     450,
+     2.4630005955696106
+    ]
+   ],
+   "evals_baseline": [
+    [
+     0,
+     8.351752996444702
+    ],
+    [
+     45,
+     4.024186134338379
+    ],
+    [
+     90,
+     3.4398853182792664
+    ],
+    [
+     135,
+     3.207436263561249
+    ],
+    [
+     180,
+     3.0511794686317444
+    ],
+    [
+     225,
+     2.910431981086731
+    ],
+    [
+     270,
+     2.7921165823936462
+    ],
+    [
+     315,
+     2.670634686946869
+    ],
+    [
+     360,
+     2.567883849143982
+    ],
+    [
+     405,
+     2.500513970851898
+    ],
+    [
+     450,
+     2.453561842441559
+    ]
+   ],
+   "steps": 450,
+   "train_time_s": 946.2335313810036,
+   "baseline_train_time_s": 1067.1287604720028,
+   "fused_step_stats": {
+    "steps": 450,
+    "global_over_clip": 32,
+    "params_clipped": 124,
+    "two_pass_steps": 0,
+    "fallback_steps": 0,
+    "max_norm": 7.736963272094727
+   },
+   "baseline_flops_to_match": 68000000000000.0,
+   "compute_to_target_status": "below",
+   "compute_ratio": 1.0,
+   "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e13 --zoom 1 --optim muon --lr 1.6e-2 --threads 1 --name fusedstep_param_s0 --seed 0 --out results/upgrades04 --fused_step 1"
+  },
+  "fusedstep_param_s1": {
+   "final_val_loss": 2.735360160470009,
+   "same_seed_baseline": "up_base_s1",
+   "baseline_final_val_loss": 2.725002720952034,
+   "diff_vs_same_seed": 0.010357439517974854,
+   "evals_fused": [
+    [
+     0,
+     8.360350370407104
+    ],
+    [
+     45,
+     3.93381267786026
+    ],
+    [
+     90,
+     3.4591557383537292
+    ],
+    [
+     135,
+     3.2183111906051636
+    ],
+    [
+     180,
+     3.036145329475403
+    ],
+    [
+     225,
+     2.901184856891632
+    ],
+    [
+     270,
+     2.773361384868622
+    ],
+    [
+     315,
+     2.6751403212547302
+    ],
+    [
+     360,
+     2.5678279995918274
+    ],
+    [
+     405,
+     2.5026124119758606
+    ],
+    [
+     450,
+     2.457253634929657
+    ]
+   ],
+   "evals_baseline": [
+    [
+     0,
+     8.360350370407104
+    ],
+    [
+     45,
+     3.9851893186569214
+    ],
+    [
+     90,
+     3.4325780272483826
+    ],
+    [
+     135,
+     3.207251727581024
+    ],
+    [
+     180,
+     3.0305418968200684
+    ],
+    [
+     225,
+     2.8917054533958435
+    ],
+    [
+     270,
+     2.770365595817566
+    ],
+    [
+     315,
+     2.666027307510376
+    ],
+    [
+     360,
+     2.5610273480415344
+    ],
+    [
+     405,
+     2.49080890417099
+    ],
+    [
+     450,
+     2.446663796901703
+    ]
+   ],
+   "steps": 450,
+   "train_time_s": 959.6412324549747,
+   "baseline_train_time_s": 1039.4433678110145,
+   "fused_step_stats": {
+    "steps": 450,
+    "global_over_clip": 33,
+    "params_clipped": 121,
+    "two_pass_steps": 0,
+    "fallback_steps": 0,
+    "max_norm": 14.384932518005371
+   },
+   "baseline_flops_to_match": 68241166932938.72,
+   "compute_to_target_status": "ok",
+   "compute_ratio": 1.0035465725432164,
+   "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e13 --zoom 1 --optim muon --lr 1.6e-2 --threads 1 --name fusedstep_param_s1 --seed 1 --out results/upgrades04 --fused_step 1"
+  }
+ },
+ "fused_mean": 2.7404568679630756
+}
