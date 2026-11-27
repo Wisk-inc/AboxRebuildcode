@@ -154,6 +154,35 @@ def test_parameters_and_weight_casts_are_never_packed():
     assert casts and not any(casts) and sum(p for _, p in seen) == 3
 
 
+@pytest.mark.parametrize("shape", [(4, 4, 16), (4, 6, 16), (16, 16), (24, 16)])
+def test_weight_casts_are_not_packed_when_the_token_count_equals_a_weight_dim(shape):
+    """16 or 24 tokens: a bf16 W^T cast has the token count as its first dim. It stays exact;
+    with a (B, T, d) input the flattened (tokens, features) activations, one of them shaped
+    like a weight, are still packed (with a 2-D input such an activation is kept exact)."""
+    torch.manual_seed(0)
+    net = nn.Sequential(nn.Linear(16, 24), nn.GELU(), nn.Linear(24, 16))
+    wrap = nn.Module()
+    wrap.mlp = net
+    wrap.forward = lambda x: wrap.mlp(x)
+    x = torch.randn(*shape, requires_grad=True)
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        net(x).float().sum().backward()
+    g0 = [p.grad.clone() for p in net.parameters()]
+    net.zero_grad()
+    am = actmem.enable(wrap, bits=4, stochastic=False, min_numel=0)
+    seen = []
+    am.on_save = lambda t, p: seen.append((tuple(t.shape), t._base is not None and t._base.dim() > 2,
+                                           p is not None))
+    with torch.autocast("cpu", dtype=torch.bfloat16):
+        wrap(x).float().sum().backward()
+    casts = [packed for sh, view3d, packed in seen if sh in ((16, 24), (24, 16)) and not view3d]
+    assert casts and not any(casts)
+    if len(shape) == 3:
+        assert sum(packed for *_, packed in seen) == 3             # x, pre-GELU, post-GELU
+    for a, b in zip(net.parameters(), g0):
+        assert F.cosine_similarity(a.grad.flatten(), b.flatten(), dim=0) > 0.98
+
+
 def test_shared_storage_is_not_packed_twice():
     """A region input that something outside the region also saves (here exp's output) is
     referred to, not copied: its gradient is exact."""
@@ -326,3 +355,70 @@ def test_training_steps_leave_no_graph_behind(scope):
     for _ in range(3):
         _grads(m, X)
     assert not graph_tensors() - before
+
+
+def test_decoder_called_on_its_own_still_runs_the_root_hooks():
+    """finetune's chunked loss calls the CausalLM's decoder (model.model) directly: the
+    forward is still counted once, the attention output is not packed twice, and nothing
+    accumulates across steps; through the CausalLM itself it is counted once, not twice."""
+    from test_finetune_fixtures import tiny_llama
+    from bantamtrain import finetune as ft
+    from bantamtrain.lora import apply_lora
+    m = tiny_llama(100, 64, 128, 4, 2).train()
+    apply_lora(m, r=4, alpha=8, targets="all-linear")
+    assert actmem._roots(m, actmem.regions(m)) == [m, m.model]
+    z = _gpt()
+    assert actmem._roots(z, actmem.regions(z)) == [z]
+    x = torch.randint(0, 100, (2, 25))
+    am = actmem.enable(m, bits=8, min_numel=0)
+    got = {}
+    for path in ("causal_lm", "chunked"):
+        am.stats = {k: 0 for k in am.stats}
+        for _ in range(3):
+            m.zero_grad(set_to_none=True)
+            if path == "chunked":
+                s, n = ft.lm_loss_sum(m, x[:, :-1], x[:, 1:], 2048)
+                (s / n).backward()
+            else:
+                m(input_ids=x[:, :-1], labels=x[:, :-1]).loss.backward()
+            assert am._live == [] and am._owner is None
+        got[path] = dict(am.stats)
+    for st in got.values():
+        assert st["forwards"] == 3 and st["shared"] == 3 * 2     # one o_proj input per layer
+    assert got["chunked"]["packed_bytes"] == got["causal_lm"]["packed_bytes"]
+    actmem.disable(m)
+    assert not m._forward_hooks and not m.model._forward_hooks and not m.model._forward_pre_hooks
+
+
+def test_stochastic_rounding_leaves_the_global_rng_alone():
+    m = _gpt()
+    am = actmem.enable(m, bits=4, min_numel=0)
+    assert am.stochastic
+    torch.manual_seed(123)
+    _grads(m, X)
+    after = torch.rand(4)
+    torch.manual_seed(123)
+    assert torch.equal(after, torch.rand(4)) and am.stats["packed"] > 0
+
+
+def test_parameters_are_skipped_and_modified_tensors_are_packed_again():
+    """A token-major (1, T, d) parameter (saved by mul) is never packed; the dedup cache is
+    keyed on the version counter, so a tensor changed in place is packed again."""
+    pos = nn.Parameter(torch.randn(1, 8, 16))
+    am = actmem.ActMem(bits=8, min_numel=0)
+    ptr = pos.untyped_storage().data_ptr()
+    am._skip = {ptr}                                         # what the root pre-hook sets
+    seen = []
+    am.on_save = lambda t, p: seen.append((t.untyped_storage().data_ptr() == ptr, p is not None))
+    x = torch.randn(1, 8, 16, requires_grad=True)
+    with am.hooks((1, 8)):
+        y = (x * pos).sum()
+    assert sorted(seen) == [(False, True), (True, False)]
+    y.backward()
+    assert torch.equal(x.grad, pos.detach()) and torch.allclose(pos.grad, x.detach(), atol=0.05)
+    t = torch.randn(4, 64)
+    p1 = am.pack(t, (4,), 4)
+    assert am.pack(t, (4,), 4) is p1
+    t.add_(1)
+    p2 = am.pack(t, (4,), 4)
+    assert p2 is not p1 and torch.allclose(actmem.dequantize(p2), t, atol=0.05)

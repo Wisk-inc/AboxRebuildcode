@@ -75,3 +75,36 @@ for ZoomGPT) with the same 8-bit gradient error, but has had no training run.
 
 Not measured: anything on a GPU (memory, speed, `--act_offload`), fine-tuning runs with
 `--act_bits`, more than one seed.
+
+## Review (independent re-check; `actmem_review.json`, `actmem_heap.json`)
+
+- **Bytes, recounted another way.** The heap in use after the forward minus before it
+  (glibc `mallinfo2`, `python experiments/actmem_eval.py heap`) agrees with the hook
+  count above within 0.1 % (ZoomGPT) and 1 % (SmolLM2). Peak RSS growth (ZoomGPT 4×1024)
+  reproduced: 0.736 GiB exact, 0.620 GiB at 8 bits.
+- **Gradient error, on other batches:** ZoomGPT 0.13 % / 0.48 % (init / trained) at 8 bits
+  and 2.9 % / 11 % at 4-bit SR; SmolLM2 LoRA through finetune's chunked loss 1.0 % (8-bit)
+  and 23 % (4-bit SR). These agree with the table above.
+- **Runs.** The committed code reproduces `actmem_bits8_s0.json` bit for bit up to the
+  frac-0.1 eval (step 45). The default path matches 93e1fcd bit for bit in a small run.
+  FLOPs, steps, tokens and the eval set are the same as in the same-seed baseline.
+- **Bug fixed: `bantam finetune` never ran the root hooks.** Its chunked loss calls the
+  decoder (`model.model`) directly, so the hooks on the CausalLM never fired. The
+  attention output was then kept twice (a pack and SDPA's exact copy, +9.0 MiB at 8 bits
+  for SmolLM2 1×512). `stats.forwards` stayed 0, and a list of weakrefs grew by one entry
+  per pack, every step. The root hooks now also sit on the decoder (a nested call is
+  counted once). Through the chunked loss: 344.0 MiB exact, 242.4 MiB at 8 bits (1.42×),
+  188.1 MiB at 4 bits.
+- **Bug fixed: bf16 weight casts were packed when B·T equalled a weight's input dim**
+  (autocast; e.g. 1×576 tokens on SmolLM2, 1×2048 on a 2048-wide model). The backward then
+  used an 8- or 4-bit weight. Such 2-D tensors are now kept exact.
+- **Context the verdict was missing: `--grad_ckpt 1` saves more on this machine.** On
+  ZoomGPT 16×256 it keeps 100.3 MiB after the forward, against 380.7 MiB at 8 bits and
+  556.9 MiB exact. Peak RSS growth at 4×1024 is 0.41–0.43 GiB against 0.62 GiB. Step time
+  is about the same: +9 % against +7 % in one interleaved measurement. The two do not
+  combine.
+
+Verdict after review: the measurements hold. Against exact training, 8-bit is a small
+memory win at no measurable loss cost. On this CPU it is dominated by the existing
+`--grad_ckpt`. It is only worth choosing where recomputation is expensive, and that has
+not been measured (no GPU).

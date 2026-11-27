@@ -37,7 +37,8 @@ bits < 8. A tensor saved twice (the shared input of q/k/v) is packed once: packs
 cached by (storage, view, version) while that storage is alive. A packed tensor whose
 storage is still alive when the model's forward returns is held exactly elsewhere (the
 attention output: SDPA saves it and the output projection reads a view of it); its pack
-is then dropped for a view of that storage (stats["shared"]).
+is then dropped for a view of that storage (stats["shared"]). "The model's forward" is
+also its decoder's (model.model), which finetune's chunked loss calls on its own.
 
 offload=True moves what the regions save (packed, or raw with bits=0) of a CUDA model to
 pinned CPU memory and back in backward, like torch.autograd.graph.save_on_cpu limited to
@@ -159,13 +160,13 @@ class _Raw:
 class _Span:
     """Saved-tensor hooks active from `first`'s forward pre-hook to `last`'s forward hook."""
 
-    def __init__(self, am):
-        self.am, self.ctx = am, None
+    def __init__(self, am, wshapes=frozenset()):
+        self.am, self.ctx, self.wshapes = am, None, wshapes
 
     def enter(self, mod, args, kwargs):
         if self.ctx is None and torch.is_grad_enabled():
             x = next((a for a in list(args) + list(kwargs.values()) if torch.is_tensor(a)), None)
-            self.ctx = self.am.hooks(None if x is None else tuple(x.shape[:-1]))
+            self.ctx = self.am.hooks(None if x is None else tuple(x.shape[:-1]), self.wshapes)
             self.ctx.__enter__()
             self.am._open.append(self)
 
@@ -193,7 +194,7 @@ class ActMem:
         self.on_save = None          # optional callback(t, packed or None) for measurements
         self.handles, self.n_regions = [], 0
         self._skip, self._kept, self._cache, self._gens, self._open = set(), {}, {}, {}, []
-        self._live = []
+        self._live, self._owner = [], None
         self.stats = dict(forwards=0, packed=0, dedup=0, raw_bytes=0, packed_bytes=0, kept=0,
                           kept_bytes=0, shared=0)
 
@@ -203,12 +204,13 @@ class ActMem:
         return self
 
     # -- packing
-    def hooks(self, lead):
-        """saved_tensors_hooks for a region whose input has leading dims `lead`."""
+    def hooks(self, lead, wshapes=frozenset()):
+        """saved_tensors_hooks for a region whose input has leading dims `lead`; wshapes: the
+        shapes (and transposes) of the region's weight matrices."""
         n = math.prod(lead) if lead else None
-        return saved_tensors_hooks(lambda t: self.pack(t, lead, n), self.unpack)
+        return saved_tensors_hooks(lambda t: self.pack(t, lead, n, wshapes), self.unpack)
 
-    def _wanted(self, t, lead, n):
+    def _wanted(self, t, lead, n, wshapes=frozenset()):
         if lead is None or not t.is_floating_point() or t.numel() < max(self.min_numel, 1):
             return False
         if t.untyped_storage().data_ptr() in self._skip:      # parameters / buffers
@@ -216,7 +218,14 @@ class ActMem:
         if t.shape[-1] < 2:                                    # per-token scalars (rstd)
             return False
         k = len(lead)
-        return (t.dim() > k and tuple(t.shape[:k]) == lead) or (t.dim() == 2 and t.shape[0] == n)
+        if not ((t.dim() > k and tuple(t.shape[:k]) == lead) or (t.dim() == 2 and t.shape[0] == n)):
+            return False
+        if t.dim() == 2 and tuple(t.shape) in wshapes:
+            # a weight cast (autocast: W^T in bf16, a view of a 2-D cast) whose input dim
+            # equals the token count; a (B*T, d) view of a (B, T, d) activation is still packed
+            b = t._base
+            return k > 1 and b is not None and b.dim() > 2
+        return True
 
     def _gen(self, dev):
         g = self._gens.get(dev)
@@ -225,10 +234,10 @@ class ActMem:
             g.manual_seed(self.seed)
         return g
 
-    def pack(self, t, lead=None, n=None):
+    def pack(self, t, lead=None, n=None, wshapes=frozenset()):
         if t.layout != torch.strided:                         # sparse / nested: as they are
             return t
-        if not self._wanted(t, lead, n):
+        if not self._wanted(t, lead, n, wshapes):
             st = t.untyped_storage()
             if st.data_ptr() not in self._skip and st.data_ptr() not in self._kept:
                 self._kept[st.data_ptr()] = st.nbytes()
@@ -256,6 +265,8 @@ class ActMem:
         else:
             p = _Raw(t, t.device)
         if self.bits or cuda:          # a copy: checked at the end of the forward (_end)
+            if len(self._live) > 4096:  # regions called without a root forward: stay bounded
+                self._live = [e for e in self._live if e[0]() is not None and e[1]() is not None]
             self._live.append((weakref.ref(st), weakref.ref(p), t.storage_offset(),
                                tuple(t.shape), t.stride(), t.dtype))
         if len(self._cache) > 4096:
@@ -280,8 +291,12 @@ class ActMem:
     # -- model hooks
     def _begin(self, mod, *_):
         """Root forward pre-hook: close regions a raised exception left open, refresh the
-        parameter storages to skip, start a new dedup cache."""
+        parameter storages to skip, start a new dedup cache. Roots nest (a CausalLM and its
+        decoder): only the outermost one that runs counts the forward."""
         self._close()
+        if self._owner is not None and self._owner is not mod:
+            return
+        self._owner = mod
         self._skip = {t.untyped_storage().data_ptr()
                       for t in list(mod.parameters()) + list(mod.buffers())}
         self._kept, self._cache, self._live = {}, {}, []
@@ -292,12 +307,15 @@ class ActMem:
         for span in list(reversed(self._open)):
             span.exit()
 
-    def _end(self, *_):
+    def _end(self, mod, *_):
         """Root forward hook: a packed tensor whose storage is still alive once the forward
         has returned is held exactly by someone else (e.g. the attention output, which SDPA
         saves and the output projection reads as a view): the pack then refers to that
         storage instead of keeping a second, rounded copy."""
         self._close()
+        if mod is not self._owner:
+            return
+        self._owner = None
         for sref, pref, off, shape, stride, dtype in self._live:
             st, p = sref(), pref()
             if st is None or p is None:
@@ -312,11 +330,13 @@ class ActMem:
         """Install the hooks: `spans` = [(first module, last module)] per region."""
         kw = {"always_call": True} if _ALWAYS else {}
         for first, last in spans:
-            s = _Span(self)
+            s = _Span(self, frozenset(sh for mod in (first, last) for p in mod.parameters()
+                                      if p.dim() == 2 for sh in (tuple(p.shape), tuple(p.shape)[::-1])))
             self.handles.append(first.register_forward_pre_hook(s.enter, with_kwargs=True))
             self.handles.append(last.register_forward_hook(s.exit, **kw))
-        self.handles.append(model.register_forward_pre_hook(self._begin))
-        self.handles.append(model.register_forward_hook(self._end, **kw))
+        for root in _roots(model, spans):
+            self.handles.append(root.register_forward_pre_hook(self._begin))
+            self.handles.append(root.register_forward_hook(self._end, **kw))
         self.n_regions = len(spans)
         model._actmem = self
         return self
@@ -375,6 +395,28 @@ def regions(model, scope="mlp_attn"):
         if mlp or attn:
             out.append((m, m))
             taken.append(name)
+    return out
+
+
+def _roots(model, spans):
+    """model and the modules on the way down to the deepest one whose forward runs every
+    region, e.g. a Hugging Face CausalLM and its decoder (model.model), which finetune's
+    chunked loss calls on its own. Stops at a layer list or a region."""
+    names = {id(m): n for n, m in model.named_modules()}
+    inner = {id(m) for s in spans for m in s}
+    paths = [names[id(a)].split(".") for a, _ in spans if id(a) in names]
+    common = paths[0] if paths else []
+    for p in paths[1:]:
+        n = 0
+        while n < min(len(common), len(p)) and common[n] == p[n]:
+            n += 1
+        common = common[:n]
+    out, mod = [model], model
+    for part in common:
+        mod = mod._modules.get(part)
+        if mod is None or isinstance(mod, (nn.ModuleList, nn.ModuleDict)) or id(mod) in inner:
+            break
+        out.append(mod)
     return out
 
 

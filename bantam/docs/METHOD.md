@@ -1254,7 +1254,9 @@ layer's weight gradient, plus the elementwise MLP activation. Everything else st
 Inside a region only token-major floating tensors are packed: those whose leading dims are
 the region input's (B, T), or (B·T, features) once flattened, with at least 1024
 elements. Parameters, buffers, weight casts (autocast, LoRA A/B), per-token scalars and
-masks are kept as they are.
+masks are kept as they are. A 2-D tensor shaped like one of the region's weights (or its
+transpose) counts as a weight cast unless it is a view of a tensor with more than two dims,
+so a bf16 `W^T` stays exact even when B·T happens to equal the weight's input dim.
 
 `--act_scope block` (experimental) makes each whole block one region. The norms' saved
 inputs are then packed as well. The attention kernel's tensors are head-major
@@ -1279,6 +1281,8 @@ clips; the codes are `round((x − min) / step)`. That is 1.0625 B per element a
   forward returns, any pack whose original storage is still alive is held exactly
   elsewhere, so it is swapped for a view of that storage (exact; `stats["shared"]`).
   This took ZoomGPT at 8 bits from 51.8 to 50.7 B per token per layer per d_model.
+  The same hooks sit on the decoder of a Hugging Face model (`model.model`), which
+  `bantam finetune`'s chunked loss calls on its own; a nested call is counted once.
 
 `--act_offload 1` moves what the regions save (packed, or raw with `--act_bits 0`) to
 pinned CPU memory and back in backward, like `torch.autograd.graph.save_on_cpu`
@@ -1302,6 +1306,25 @@ with LoRA r=16 on all linears.
 Embedding, head and loss add 12.7 (ZoomGPT) and 11.5–11.7 (SmolLM2) B per token per layer
 per d_model, unchanged. In the default scope the exact remainder is the norms and the attention
 core: 40 B/d of ZoomGPT's 80 in fp32.
+
+An independent recount, the heap in use after the forward minus before it (glibc
+`mallinfo2`; `actmem_eval.py heap`, `actmem_heap.json`), agrees within 0.1 % for ZoomGPT
+and 1 % for SmolLM2. Through `bantam finetune`'s chunked loss (no full logits) the SmolLM2
+LoRA bf16 forward at 1×512 keeps 344.0 MiB exact, 242.4 MiB at 8 bits (1.42×) and
+188.1 MiB at 4 bits (1.83×).
+
+Compared with activation checkpointing (`--grad_ckpt 1`, ZoomGPT fp32, same machine;
+`actmem_review.json`), checkpointing saves more:
+
+| | exact | `--act_bits 8` | `--grad_ckpt 1` |
+|---|---|---|---|
+| kept after the forward, 16×256 | 556.9 MiB | 380.7 MiB (1.46×) | 100.3 MiB (5.6×) |
+| peak RSS growth, 4×1024 | 0.74 GiB | 0.62 GiB (−16 %) | 0.41–0.43 GiB (−42 to −44 %) |
+| step time, 16×256 (one interleaved measurement) | 2.21 s | 2.38 s (+7 %) | 2.42 s (+9 %) |
+
+On this CPU the recomputation costs about as much time as the packing, and the two do not
+combine. `--act_bits` can only pay off where a second forward pass costs more than the
+packing (perhaps on a GPU), which has not been measured.
 
 Peak RSS growth during one fwd+bwd in a fresh process (`ru_maxrss`, 2 repeats, which
 agree within 0.01 GiB):
@@ -1359,7 +1382,7 @@ same-seed baseline.
 
 - Nothing has run on a GPU: no GPU memory or speed numbers, and `--act_offload` is untested.
 - It does not combine with `--grad_ckpt` (checkpointing's own hooks would be overridden),
-  and the CLIs refuse `--compile`.
+  and `bantam pretrain` also refuses `--compile`.
 - Resumed 4-bit runs draw different rounding noise.
 - The savings cover only the saved activations. They are worth most when activations
   dominate: long sequences, big batches, few parameters.

@@ -22,9 +22,11 @@ PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
   `--act_scope` in `bantam pretrain` and `bantam finetune`, all off by default). The tensors
   autograd saves inside the MLPs and at the attention-projection inputs are kept in
   8 or 4 bits through saved-tensor hooks; the forward pass stays exact. Measured on CPU:
-  saved block activations 1.58x smaller for ZoomGPT and 2.17x for SmolLM2-135M LoRA at
-  8 bits; pretraining loss 2.7351 (8-bit) and 2.7385 (4-bit) vs the 2.737 +- 0.012 Muon
-  baseline (no measurable change); +10 % (8-bit) / +33 % (4-bit) step time. See
+  saved block activations 1.58x smaller for ZoomGPT and 1.43x (bf16) to 2.17x (fp32) for
+  SmolLM2-135M LoRA at 8 bits; pretraining loss 2.7351 (8-bit) and 2.7385 (4-bit) vs the
+  2.737 +- 0.012 Muon baseline (no measurable change); +10 % (8-bit) / +33 % (4-bit) step
+  time. On this CPU `--grad_ckpt 1` saves more (5.6x less kept after the forward vs 1.46x
+  at 8 bits, at about the same step time), and the two do not combine. See
   [docs/METHOD.md §16](docs/METHOD.md).
 
 ## [0.3.0] - 2026-11-26

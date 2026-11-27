@@ -1,0 +1,293 @@
+{
+ "what": "adversarial review of actmem: independent recount of the saved-activation bytes (glibc mallinfo2 heap in use after the forward minus before it, after a warm-up step; not the saved_tensors_hooks count the engineer used), gradient error on a different batch, reproduction of the 8-bit run's first 45 steps, default path vs 93e1fcd, and --grad_ckpt for context",
+ "versions": {
+  "torch": "2.15.0+cpu",
+  "transformers": "5.24.0",
+  "python": "3.13.18",
+  "threads": 1
+ },
+ "conditions": "CPU, OMP_NUM_THREADS=1, the shared 4-core machine; scripts kept in the reviewer's scratch dir (heap.py, grads.py, ckpt_cmp.py, rss_ckpt.py), all built on experiments/actmem_eval.py's models and batches",
+ "heap_recount": {
+  "zoomgpt_d256_L6_fp32_16x256": {
+   "MiB_after_forward": {
+    "bits0_mlp_attn": 556.9,
+    "bits8_mlp_attn": 380.7,
+    "bits4_mlp_attn": 350.7,
+    "bits8_block": 310.2
+   },
+   "engineer_hook_count_MiB (blocks + other)": {
+    "bits0_mlp_attn": 556.7,
+    "bits8_mlp_attn": 380.5,
+    "bits4_mlp_attn": 350.5,
+    "bits8_block": 310.0
+   },
+   "agreement": "within 0.1 % for every mode"
+  },
+  "smollm2_135m_lora_r16_bf16_1x512": {
+   "root_call_full_logits (as actmem_eval.py)": {
+    "bits0_mlp_attn": 439.4,
+    "bits8_mlp_attn": 337.8,
+    "bits4_mlp_attn": 283.5,
+    "bits8_block": 289.1
+   },
+   "engineer_hook_count_MiB (blocks + other)": {
+    "bits0_mlp_attn": 435.6,
+    "bits8_mlp_attn": 333.8,
+    "bits4_mlp_attn": 279.6,
+    "bits8_block": 285.1
+   },
+   "finetune_lm_loss_sum_chunked_before_fix": {
+    "bits0_mlp_attn": {
+     "MiB": 344.0,
+     "shared": null,
+     "forwards": null
+    },
+    "bits8_mlp_attn": {
+     "MiB": 251.4,
+     "shared": 0,
+     "forwards": 0
+    },
+    "bits4_mlp_attn": {
+     "MiB": 192.9,
+     "shared": 0,
+     "forwards": 0
+    },
+    "bits8_block": {
+     "MiB": 202.7,
+     "shared": 0,
+     "forwards": 0
+    }
+   },
+   "finetune_lm_loss_sum_chunked_after_fix": {
+    "bits0_mlp_attn": {
+     "MiB": 344.0,
+     "shared": null,
+     "forwards": null
+    },
+    "bits8_mlp_attn": {
+     "MiB": 242.4,
+     "shared": 60,
+     "forwards": 2
+    },
+    "bits4_mlp_attn": {
+     "MiB": 188.1,
+     "shared": 60,
+     "forwards": 2
+    },
+    "bits8_block": {
+     "MiB": 193.7,
+     "shared": 60,
+     "forwards": 2
+    }
+   },
+   "agreement": "root call within 1 % of the hook count (the extra ~4 MB is the float logits copy); the chunked path is what bantam finetune runs: before the fix its root hooks never fired (forwards 0, shared 0), so every o_proj input was kept twice (+9.0 MiB at 8 bits) and a list of weakrefs grew every step"
+  }
+ },
+ "gradient_error_global_rel": {
+  "batch": "tok4k val offset 100*257 (16x256) / SmolLM2 text offset 120000 (1x512), not the engineer's batches",
+  "before_fix": {
+   "zoom_init": {
+    "bits8_rtn": {
+     "global_rel": 0.001257576048374176,
+     "loss_equal": true,
+     "shared": 6,
+     "forwards": 1
+    },
+    "bits4_sr": {
+     "global_rel": 0.02867777831852436,
+     "loss_equal": true,
+     "shared": 6,
+     "forwards": 1
+    },
+    "bits4_rtn": {
+     "global_rel": 0.022761087864637375,
+     "loss_equal": true,
+     "shared": 6,
+     "forwards": 1
+    }
+   },
+   "zoom_trained": {
+    "bits8_rtn": {
+     "global_rel": 0.0047990670427680016,
+     "loss_equal": true,
+     "shared": 6,
+     "forwards": 1
+    },
+    "bits4_sr": {
+     "global_rel": 0.10954675078392029,
+     "loss_equal": true,
+     "shared": 6,
+     "forwards": 1
+    },
+    "bits4_rtn": {
+     "global_rel": 0.08108513057231903,
+     "loss_equal": true,
+     "shared": 6,
+     "forwards": 1
+    }
+   },
+   "smol_lora_fp32_finetune_path": {
+    "bits8_rtn": {
+     "global_rel": 0.010097716934978962,
+     "loss_equal": true,
+     "shared": 0,
+     "forwards": 0
+    },
+    "bits4_sr": {
+     "global_rel": 0.22948144376277924,
+     "loss_equal": true,
+     "shared": 0,
+     "forwards": 0
+    },
+    "bits4_rtn": {
+     "global_rel": 0.1541813462972641,
+     "loss_equal": true,
+     "shared": 0,
+     "forwards": 0
+    }
+   }
+  },
+  "after_fix": {
+   "zoom_init": {
+    "bits8_rtn": {
+     "global_rel": 0.001257576048374176,
+     "loss_equal": true,
+     "shared": 6,
+     "forwards": 1
+    },
+    "bits4_sr": {
+     "global_rel": 0.02867777831852436,
+     "loss_equal": true,
+     "shared": 6,
+     "forwards": 1
+    },
+    "bits4_rtn": {
+     "global_rel": 0.022761087864637375,
+     "loss_equal": true,
+     "shared": 6,
+     "forwards": 1
+    }
+   },
+   "zoom_trained": {
+    "bits8_rtn": {
+     "global_rel": 0.0047990670427680016,
+     "loss_equal": true,
+     "shared": 6,
+     "forwards": 1
+    },
+    "bits4_sr": {
+     "global_rel": 0.10954675078392029,
+     "loss_equal": true,
+     "shared": 6,
+     "forwards": 1
+    },
+    "bits4_rtn": {
+     "global_rel": 0.08108513057231903,
+     "loss_equal": true,
+     "shared": 6,
+     "forwards": 1
+    }
+   },
+   "smol_lora_fp32_finetune_path": {
+    "bits8_rtn": {
+     "global_rel": 0.010097716934978962,
+     "loss_equal": true,
+     "shared": 30,
+     "forwards": 1
+    },
+    "bits4_sr": {
+     "global_rel": 0.22948144376277924,
+     "loss_equal": true,
+     "shared": 30,
+     "forwards": 1
+    },
+    "bits4_rtn": {
+     "global_rel": 0.1541813462972641,
+     "loss_equal": true,
+     "shared": 30,
+     "forwards": 1
+    }
+   }
+  },
+  "engineer": {
+   "zoom_init": {
+    "bits8_rtn": 0.0012,
+    "bits4_sr": 0.0262,
+    "bits4_rtn": 0.0213
+   },
+   "zoom_trained": {
+    "bits8_rtn": 0.0043,
+    "bits4_sr": 0.0999,
+    "bits4_rtn": 0.0725
+   },
+   "smollm2_lora_fp32 (root call)": {
+    "bits8_rtn": 0.0091,
+    "bits4_sr": 0.2469,
+    "bits4_rtn": 0.1723
+   }
+  }
+ },
+ "reproduction": {
+  "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e13 --zoom 1 --optim muon --lr 1.6e-2 --threads 1 --act_bits 8 (stopped after the frac 0.1 eval)",
+  "result": "with the committed code (a84ccd1) the eval at frac 0 and 0.1 (8.351752996444702, 4.023641347885132) and the step-25 train loss (4.756979942321777) equal actmem_bits8_s0.json bit for bit"
+ },
+ "default_path": {
+  "command": "pretrain --budget 5e10 --d 64 --layers 2 --heads 2 --seq 64 --batch 8 --evals 2 --eval_seqs 32 --final_eval_seqs 64 (tok4k, Muon 1.6e-2, 1 thread)",
+  "result": "93e1fcd and this branch (with the review fixes): identical train losses, evals and final val loss 4.780478000640869; --act_bits 8 with the committed code and with the review fixes: identical (4.780491828918457, same act_mem stats)"
+ },
+ "vs_grad_ckpt_zoomgpt_fp32": {
+  "heap_MiB_after_forward_16x256": {
+   "exact": 556.9,
+   "bits8": 380.7,
+   "ckpt": 100.3
+  },
+  "step_time_16x256_median_s (repeat medians)": {
+   "exact": [
+    2.214,
+    [
+     2.275,
+     2.242,
+     2.181
+    ]
+   ],
+   "bits8": [
+    2.379,
+    [
+     2.379,
+     2.397,
+     2.364
+    ]
+   ],
+   "ckpt": [
+    2.419,
+    [
+     2.462,
+     2.327,
+     2.43
+    ]
+   ]
+  },
+  "peak_rss_growth_GiB_4x1024 (2 repeats, fresh process)": {
+   "exact": [
+    0.736,
+    0.736
+   ],
+   "bits8": [
+    0.62,
+    0.62
+   ],
+   "grad_ckpt": [
+    0.411,
+    0.428
+   ]
+  },
+  "note": "the existing --grad_ckpt keeps 5.6x less after the forward (vs 1.46x for --act_bits 8) and cuts peak RSS growth 42-44 % (vs 16 %), at about the same CPU step time (+9 % vs +7 % here); the two cannot be combined"
+ },
+ "reproduce": {
+  "heap recount (fixed code), incl. finetune's chunked loss and --grad_ckpt": "OMP_NUM_THREADS=1 python3 experiments/actmem_eval.py heap  -> actmem_heap.json"
+ },
+ "fixes": [
+  "root hooks also on the HF decoder (finetune's chunked loss calls model.model directly): elision, forward count and the _live list now work there",
+  "2-D tensors shaped like a region weight (bf16 W^T casts when B*T equals the weight's input dim) are no longer packed unless they are views of a >2-D activation"
+ ]
+}

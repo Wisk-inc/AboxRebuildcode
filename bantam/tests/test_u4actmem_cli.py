@@ -82,6 +82,9 @@ def test_finetune_act_bits(model_dir, jsonl, tmp_path):
     am = log["act_mem"]
     assert am["bits"] == 8 and am["regions"] == 10 and am["stats"]["packed"] > 0
     assert am["stats"]["dedup"] > 0                       # q/k/v and gate/up share inputs
+    # the chunked loss calls the decoder directly: its root hooks still count the forwards
+    # and refer the o_proj input to the attention output (one per layer and forward)
+    assert am["stats"]["forwards"] > 0 and am["stats"]["shared"] == 2 * am["stats"]["forwards"]
     assert log["evals"][0]["eval_loss"] == base["evals"][0]["eval_loss"]
     assert abs(log["final_eval_loss"] - base["final_eval_loss"]) < 0.05
     with pytest.raises(SystemExit) as e:

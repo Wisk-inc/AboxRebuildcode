@@ -4,6 +4,7 @@
     OMP_NUM_THREADS=1 python experiments/actmem_eval.py grads [--ckpt trained.pt]
     OMP_NUM_THREADS=1 python experiments/actmem_eval.py rss     # peak RSS of one fwd+bwd
     OMP_NUM_THREADS=1 python experiments/actmem_eval.py time    # ZoomGPT step time
+    OMP_NUM_THREADS=1 python experiments/actmem_eval.py heap    # bytes again, via the heap
 
 Bytes are counted through saved_tensors_hooks: the distinct storages autograd keeps
 (parameters and buffers excluded) plus the packed codes and scales, split into what the
@@ -360,13 +361,81 @@ def cmd_time(args):
                   "steps_per_repeat": args.steps, "repeats": args.repeats, "results": out})
 
 
+# ----------------------------------------------------------------------------- heap
+def heap_bytes():
+    """glibc heap in use (mallinfo2: arena + mmapped); torch's CPU tensors live there."""
+    import ctypes
+    import gc
+
+    class MI2(ctypes.Structure):
+        _fields_ = [(n, ctypes.c_size_t) for n in ("arena", "ordblks", "smblks", "hblks", "hblkhd",
+                                                   "usmblks", "fsmblks", "uordblks", "fordblks",
+                                                   "keepcost")]
+    libc = ctypes.CDLL("libc.so.6")
+    libc.mallinfo2.restype = MI2
+    gc.collect()
+    m = libc.mallinfo2()
+    return m.uordblks + m.hblkhd
+
+
+def held_after_forward(m, lf, c):
+    """Heap bytes a forward leaves alive (what backward will read, plus the loss), after a
+    warm-up step for lazy caches: an independent check of the hook count of cmd_bytes."""
+    for warm in (True, False):
+        m.zero_grad(set_to_none=True)
+        h0 = heap_bytes()
+        loss = lf(m, c)
+        h1 = heap_bytes()
+        loss.backward()
+        del loss
+    m.zero_grad(set_to_none=True)
+    return h1 - h0
+
+
+def cmd_heap(args):
+    from bantamtrain import finetune as ft
+    rows = []
+    modes = [("exact", 0, "mlp_attn"), ("bits8", 8, "mlp_attn"), ("bits4", 4, "mlp_attn"),
+             ("bits8_block", 8, "block")]
+    chunked = (lambda m, c: (lambda s: s[0] / s[1])(ft.lm_loss_sum(m, c[:, :-1], c[:, 1:], 2048)))
+    setups = [("zoomgpt_d256_L6_fp32_16x256", zoom_model, lambda: tok4k_batch(16, 256),
+               {"model_forward": zoom_loss})]
+    if not args.no_hf:
+        from transformers import AutoTokenizer
+        tok = AutoTokenizer.from_pretrained(SMOL)
+        setups.append(("smollm2_135m_lora_bf16_1x512", lambda: smol_model("lora", torch.bfloat16),
+                       lambda: smol_batch(tok, 1, 512),
+                       {"model_forward": hf_loss, "finetune_chunked_loss": chunked}))
+    for name, mk, batch, paths in setups:
+        m, c = mk(), batch()
+        for path, lf in paths.items():
+            for key, bits, scope in modes + ([("grad_ckpt", 0, "")] if name.startswith("zoom") else []):
+                if key == "grad_ckpt":
+                    m.grad_ckpt = True
+                am = actmem.enable(m, bits=bits, scope=scope) if bits else None
+                b = held_after_forward(m, lf, c)
+                st = am.describe()["stats"] if am is not None else {}
+                if am is not None:
+                    actmem.disable(m)
+                m.grad_ckpt = False
+                rows.append({"setup": name, "path": path, "mode": key, "heap_bytes": b,
+                             "shared": st.get("shared"), "forwards": st.get("forwards")})
+                print(name, path, key, f"{b / 2**20:.1f} MiB", flush=True)
+        del m
+    save("heap", {"what": "heap bytes (glibc mallinfo2) a forward leaves alive for backward, "
+                          "after a warm-up step: an independent check of the hook count in "
+                          "actmem_bytes.json; finetune_chunked_loss = finetune.lm_loss_sum, which "
+                          "calls the decoder directly; grad_ckpt = ZoomGPT's --grad_ckpt",
+                  "rows": rows})
+
+
 if __name__ == "__main__":
     if len(sys.argv) > 1 and sys.argv[1] == "rss_child":
         torch.set_num_threads(1)
         rss_child(sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5]), sys.argv[6])
         sys.exit(0)
     ap = argparse.ArgumentParser()
-    ap.add_argument("what", choices=["bytes", "grads", "rss", "time"])
+    ap.add_argument("what", choices=["bytes", "grads", "rss", "time", "heap"])
     ap.add_argument("--ckpt", default="")
     ap.add_argument("--no_hf", action="store_true")
     ap.add_argument("--only", default="", help="bytes: only setups whose name contains this")
@@ -374,4 +443,5 @@ if __name__ == "__main__":
     ap.add_argument("--steps", type=int, default=5)
     a = ap.parse_args()
     torch.set_num_threads(1)
-    {"bytes": cmd_bytes, "grads": cmd_grads, "rss": cmd_rss, "time": cmd_time}[a.what](a)
+    {"bytes": cmd_bytes, "grads": cmd_grads, "rss": cmd_rss, "time": cmd_time,
+     "heap": cmd_heap}[a.what](a)
