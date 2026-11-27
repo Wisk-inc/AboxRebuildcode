@@ -83,11 +83,28 @@ TinyStories tok4k, ZoomGPT d=256, 6 layers, Muon lr 1.6e-2, 6.8e13 model FLOPs, 
 
 Compute to match the baseline: 1.00x (s0 is above the 6.8e13 baseline mean, s1 needs 1.004x
 the budget on the baseline curve). Neutral: both differences are below the ~0.015
-single-seed noise, though both seeds come out slightly worse than their own baseline. A
-40-step run of the same command (`--stop_step 40`) already counted 32 clip events, so every
-step where per-parameter clipping differs from global clipping lies in the first 40 steps
-(the LR warmup); after that both runs apply the same update rule. The memory saving does not
-change the loss here; the cost of `param` clipping, if any, comes from the warm-up steps.
+single-seed noise, though both seeds come out slightly worse than their own baseline.
+Short runs of the same commands (`--stop_step`) place the clip events early: s0 has all 32
+in its first 50 steps, and s1 has 32 of its 33 in the first 40 with one later (review,
+below). The LR warmup is the first ~23 steps (0.05 of 450), so most of the events fall
+inside it, but not all. Outside these steps both runs apply the same update rule. The memory
+saving does not change the loss here; the cost of `param` clipping, if any, comes from
+these early steps.
 The train times are not comparable with the baselines' (other jobs on the machine). Per-run
 logs: `fusedstep_param_s0.json`, `fusedstep_param_s1.json`; summary with the eval curves of
 both arms: `fusedstep_protocol.json`.
+
+## Review (independent re-measurement)
+
+`fusedstep_review.json` holds the reviewer's numbers and commands.
+
+| check | result |
+|---|---|
+| peak live tensor bytes, recounted from torch.profiler's allocator timeline (not RSS, not MemTracker), 102M, batch 1: AdamW 8-bit fp32 ckpt 1 / ckpt 0, Muon 8-bit fp32 ckpt 1 (`experiments/fused_step_review_mem.py`) | 1051.8 -> 690.3 MiB (-361.5), 1051.8 -> 875.7 (-176.2), 954.4 -> 592.9 (-361.5); the RSS deltas above are -362, -175, -370. Gradient bytes at the peak 390 -> 12.0 MiB in all three |
+| default path, 50 real protocol steps, this branch vs 93e1fcd | bit-identical weights, optimizer state and losses; both reproduce `up_base_s0`'s recorded losses and step-45 eval |
+| `--fused_step 1`, 50 real steps, seed 0 | reproduces `fusedstep_param_s0`'s recorded losses and step-45 eval exactly |
+| clip events, `--stop_step` runs | s0: 32 by step 50 (32 in total); s1: 32 by step 40 (33 in total) |
+| `global` with `grad_ckpt` + `ce_chunk` + zoom k=2 (retain_graph through the recomputation) | bit-identical weights and norms (`tests/test_u4fusedstep_review.py`) |
+| mixed fp32/bf16 gradients (Python API) | **bug, fixed**: the per-tensor norms were stacked in first-appearance order, not torch's group order, so the global norm (`param` and `global`) differed from `clip_grad_norm_`'s in the last bits. The CLI paths train a single dtype and were not affected |
+| DDP through the Python API | **fixed**: only the CLIs refused it; `FusedStep` now raises under an initialized process group with more than one rank |
+| mutation testing (8 single-line mutations of `fused_step.py`, `optim.py`, `cli/pretrain.py`) | 7 caught by the tests. One survivor is benign: it builds the group map only once, and the map holds group indices that both step paths resolve live |

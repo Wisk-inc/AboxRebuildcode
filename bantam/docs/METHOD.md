@@ -1264,7 +1264,7 @@ The global gradient norm needs every gradient, and they never exist at once.
 | mode | what it does | cost | relation to the default global clip |
 |---|---|---|---|
 | `param` (default) | `clip_grad_norm_` applied to each parameter's gradient on its own | one norm per tensor | identical on every step where the global norm is <= 1 (each tensor's norm is <= the global one); when the global norm is above 1, only the tensors whose own norm is above 1 are scaled, and by less |
-| `global` | LOMO's two passes: a first backward (`retain_graph`) only measures the norms, a second one steps with the clip coefficient | one more backward per step: `bantam pretrain` charges 2/3 of the step's model FLOPs to the budget | bit-identical |
+| `global` | LOMO's two passes: a first backward (`retain_graph`) only measures the norms, a second one steps with the clip coefficient | one more backward per step: `bantam pretrain` charges 2/3 of the step's model FLOPs to the budget (`model_flops_exact`, logged only, adds 2/3 of the exact step, slightly less than the second backward runs with `--grad_ckpt` / `--ce_chunk`, whose recomputation it repeats) | bit-identical |
 | `none` | no clipping | 0 | identical when no step clips |
 
 `FusedStep.finish()` returns the global norm (from the per-tensor norms in `param` mode), and
@@ -1291,12 +1291,13 @@ not implemented.
   gradient buffers then exist between micro-batches and nothing is saved. A parameter that
   got a gradient only in an earlier micro-batch is stepped by `finish()`. With `global`, the
   last micro-batch takes the normal clip + step path.
-- Refused: DDP (`torchrun`): its reducer writes the averaged gradient after the bucket
-  all-reduce, later than the hook, and its buckets hold a gradient-sized buffer anyway (the
-  same limit as torchtune and FlashOptim). fp16 with a GradScaler: an overflow is only known
-  after the whole backward. A parameter that receives a second gradient in one backward
-  (reentrant activation checkpointing that reuses it) raises instead of stepping twice;
-  Bantam's own `--grad_ckpt` is non-reentrant.
+- Refused: DDP (`torchrun` in the CLIs; `FusedStep` itself raises under an initialized
+  process group with more than one rank): its reducer writes the averaged gradient after
+  the bucket all-reduce, later than the hook, and its buckets hold a gradient-sized buffer
+  anyway (the same limit as torchtune and FlashOptim). fp16 with a GradScaler: an overflow
+  is only known after the whole backward. A parameter that receives a second gradient in
+  one backward (reentrant activation checkpointing that reuses it) raises instead of
+  stepping twice; Bantam's own `--grad_ckpt` is non-reentrant.
 - `--auto_batch` still probes with the normal step, so it over-estimates the memory a
   fused run needs. Nothing of this has run on a GPU.
 
@@ -1307,9 +1308,10 @@ Measured on the sandbox (CPU, 1 thread per process); details and commands in
 
 - **Exactness.** Without clipping, and with `--fused_clip global`, the parameters and the
   optimizer state are bit-identical to backward + clip + `opt.step()` for torch AdamW, 8-bit
-  AdamW, Muon (32/8-bit), bf16 weights with stochastic rounding, `lr_scale` groups and
-  accumulation (`tests/test_u4fusedstep_*.py`), and after 40 real TinyStories steps of the
-  protocol model (constant LR).
+  AdamW, Muon (32/8-bit), bf16 weights with stochastic rounding, `lr_scale` groups,
+  accumulation, `--grad_ckpt`, `--ce_chunk` and mixed fp32/bf16 gradients (the per-tensor
+  norms are combined in torch's (device, dtype) group order) (`tests/test_u4fusedstep_*.py`),
+  and after 40 real TinyStories steps of the protocol model (constant LR).
 - **Memory** (peak RSS of a fresh process, and the peak of live gradient bytes from
   `MemTracker`), on a 102M-parameter ZoomGPT (d=768, 14 layers, seq 256):
 
@@ -1325,15 +1327,17 @@ Measured on the sandbox (CPU, 1 thread per process); details and commands in
   The gradients alive at the peak drop from all of them (390 MiB fp32, 195 MiB bf16) to one
   tensor (4.5-12 MiB). The total follows only where the gradients outweighed the
   activations. At the LM protocol settings (5.8M parameters, batch 16) the activations are
-  557 MiB and the gradients 22 MiB, and the peak does not move (836 vs 834 MiB).
+  557 MiB and the gradients 22 MiB, and the peak does not move (836 vs 834 MiB). A review
+  recount of live tensor bytes from torch.profiler's allocator timeline (not RSS) gives the
+  same savings for rows 1, 2 and 5: -361.5, -176.2 and -361.5 MiB.
 - **Time.** Paired per-step wall time on the protocol model: fused / normal = 0.98-1.02
   (medians; interquartile ranges within 0.96-1.05) for Muon fp32, Muon 8-bit bf16 and AdamW.
   `global` clipping took +60-64 % wall time in the 40-step runs.
 - **Loss** (protocol, `--fused_clip param`, 2 seeds): 2.7456 and 2.7354 against 2.7365 and
   2.7250 for the same seeds with the default step (+0.009, +0.010; baseline 2.737 +- 0.011
-  over 3 seeds). Neutral within the noise; the global norm exceeded 1 on 32-33 of 450
-  steps, all within the first 40 (LR warmup), so that is the only place where `param` and
-  the default clip differ.
+  over 3 seeds). Neutral within the noise; the global norm exceeded 1 on 32 and 33 of 450
+  steps (the only steps where `param` and the default clip differ): all 32 of s0's within
+  its first 50 steps, 32 of s1's 33 within its first 40 (the LR warmup is the first ~23).
 
 In short: no loss or speed change, and a 15-35 % lower peak when gradients, not activations,
 set the peak (micro-batch 1, activation checkpointing, full fine-tuning of a model that is

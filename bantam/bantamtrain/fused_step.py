@@ -46,7 +46,8 @@ gradient buffers then exist between micro-batches and nothing is saved (with
 Not supported: fp16 with a GradScaler (an overflow is only known after the
 whole backward, when some parameters have already stepped), and DDP (its
 reducer writes the averaged gradient after the bucket all-reduce, later than
-this hook, and its buckets hold a full gradient-sized buffer anyway). A
+this hook, and its buckets hold a full gradient-sized buffer anyway; FusedStep
+raises when a process group with more than one rank is initialized). A
 parameter that receives a second gradient after its step in the same backward
 (two autograd graphs, e.g. reentrant activation checkpointing that reuses it)
 raises instead of being updated twice. An exception inside backward leaves the
@@ -65,6 +66,10 @@ try:                                          # the kernel choice of clip_grad_n
 except ImportError:                           # pragma: no cover - older/newer torch
     def _has_foreach_support(tensors, device):
         return False
+try:                                          # its (device, dtype) group order
+    from torch.utils._foreach_utils import _group_tensors_by_device_and_dtype
+except ImportError:                           # pragma: no cover - older/newer torch
+    _group_tensors_by_device_and_dtype = None
 
 
 def _norm(g):
@@ -88,15 +93,21 @@ def _clip_coef(clip, norm):
 
 def total_norm(norms):
     """Global 2-norm from [(device, dtype, per-tensor norm)] in parameter order, grouped by
-    (device, dtype) as torch.nn.utils.get_total_norm groups them."""
+    (device, dtype) as torch.nn.utils.get_total_norm groups them. torch's group order is not
+    the order of first appearance, so with mixed dtypes it is asked for (empty stand-ins)."""
     if not norms:
         return None
-    groups = {}
-    for dev, dt, n in norms:
-        groups.setdefault((dev, dt), []).append(n)
+    if _group_tensors_by_device_and_dtype is not None:
+        keys = [torch.empty(0, device=dev, dtype=dt) for dev, dt, _ in norms]
+        groups = _group_tensors_by_device_and_dtype([keys], with_indices=True)
+        order = [i for _, idx in groups.values() for i in idx]
+    else:                                     # pragma: no cover - first appearance
+        groups = {}
+        for i, (dev, dt, _) in enumerate(norms):
+            groups.setdefault((dev, dt), []).append(i)
+        order = [i for idx in groups.values() for i in idx]
     first = norms[0][0]
-    flat = [n.to(first) for ns in groups.values() for n in ns]
-    return torch.linalg.vector_norm(torch.stack(flat), 2.0)
+    return torch.linalg.vector_norm(torch.stack([norms[i][2].to(first) for i in order]), 2.0)
 
 
 class FusedStep:
@@ -111,6 +122,10 @@ class FusedStep:
     def __init__(self, optimizer, params=None, clip=1.0, clip_mode="param"):
         if clip_mode not in CLIP_MODES:
             raise ValueError(f"clip_mode must be one of {CLIP_MODES}, got {clip_mode!r}")
+        dist = torch.distributed
+        if dist.is_available() and dist.is_initialized() and dist.get_world_size() > 1:
+            raise RuntimeError("FusedStep is single-process: under DDP every rank would step with "
+                               "its own gradient, before the reducer averages them")
         self.opt = optimizer
         self.clip = float(clip or 0.0)
         self.clip_mode = clip_mode if self.clip > 0 else "none"
