@@ -1,0 +1,187 @@
+{
+ "what": "wall time of one training step (forward+backward+zero_grad) with and without --mlp_chunk on one model whose chunking is toggled between steps (A/B, then B/A, ...; the first round is warm-up). zoom: ZoomGPT d=256 L=6; smollm2: SmolLM2-135M + LoRA r=16 (as in the memory runs)",
+ "command": "python3 experiments/minichunk_bench.py time --out results/upgrades04/minichunk_time.json",
+ "versions": {
+  "python": "3.13.18",
+  "torch": "2.15.0+cpu",
+  "numpy": "2.5.3",
+  "cpu_count": 4,
+  "machine": "x86_64",
+  "transformers": "5.24.0"
+ },
+ "conditions": "CPU, 1 thread (OMP_NUM_THREADS=1), shared 4-core machine with other jobs running: wall times are noisy; ratio = chunked/base per pair",
+ "rows": [
+  {
+   "base": [
+    1.8956194999991567,
+    1.783620753998548,
+    1.9962821689987322,
+    1.9157452670006023,
+    2.036893953998515
+   ],
+   "chunked": [
+    1.9596371359984914,
+    1.8907096849980007,
+    1.9813673909993668,
+    1.8930118899988884,
+    1.907071988000098
+   ],
+   "base_summary": {
+    "median": 1.9157452670006023,
+    "min": 1.783620753998548,
+    "max": 2.036893953998515
+   },
+   "chunked_summary": {
+    "median": 1.907071988000098,
+    "min": 1.8907096849980007,
+    "max": 1.9813673909993668
+   },
+   "ratio_median": 0.9925287225268128,
+   "ratio_min": 0.9362647398782982,
+   "ratio_max": 1.0600401911445463,
+   "model": "zoom",
+   "seq": 256,
+   "batch": 16,
+   "mlp_chunk": 1024,
+   "repeats": 5,
+   "ce_chunk": 0,
+   "grad_ckpt": 0
+  },
+  {
+   "base": [
+    3.6102259470026183,
+    3.442081375000271,
+    3.6526995099993655,
+    3.589247459996841,
+    3.688759869997739
+   ],
+   "chunked": [
+    3.6044522160009365,
+    3.650445215000218,
+    3.5966480249990127,
+    3.454720597001142,
+    3.5191565540008014
+   ],
+   "base_summary": {
+    "median": 3.6102259470026183,
+    "min": 3.442081375000271,
+    "max": 3.688759869997739
+   },
+   "chunked_summary": {
+    "median": 3.5966480249990127,
+    "min": 3.454720597001142,
+    "max": 3.650445215000218
+   },
+   "ratio_median": 0.9846547779671143,
+   "ratio_min": 0.95402158937577,
+   "ratio_max": 1.0605342574156693,
+   "model": "zoom",
+   "seq": 4096,
+   "batch": 1,
+   "mlp_chunk": 1024,
+   "repeats": 5,
+   "ce_chunk": 1024,
+   "grad_ckpt": 0
+  },
+  {
+   "base": [
+    4.375643991999823,
+    4.350626578001538,
+    4.5034510619989305,
+    4.5230226640014735,
+    4.878551726000296
+   ],
+   "chunked": [
+    4.53345465700113,
+    4.611027841001487,
+    4.585870399001578,
+    4.44426100399869,
+    4.490875077000965
+   ],
+   "base_summary": {
+    "median": 4.5034510619989305,
+    "min": 4.350626578001538,
+    "max": 4.878551726000296
+   },
+   "chunked_summary": {
+    "median": 4.53345465700113,
+    "min": 4.44426100399869,
+    "max": 4.611027841001487
+   },
+   "ratio_median": 1.0183013728511718,
+   "ratio_min": 0.9205344801545908,
+   "ratio_max": 1.0598537379228636,
+   "model": "zoom",
+   "seq": 4096,
+   "batch": 1,
+   "mlp_chunk": 1024,
+   "repeats": 5,
+   "ce_chunk": 1024,
+   "grad_ckpt": 1
+  },
+  {
+   "base": [
+    3.5109067789999244,
+    3.4243108499977097,
+    3.4231709180021426
+   ],
+   "chunked": [
+    4.640120510997804,
+    4.625677216998156,
+    4.577248224999494
+   ],
+   "base_summary": {
+    "median": 3.4243108499977097,
+    "min": 3.4231709180021426,
+    "max": 3.5109067789999244
+   },
+   "chunked_summary": {
+    "median": 4.625677216998156,
+    "min": 4.577248224999494,
+    "max": 4.640120510997804
+   },
+   "ratio_median": 1.337136922064909,
+   "ratio_min": 1.3216302234944368,
+   "ratio_max": 1.3508344947717728,
+   "model": "smollm2",
+   "seq": 384,
+   "batch": 1,
+   "mlp_chunk": 64,
+   "repeats": 3,
+   "ce_chunk": 512,
+   "grad_ckpt": 0
+  },
+  {
+   "base": [
+    13.363273595001374,
+    13.592109630000778,
+    14.280217151001125
+   ],
+   "chunked": [
+    15.245033431001502,
+    15.356186756998795,
+    15.668680426999344
+   ],
+   "base_summary": {
+    "median": 13.592109630000778,
+    "min": 13.363273595001374,
+    "max": 14.280217151001125
+   },
+   "chunked_summary": {
+    "median": 15.356186756998795,
+    "min": 15.245033431001502,
+    "max": 15.668680426999344
+   },
+   "ratio_median": 1.1297868524474164,
+   "ratio_min": 1.0972298433081518,
+   "ratio_max": 1.1408157830955443,
+   "model": "smollm2",
+   "seq": 1024,
+   "batch": 1,
+   "mlp_chunk": 256,
+   "repeats": 3,
+   "ce_chunk": 512,
+   "grad_ckpt": 1
+  }
+ ]
+}

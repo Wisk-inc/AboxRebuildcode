@@ -1,0 +1,268 @@
+{
+ "what": "peak training memory vs sequence length, one sequence per micro-batch",
+ "command": "python3 experiments/minichunk_bench.py memory --model smollm2 --out results/upgrades04/minichunk_memory_smollm2.json",
+ "model": "smollm2",
+ "layers": null,
+ "versions": {
+  "python": "3.13.18",
+  "torch": "2.15.0+cpu",
+  "numpy": "2.5.3",
+  "cpu_count": 4,
+  "machine": "x86_64",
+  "transformers": "5.24.0"
+ },
+ "conditions": "CPU, 1 thread, fp32, batch 1; each point in a fresh subprocess; peak_bytes = torch.profiler live-tensor high-water mark of one forward+backward above the state before it (weights, grads exist)",
+ "rows": [
+  {
+   "model": "smollm2",
+   "layers": null,
+   "seq": 128,
+   "mlp_chunk": 0,
+   "ce_chunk": 512,
+   "grad_ckpt": 0,
+   "peak_bytes": 342290008,
+   "saved_bytes": 266786836,
+   "rss_before": 927350784,
+   "rss_peak_delta": 362180608,
+   "step_seconds": 1.951146665000124
+  },
+  {
+   "model": "smollm2",
+   "layers": null,
+   "seq": 256,
+   "mlp_chunk": 0,
+   "ce_chunk": 512,
+   "grad_ckpt": 0,
+   "peak_bytes": 684573272,
+   "saved_bytes": 533573652,
+   "rss_before": 927379456,
+   "rss_peak_delta": 705044480,
+   "step_seconds": 3.531561416999466
+  },
+  {
+   "model": "smollm2",
+   "layers": null,
+   "seq": 384,
+   "mlp_chunk": 0,
+   "ce_chunk": 512,
+   "grad_ckpt": 0,
+   "peak_bytes": 1026856536,
+   "saved_bytes": 800360468,
+   "rss_before": 927318016,
+   "rss_peak_delta": 1048100864,
+   "step_seconds": 5.363601158000165
+  },
+  {
+   "model": "smollm2",
+   "layers": null,
+   "seq": 128,
+   "mlp_chunk": 64,
+   "ce_chunk": 512,
+   "grad_ckpt": 0,
+   "peak_bytes": 197349928,
+   "saved_bytes": 121542676,
+   "rss_before": 927346688,
+   "rss_peak_delta": 217915392,
+   "step_seconds": 2.3959399240011408
+  },
+  {
+   "model": "smollm2",
+   "layers": null,
+   "seq": 256,
+   "mlp_chunk": 64,
+   "ce_chunk": 512,
+   "grad_ckpt": 0,
+   "peak_bytes": 394693832,
+   "saved_bytes": 243085332,
+   "rss_before": 927199232,
+   "rss_peak_delta": 418689024,
+   "step_seconds": 4.7373700860007375
+  },
+  {
+   "model": "smollm2",
+   "layers": null,
+   "seq": 384,
+   "mlp_chunk": 64,
+   "ce_chunk": 512,
+   "grad_ckpt": 0,
+   "peak_bytes": 592037736,
+   "saved_bytes": 364627988,
+   "rss_before": 927289344,
+   "rss_peak_delta": 619577344,
+   "step_seconds": 6.657328356999642
+  },
+  {
+   "model": "smollm2",
+   "layers": null,
+   "seq": 512,
+   "mlp_chunk": 0,
+   "ce_chunk": 512,
+   "grad_ckpt": 1,
+   "peak_bytes": 340165336,
+   "saved_bytes": 37754900,
+   "rss_before": 927408128,
+   "rss_peak_delta": 373043200,
+   "step_seconds": 9.194195821000903
+  },
+  {
+   "model": "smollm2",
+   "layers": null,
+   "seq": 1024,
+   "mlp_chunk": 0,
+   "ce_chunk": 512,
+   "grad_ckpt": 1,
+   "peak_bytes": 380541656,
+   "saved_bytes": 75509780,
+   "rss_before": 927281152,
+   "rss_peak_delta": 413605888,
+   "step_seconds": 18.874159240000154
+  },
+  {
+   "model": "smollm2",
+   "layers": null,
+   "seq": 2048,
+   "mlp_chunk": 0,
+   "ce_chunk": 512,
+   "grad_ckpt": 1,
+   "peak_bytes": 458945116,
+   "saved_bytes": 151019540,
+   "rss_before": 927420416,
+   "rss_peak_delta": 491999232,
+   "step_seconds": 40.79801950500041
+  },
+  {
+   "model": "smollm2",
+   "layers": null,
+   "seq": 3072,
+   "mlp_chunk": 0,
+   "ce_chunk": 512,
+   "grad_ckpt": 1,
+   "peak_bytes": 537348572,
+   "saved_bytes": 226529300,
+   "rss_before": 927416320,
+   "rss_peak_delta": 570626048,
+   "step_seconds": 64.99622295600057
+  },
+  {
+   "model": "smollm2",
+   "layers": null,
+   "seq": 4096,
+   "mlp_chunk": 0,
+   "ce_chunk": 512,
+   "grad_ckpt": 1,
+   "peak_bytes": 624012032,
+   "saved_bytes": 302039060,
+   "rss_before": 927391744,
+   "rss_peak_delta": 658530304,
+   "step_seconds": 93.87331215000086
+  },
+  {
+   "model": "smollm2",
+   "layers": null,
+   "seq": 512,
+   "mlp_chunk": 1024,
+   "ce_chunk": 512,
+   "grad_ckpt": 1,
+   "peak_bytes": 340165336,
+   "saved_bytes": 37754900,
+   "rss_before": 927399936,
+   "rss_peak_delta": 373161984,
+   "step_seconds": 9.326705937000952
+  },
+  {
+   "model": "smollm2",
+   "layers": null,
+   "seq": 1024,
+   "mlp_chunk": 1024,
+   "ce_chunk": 512,
+   "grad_ckpt": 1,
+   "peak_bytes": 380541656,
+   "saved_bytes": 75509780,
+   "rss_before": 927543296,
+   "rss_peak_delta": 413388800,
+   "step_seconds": 19.238673742000174
+  },
+  {
+   "model": "smollm2",
+   "layers": null,
+   "seq": 2048,
+   "mlp_chunk": 1024,
+   "ce_chunk": 512,
+   "grad_ckpt": 1,
+   "peak_bytes": 459249196,
+   "saved_bytes": 151019540,
+   "rss_before": 927490048,
+   "rss_peak_delta": 494342144,
+   "step_seconds": 44.296684210999956
+  },
+  {
+   "model": "smollm2",
+   "layers": null,
+   "seq": 3072,
+   "mlp_chunk": 1024,
+   "ce_chunk": 512,
+   "grad_ckpt": 1,
+   "peak_bytes": 537805052,
+   "saved_bytes": 226529300,
+   "rss_before": 927461376,
+   "rss_peak_delta": 574550016,
+   "step_seconds": 73.50721034900016
+  },
+  {
+   "model": "smollm2",
+   "layers": null,
+   "seq": 4096,
+   "mlp_chunk": 1024,
+   "ce_chunk": 512,
+   "grad_ckpt": 1,
+   "peak_bytes": 616360908,
+   "saved_bytes": 302039060,
+   "rss_before": 927375360,
+   "rss_peak_delta": 654589952,
+   "step_seconds": 109.1455441850012
+  }
+ ],
+ "fits": {
+  "mc0_ce512_ck0": {
+   "bytes_per_token": 2674088.0,
+   "intercept_bytes": 6744.0,
+   "max_rel_residual": 0.0,
+   "points": 2,
+   "max_seq": {
+    "1GiB": 401,
+    "4GiB": 1606
+   }
+  },
+  "mc64_ce512_ck0": {
+   "bytes_per_token": 1541749.25,
+   "intercept_bytes": 6024.0,
+   "max_rel_residual": 0.0,
+   "points": 2,
+   "max_seq": {
+    "1GiB": 696,
+    "4GiB": 2785
+   }
+  },
+  "mc0_ce512_ck1": {
+   "bytes_per_token": 84632.28515625,
+   "intercept_bytes": 277358192.0,
+   "max_rel_residual": 0.0,
+   "points": 2,
+   "max_seq": {
+    "1GiB": 9409,
+    "4GiB": 47471
+   }
+  },
+  "mc1024_ce512_ck1": {
+   "bytes_per_token": 76714.703125,
+   "intercept_bytes": 302137484.0,
+   "max_rel_residual": 0.0,
+   "points": 2,
+   "max_seq": {
+    "1GiB": 10058,
+    "4GiB": 52047
+   }
+  }
+ },
+ "fits_note": "peak = a + b*T through the two longest sequences of each config (the marginal bytes per token at the long end; the peak is not linear where a fixed loss-chunk or one-chunk regime sets it at short T); max_seq = (budget - a) / b, an extrapolation"
+}

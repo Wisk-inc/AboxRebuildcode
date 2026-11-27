@@ -146,7 +146,7 @@ RESUME_IGNORE = ("resume", "stop_step", "ckpt_every", "ckpt", "threads", "allow_
 def build_model(a, vocab, grad_ckpt=False):
     """ZoomGPT from an argparse namespace / run-log args (shared with the eval scripts).
     block_size = --seq: generate()'s default window is the trained context (not a weight);
-    ce_chunk (memory only, same loss) is 0 for logs that predate it."""
+    ce_chunk and mlp_chunk (memory only, same loss) are 0 for logs that predate them."""
     g = lambda k, default: getattr(a, k, default) if not isinstance(a, dict) else a.get(k, default)  # noqa: E731
     return ZoomGPT(vocab, g("d", 256), g("layers", 6), g("heads", 4),
                    zoom_ks=ZoomSchedule.parse(g("zoom", "1")).ks, gated=bool(g("gated", 1)),
@@ -154,7 +154,8 @@ def build_model(a, vocab, grad_ckpt=False):
                    qk_norm=bool(g("qk_norm", 0)), merge_mode=g("merge_mode", "") or None,
                    grad_ckpt=grad_ckpt, mlp=g("mlp", "gelu"), softcap=float(g("softcap", 0.0)),
                    zero_init_proj=bool(g("zero_init_proj", 0)),
-                   ce_chunk=int(g("ce_chunk", 0) or 0), block_size=int(g("seq", 256)))
+                   ce_chunk=int(g("ce_chunk", 0) or 0), block_size=int(g("seq", 256)),
+                   mlp_chunk=int(g("mlp_chunk", 0) or 0))
 
 
 def stage_batch(batch, k, batch_scale=0.0, batch_scale_k=0):
@@ -391,6 +392,11 @@ def build_parser():
                          "at a time (logits recomputed in backward), so the (batch, seq, vocab) "
                          "logits are never materialized; same loss up to fp32 summation order. "
                          "0 = off (default); e.g. 2048. Not used by --out_mode bag at k > 1")
+    ap.add_argument("--mlp_chunk", type=int, default=0,
+                    help="mini-sequence MLP: each block's MLP runs over this many tokens at a time "
+                         "and is recomputed in backward, so the 4d-wide hidden is never kept for "
+                         "the whole micro-batch (bantamtrain.minichunk); same loss up to fp32 "
+                         "summation order, +8 d^2 FLOPs per token and layer. 0 = off (default)")
     ap.add_argument("--accum", type=int, default=1, help="gradient accumulation steps")
     ap.add_argument("--auto_batch", action="store_true",
                     help="GPU: split batch*accum into the largest micro-batch that fits in memory "

@@ -39,6 +39,7 @@ Contents
 13. [Runtime details](#13-runtime-details)
 14. [What has not been measured](#14-what-has-not-been-measured)
 15. [Where the code lives](#15-where-the-code-lives)
+16. [Mini-sequence MLP](#16-mini-sequence-mlp)
 
 ---
 
@@ -1214,5 +1215,133 @@ A run whose loss becomes non-finite stops at once, writes its log with status
 | TokPack, dedup, GridPack | `bantamtrain/data/tokpack.py`, `bantamtrain/data/dedup.py`, `bantamtrain/data/gridpack.py` |
 | Runtime (FTZ, precision, batch finder, duty cycle) | `bantamtrain/device.py` |
 | Memory scoreboard | `bantamtrain/memory.py` |
+| Mini-sequence MLP, peak-memory probe | `bantamtrain/minichunk.py` |
 | Weight files (WeightPack) | `bantamtrain/weightpack.py` |
 | Result tables, compute-to-target | `experiments/summarize.py` |
+
+---
+
+## 16. Mini-sequence MLP
+
+`--mlp_chunk N` (pretrain and finetune; off by default) is the MLP half of Mini-Sequence
+Transformer ([MsT, Luo et al. 2024](https://arxiv.org/abs/2407.15892)); the LM-head half
+is the chunked cross-entropy of §7. The MLP is the widest part of a block: ZoomGPT keeps
+its 4d-wide hidden and the GELU input for backward, a Llama block its gate and up
+projections (2.7d each). The MLP is position-wise, so it can be run a few tokens at a time
+without changing the result:
+
+```
+x (B, T, d) -> flatten to B*T tokens -> chunks of N tokens
+for each chunk (torch.utils.checkpoint, non-reentrant):
+    y_c = fc_out(act(fc(ln2(x_c))))       ZoomGPT: the pre-MLP norm is inside the chunk
+y = concat(y_c)                           only x is kept for backward
+backward, chunk by chunk: recompute ln2, fc, act (checkpoint stops before fc_out), differentiate
+```
+
+The 4d hidden then exists for one chunk at a time, in forward and in backward.
+`bantamtrain/minichunk.py` holds `chunked_ffn(fn, x, N)` and `enable_mlp_chunk(model, N)`:
+on ZoomGPT it sets every block's `mlp_chunk`; on a Hugging Face model it gives every
+submodule named `mlp` a subclass of its own class whose forward runs per chunk (LoRA
+adapters, quantized linears and dropout inside it included; parameter names and the
+state_dict do not change; mixture-of-experts blocks, which have `.experts`, are skipped).
+A micro-batch of at most N tokens runs the unchunked code unchanged.
+
+**Exactness.** Each output row is computed from the same input row by the same ops, so the
+forward is unchanged (in the tests the loss and logits were bit-identical on this CPU; a
+kernel may block a smaller matrix differently). The weight gradients are sums over chunks,
+so they differ in summation order: 1e-17 in fp64, 1e-8 in fp32 on the tiny test models. A
+6.8e13-FLOP protocol run (Muon, seed 0, 1 thread, `--mlp_chunk 1024`: 4 chunks of the
+4,096-token micro-batch) ended at 2.73647, against 2.73648 for the same run without it
+(`up_base_s0`); its train-loss trace drifts from that run's by up to 0.016 mid-run, less
+than the 0.022 between the 1-thread and 2-thread baselines (`main_muon_base_s0`), so this is
+summation-order noise. Dropout inside the MLP (LoRA dropout) draws its
+masks per chunk, so they differ from an unchunked run's; checkpoint restores the RNG, so
+backward uses the forward's masks.
+
+**What it saves.** Bytes kept for backward per layer, token and unit of d
+(`memory.measure_saved_bytes`, tiny models):
+
+| model | fp32 | AMP (fp32 weights, bf16 autocast) | bf16 weights |
+|---|---|---|---|
+| ZoomGPT, 4x GELU MLP | 80.2 -> 40.2 | 48.7 -> 26.7 | 40.7 -> 20.6 |
+| HF Llama, full fine-tune | | 55.7 -> 34.2 | 45.7 -> 24.2 |
+| HF Llama + LoRA r=8 (no dropout) | | 44.2 -> 21.4 (bf16 base) | |
+
+Peak training memory of one forward + backward, batch 1, fp32, measured as the high-water
+mark of live CPU tensors (`minichunk.measure_peak_bytes`, torch.profiler memory events;
+the subprocess's peak RSS agreed within 3 %). ZoomGPT d=256, 6 layers, vocab 4096,
+`--mlp_chunk 1024`; MiB at 2,048 / 4,096 / 8,192 tokens, and the longest sequence that
+fits 1 GiB on the line through the two longest runs (4K and 8K; 8K and 16K for the last
+row):
+
+| `--grad_ckpt`, `--ce_chunk` | without | with `--mlp_chunk 1024` | 1 GiB holds (tokens) |
+|---|---|---|---|
+| 0, 0 | 342 / 685 / 1369 | 222 / 444 / 889 | 6.1K -> 9.4K |
+| 0, 1024 | 300 / 549 / 1045 | 180 / 308 / 565 | 8.0K -> 15.5K |
+| 1, 0 | 114 / 228 / 456 | 114 / 228 / 456 | 18.4K -> 18.4K |
+| 1, 1024 | 72 / 125 / 245 | 72 / 92 / 157 | 34.8K -> 54.9K |
+
+The 1 GiB column is an extrapolation. The last row was also run at 16,384 tokens: 485 ->
+309 MiB, where the line through 4K and 8K had predicted 485 and 287 (the chunked arm grows a
+little faster at the long end).
+
+SmolLM2-135M + LoRA r=16 (dropout 0.05, all linear layers), fp32, chunked CE: without
+`--grad_ckpt` (`--mlp_chunk 64`, 384 tokens, the most that fits in ~2 GB here) the peak
+fell from 979 to 565 MiB (2.67 -> 1.54 MB per token, 1 GiB holds 401 -> 696 tokens).
+With `--grad_ckpt` (transformers' layer checkpointing; `--mlp_chunk 1024`) the saving is
+in the one layer being recomputed: with `--ce_chunk 128` the peak at 2,048 / 4,096 tokens
+fell from 298 / 595 to 251 / 454 MiB (152 -> 104 KB per token; 1 GiB holds about 7.0K ->
+9.9K tokens). With `--ce_chunk 512` the loss chunk's logits (512 x 49,152) set the peak up to
+about 4.6K tokens, and the MLP chunk changed it by 1 % (595 -> 588 MiB at 4,096).
+
+Where it does not help: a micro-batch of at most one chunk; and whenever something else
+sets the peak. With `--grad_ckpt` and the full logits (row 3 above), the (T, vocab) loss
+tensors are the peak; with `--grad_ckpt` the saving is only in the one layer being
+recomputed, so it shrinks as depth grows (the stored block inputs, 2-4 bytes per layer,
+token and d, are untouched).
+
+**What it costs.** One extra forward of `fc` per chunk: 8d^2 FLOPs per token and layer
+(+11 % of the body's training FLOPs; +7.8 % of `model_flops_exact` at the protocol shape,
++1.5-3 % at 4-8K tokens where attention dominates). Under `--grad_ckpt` the block
+recompute no longer stops before `fc_out`: it runs the MLP of every chunk but the last
+(16d^2 more), so the overhead there is 8d^2 + 16d^2 (C-1)/C for C chunks. `exact=True`
+counts both (checked against `torch.utils.flop_counter`); the budget does not change.
+For LoRA on a frozen base the relative cost is higher: the base has no weight-gradient
+matmuls, so recomputing the gate and up projections (4dI FLOPs per token and layer) adds
+about 25 % to the matmul FLOPs of a SmolLM2-135M step without `--grad_ckpt`.
+
+Wall time per step, one thread, the same model with chunking toggled between steps (A/B
+then B/A, median of 5 pairs for ZoomGPT and 3 for SmolLM2; range in brackets; the machine
+was shared with other jobs):
+
+| model, shape | `--mlp_chunk` | other flags | chunked / unchunked |
+|---|---|---|---|
+| ZoomGPT, 16 x 256 (the protocol) | 1024 | | 0.99 (0.94-1.06) |
+| ZoomGPT, 1 x 4096 | 1024 | `--ce_chunk 1024` | 0.99 (0.95-1.06) |
+| ZoomGPT, 1 x 4096 | 1024 | `--ce_chunk 1024 --grad_ckpt 1` | 1.02 (0.92-1.06) |
+| SmolLM2 + LoRA, 1 x 384 | 64 | `--ce_chunk 512` | 1.34 (1.32-1.35) |
+| SmolLM2 + LoRA, 1 x 1024 | 256 | `--ce_chunk 512 --grad_ckpt 1` | 1.13 (1.10-1.14) |
+
+On ZoomGPT the recompute is within the noise. On SmolLM2 it is not: the extra FLOPs above,
+plus many small matmuls at 64-token chunks. The protocol run took 1,014 s of training time
+against 1,067 s for the reference run on another day (not a like-for-like timing).
+
+**On the 96 GB scoreboard.** `bantam memory --mlp_chunk N` uses the constants above
+(`ZOOM_ACT_MLP_CHUNK`, `HF_ACT_MLP_CHUNK`), holds one chunk's hidden on top, and charges the
+recompute. At the default 2,048 tokens it only doubles the largest micro-batch (rows 2-5:
+6-7 -> 12-13) and costs about 10 % more days, since the table assumes a fixed MFU. Between
+about 16K and 26K tokens it changes the plan: rows 2-5 then fit without full activation
+recompute (row 3: 125 -> 104 days at 16,384 tokens). `--max_seq` prints the longest single
+sequence each row fits: row 3 159K -> 205K tokens with recompute, 14K -> 28K without. These
+are arithmetic from CPU-measured constants, not GPU measurements.
+
+Related work: Blockwise Parallel Transformer ([Liu & Abbeel
+2023](https://arxiv.org/abs/2305.19370)) computes the FFN block by block, fused with
+blockwise attention, and reports 32x longer sequences than a vanilla transformer and 2-4x
+longer than memory-efficient attention. MsT reports 12-24x longer sequences for
+Llama-3/Qwen/Mistral/Gemma-2 on one A100 80 GB with its HF integration (Llama3-8B: 5K
+vanilla, 14K with activation recomputation, 60K with MsT), with about 2-5 % lower
+throughput. There the LM head is the largest intermediate (32x its input for Llama 3's 128K
+vocabulary, against about 7x for the MLP).
+[Liger Kernel](https://github.com/linkedin/Liger-Kernel)'s fused linear cross-entropy does
+the head half on GPUs and computes its gradients during the forward instead of recomputing.
