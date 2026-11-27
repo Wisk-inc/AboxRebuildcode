@@ -1,0 +1,689 @@
+{
+ "what": "--tokdrop protocol runs: TinyStories tok4k, ZoomGPT d=256 L=6 H=4, seq 256, batch 16, Muon lr 1.6e-2, 6.8e13 model FLOPs, 1 thread",
+ "method": "baseline = completed runs with the run's optimizer, LR, model, data and eval set and every Zoom/upgrade option at its default; final_val_loss averaged over seeds at each budget; FLOPs to reach the target by linear interpolation in log-FLOPs; eval-curve points are never mixed with final losses; baseline-recipe runs are 1.00x",
+ "command": "python3 experiments/tokdrop_report.py --out results/upgrades04/tokdrop_protocol.json",
+ "versions": {
+  "torch": "2.15.0+cpu",
+  "python": "3.13.18"
+ },
+ "baseline_1x_runs": {
+  "main_muon_base_s0": 2.7341166734695435,
+  "main_muon_base_s1": 2.7272252291440964,
+  "main_muon_base_s2": 2.7495152726769447,
+  "up_base_s0": 2.7364826649427414,
+  "up_base_s1": 2.725002720952034
+ },
+ "baseline_1x_mean_sd": [
+  2.734468512237072,
+  0.00965209764755696
+ ],
+ "baseline_1x_steps": 450,
+ "baseline_1x_tokens": 1843200,
+ "compute_to_target": [
+  {
+   "run": "up_qknorm_s0",
+   "val_loss": 2.6364142447710037,
+   "run_flops": 68000000000000.0,
+   "baseline_flops": 85038202367876.34,
+   "speedup": 1.2505617995275933,
+   "status": "ok",
+   "baseline_points": [
+    [
+     68000000000000.0,
+     2.7369763056437173
+    ],
+    [
+     85000000000000.0,
+     2.636594705283642
+    ],
+    [
+     102000000000000.0,
+     2.563371889293194
+    ],
+    [
+     136000000000000.0,
+     2.460663042962551
+    ]
+   ],
+   "steps": 450.0,
+   "total_flops_baseline_needs": 102099031401870.8,
+   "total_flops_run_used": 81654689177600.0,
+   "total_flops_ratio": 1.2503756052491253,
+   "tokens_baseline_needs": 2302983.2210105564,
+   "tokens_run_used": 1843200.0,
+   "tokens_ratio": 1.249448362093401
+  },
+  {
+   "run": "up_qknorm_s1",
+   "val_loss": 2.6405676156282425,
+   "run_flops": 68000000000000.0,
+   "baseline_flops": 84252619829080.17,
+   "speedup": 1.2390091151335318,
+   "status": "ok",
+   "baseline_points": [
+    [
+     68000000000000.0,
+     2.7369763056437173
+    ],
+    [
+     85000000000000.0,
+     2.636594705283642
+    ],
+    [
+     102000000000000.0,
+     2.563371889293194
+    ],
+    [
+     136000000000000.0,
+     2.460663042962551
+    ]
+   ],
+   "steps": 450.0,
+   "total_flops_baseline_needs": 101156460860838.69,
+   "total_flops_run_used": 81654689177600.0,
+   "total_flops_ratio": 1.238832232167611,
+   "tokens_baseline_needs": 2281791.917367974,
+   "tokens_run_used": 1843200.0,
+   "tokens_ratio": 1.2379513440581456
+  },
+  {
+   "run": "up_qknorm_zoom_s0",
+   "val_loss": 2.5853419303894043,
+   "run_flops": 68000000000000.0,
+   "baseline_flops": 96570024492535.5,
+   "speedup": 1.420147419007875,
+   "status": "ok",
+   "baseline_points": [
+    [
+     68000000000000.0,
+     2.7369763056437173
+    ],
+    [
+     85000000000000.0,
+     2.636594705283642
+    ],
+    [
+     102000000000000.0,
+     2.563371889293194
+    ],
+    [
+     136000000000000.0,
+     2.460663042962551
+    ]
+   ],
+   "steps": 432.0,
+   "total_flops_baseline_needs": 115936415473397.83,
+   "total_flops_run_used": 81108501610496.0,
+   "total_flops_ratio": 1.4293990539999675,
+   "tokens_baseline_needs": 2614203.0984777403,
+   "tokens_run_used": 2306048.0,
+   "tokens_ratio": 1.1336290911887958
+  },
+  {
+   "run": "up_qknorm_zoom_s1",
+   "val_loss": 2.5933819636702538,
+   "run_flops": 68000000000000.0,
+   "baseline_flops": 94655980600703.3,
+   "speedup": 1.3919997147162249,
+   "status": "ok",
+   "baseline_points": [
+    [
+     68000000000000.0,
+     2.7369763056437173
+    ],
+    [
+     85000000000000.0,
+     2.636594705283642
+    ],
+    [
+     102000000000000.0,
+     2.563371889293194
+    ],
+    [
+     136000000000000.0,
+     2.460663042962551
+    ]
+   ],
+   "steps": 432.0,
+   "total_flops_baseline_needs": 113639761248192.1,
+   "total_flops_run_used": 81108501610496.0,
+   "total_flops_ratio": 1.4010832279200474,
+   "tokens_baseline_needs": 2562555.8219303554,
+   "tokens_run_used": 2306048.0,
+   "tokens_ratio": 1.1112326464715199
+  },
+  {
+   "run": "tokdrop_ltd_best_s0",
+   "val_loss": 2.5866814255714417,
+   "run_flops": 68000000000000.0,
+   "baseline_flops": 96248472618729.81,
+   "speedup": 1.4154187149813209,
+   "status": "ok",
+   "baseline_points": [
+    [
+     68000000000000.0,
+     2.7369763056437173
+    ],
+    [
+     85000000000000.0,
+     2.636594705283642
+    ],
+    [
+     102000000000000.0,
+     2.563371889293194
+    ],
+    [
+     136000000000000.0,
+     2.460663042962551
+    ]
+   ],
+   "steps": 529.0,
+   "total_flops_baseline_needs": 115550588305729.14,
+   "total_flops_run_used": 84051845722112.0,
+   "total_flops_ratio": 1.374753728642161,
+   "tokens_baseline_needs": 2605526.793007513,
+   "tokens_run_used": 2977792.0,
+   "tokens_ratio": 0.8749861618969736
+  },
+  {
+   "run": "tokdrop_ltd_qk_s0",
+   "val_loss": 2.5933227092027664,
+   "run_flops": 68000000000000.0,
+   "baseline_flops": 94669947268089.77,
+   "speedup": 1.392205106883673,
+   "status": "ok",
+   "baseline_points": [
+    [
+     68000000000000.0,
+     2.7369763056437173
+    ],
+    [
+     85000000000000.0,
+     2.636594705283642
+    ],
+    [
+     102000000000000.0,
+     2.563371889293194
+    ],
+    [
+     136000000000000.0,
+     2.460663042962551
+    ]
+   ],
+   "steps": 584.0,
+   "total_flops_baseline_needs": 113656519891840.12,
+   "total_flops_run_used": 85720752177152.0,
+   "total_flops_ratio": 1.3258927039855597,
+   "tokens_baseline_needs": 2562932.7013412523,
+   "tokens_run_used": 2392064.0,
+   "tokens_ratio": 1.0714314923602597
+  },
+  {
+   "run": "tokdrop_ltd_s0",
+   "val_loss": 2.660395197570324,
+   "run_flops": 68000000000000.0,
+   "baseline_flops": 80619768604257.4,
+   "speedup": 1.18558483241555,
+   "status": "ok",
+   "baseline_points": [
+    [
+     68000000000000.0,
+     2.7369763056437173
+    ],
+    [
+     85000000000000.0,
+     2.636594705283642
+    ],
+    [
+     102000000000000.0,
+     2.563371889293194
+    ],
+    [
+     136000000000000.0,
+     2.460663042962551
+    ]
+   ],
+   "steps": 584.0,
+   "total_flops_baseline_needs": 96797582633490.48,
+   "total_flops_run_used": 85720752177152.0,
+   "total_flops_ratio": 1.1292199400379375,
+   "tokens_baseline_needs": 2183787.902774094,
+   "tokens_run_used": 2392064.0,
+   "tokens_ratio": 0.912930382621073
+  },
+  {
+   "run": "tokdrop_ltd_s1",
+   "val_loss": 2.668969325721264,
+   "run_flops": 68000000000000.0,
+   "baseline_flops": 79097716513623.55,
+   "speedup": 1.1632017134356405,
+   "status": "ok",
+   "baseline_points": [
+    [
+     68000000000000.0,
+     2.7369763056437173
+    ],
+    [
+     85000000000000.0,
+     2.636594705283642
+    ],
+    [
+     102000000000000.0,
+     2.563371889293194
+    ],
+    [
+     136000000000000.0,
+     2.460663042962551
+    ]
+   ],
+   "steps": 584.0,
+   "total_flops_baseline_needs": 94971309160146.97,
+   "total_flops_run_used": 85720752177152.0,
+   "total_flops_ratio": 1.1079150234692015,
+   "tokens_baseline_needs": 2142722.0700556594,
+   "tokens_run_used": 2392064.0,
+   "tokens_ratio": 0.8957628516861001
+  },
+  {
+   "run": "tokdrop_ltd (mean of 2)",
+   "val_loss": 2.664682261645794,
+   "run_flops": 68000000000000.0,
+   "baseline_flops": 79855116319829.38,
+   "speedup": 1.1743399458798438,
+   "status": "ok",
+   "baseline_points": [
+    [
+     68000000000000.0,
+     2.7369763056437173
+    ],
+    [
+     85000000000000.0,
+     2.636594705283642
+    ],
+    [
+     102000000000000.0,
+     2.563371889293194
+    ],
+    [
+     136000000000000.0,
+     2.460663042962551
+    ]
+   ],
+   "steps": 584.0,
+   "total_flops_baseline_needs": 95880097758815.92,
+   "total_flops_run_used": 85720752177152.0,
+   "total_flops_ratio": 1.1185167573036274,
+   "tokens_baseline_needs": 2163157.5383209162,
+   "tokens_run_used": 2392064.0,
+   "tokens_ratio": 0.9043058790738526
+  },
+  {
+   "run": "up_qknorm (mean of 2)",
+   "val_loss": 2.638490930199623,
+   "run_flops": 68000000000000.0,
+   "baseline_flops": 84642460524814.4,
+   "speedup": 1.2447420665413884,
+   "status": "ok",
+   "baseline_points": [
+    [
+     68000000000000.0,
+     2.7369763056437173
+    ],
+    [
+     85000000000000.0,
+     2.636594705283642
+    ],
+    [
+     102000000000000.0,
+     2.563371889293194
+    ],
+    [
+     136000000000000.0,
+     2.460663042962551
+    ]
+   ],
+   "steps": 450.0,
+   "total_flops_baseline_needs": 101624203863931.06,
+   "total_flops_run_used": 81654689177600.0,
+   "total_flops_ratio": 1.2445605376428182,
+   "tokens_baseline_needs": 2292307.6991688777,
+   "tokens_run_used": 1843200.0,
+   "tokens_ratio": 1.2436565208164483
+  },
+  {
+   "run": "up_qknorm_zoom (mean of 2)",
+   "val_loss": 2.589361947029829,
+   "run_flops": 68000000000000.0,
+   "baseline_flops": 95608212853158.27,
+   "speedup": 1.4060031301935039,
+   "status": "ok",
+   "baseline_points": [
+    [
+     68000000000000.0,
+     2.7369763056437173
+    ],
+    [
+     85000000000000.0,
+     2.636594705283642
+    ],
+    [
+     102000000000000.0,
+     2.563371889293194
+    ],
+    [
+     136000000000000.0,
+     2.460663042962551
+    ]
+   ],
+   "steps": 432.0,
+   "total_flops_baseline_needs": 114782344349504.5,
+   "total_flops_run_used": 81108501610496.0,
+   "total_flops_ratio": 1.4151703221040748,
+   "tokens_baseline_needs": 2588250.6388896164,
+   "tokens_run_used": 2306048.0,
+   "tokens_ratio": 1.1223750064567677
+  }
+ ],
+ "runs": {
+  "tokdrop_ltd_best_s0": {
+   "command": "python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --recipe best --zoom 2:0.33,1:0.67 --budget 68000000000000.0 --optim muon --batch_scale 2.0 --lr 0.016 --qk_norm 1 --threads 1 --name tokdrop_ltd_best_s0 --out /home/user/wt6/tokdrop/bantam/results/upgrades04 --tokdrop 0.0625:0.7",
+   "tokdrop": {
+    "keep": 0.0625,
+    "end": 0.7,
+    "grain": 16,
+    "layers": null
+   },
+   "final_val_loss": 2.5866814255714417,
+   "steps": 529,
+   "tokens": 2977792,
+   "model_flops": 68035427696640.0,
+   "model_flops_exact": 72070448807936.0,
+   "opt_flops": 16051845722112.0,
+   "total_flops": 84087273418752.0,
+   "train_time_s": 1036.5548914319952,
+   "data_epochs": 0.0255023404185348,
+   "evals": [
+    [
+     0.0,
+     0,
+     8.35154938697815
+    ],
+    [
+     0.10060334212517646,
+     67,
+     4.309044361114502
+    ],
+    [
+     0.20164264514258823,
+     128,
+     4.149944424629211
+    ],
+    [
+     0.3013318757195294,
+     183,
+     3.9511913657188416
+    ],
+    [
+     0.40100186184282355,
+     241,
+     2.859842836856842
+    ],
+    [
+     0.5014952885308235,
+     297,
+     2.7013891339302063
+    ],
+    [
+     0.601652307365647,
+     348,
+     2.5741373896598816
+    ],
+    [
+     0.7021786716762353,
+     395,
+     2.478834390640259
+    ],
+    [
+     0.8001418227952941,
+     439,
+     2.4067667722702026
+    ],
+    [
+     0.9003314091670588,
+     484,
+     2.3448870182037354
+    ],
+    [
+     1.0005209955388235,
+     529,
+     2.306685149669647
+    ]
+   ]
+  },
+  "tokdrop_ltd_qk_s0": {
+   "command": "python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --zoom 1 --budget 68000000000000.0 --optim muon --lr 0.016 --qk_norm 1 --threads 1 --name tokdrop_ltd_qk_s0 --out /home/user/wt6/tokdrop/bantam/results/upgrades04 --tokdrop 0.0625:0.7",
+   "tokdrop": {
+    "keep": 0.0625,
+    "end": 0.7,
+    "grain": 16,
+    "layers": null
+   },
+   "final_val_loss": 2.5933227092027664,
+   "steps": 584,
+   "tokens": 2392064,
+   "model_flops": 68088301092864.0,
+   "model_flops_exact": 72900342185984.0,
+   "opt_flops": 17720745000960.0,
+   "total_flops": 85809046093824.0,
+   "train_time_s": 1053.506123891926,
+   "data_epochs": 0.02048606162919439,
+   "evals": [
+    [
+     0.0,
+     0,
+     8.35154938697815
+    ],
+    [
+     0.10041274801694118,
+     88,
+     3.4961947798728943
+    ],
+    [
+     0.20033032143811766,
+     165,
+     3.075080096721649
+    ],
+    [
+     0.3009066473110588,
+     234,
+     2.898556172847748
+    ],
+    [
+     0.4016195347877647,
+     296,
+     2.7604873180389404
+    ],
+    [
+     0.5002910298352942,
+     351,
+     2.6370054483413696
+    ],
+    [
+     0.6003677400847058,
+     402,
+     2.5578564405441284
+    ],
+    [
+     0.700729786368,
+     449,
+     2.4708093404769897
+    ],
+    [
+     0.8009193727397647,
+     494,
+     2.406514525413513
+    ],
+    [
+     0.9011089591115294,
+     539,
+     2.349390387535095
+    ],
+    [
+     1.0012985454832941,
+     584,
+     2.313162386417389
+    ]
+   ]
+  },
+  "tokdrop_ltd_s0": {
+   "command": "python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --zoom 1 --budget 68000000000000.0 --optim muon --lr 0.016 --threads 1 --name tokdrop_ltd_s0 --out /home/user/wt6/tokdrop/bantam/results/upgrades04 --tokdrop 0.0625:0.7",
+   "tokdrop": {
+    "keep": 0.0625,
+    "end": 0.7,
+    "grain": 16,
+    "layers": null
+   },
+   "final_val_loss": 2.660395197570324,
+   "steps": 584,
+   "tokens": 2392064,
+   "model_flops": 68088301092864.0,
+   "model_flops_exact": 72900342185984.0,
+   "opt_flops": 17720739618816.0,
+   "total_flops": 85809040711680.0,
+   "train_time_s": 1016.5116138469857,
+   "data_epochs": 0.02048606162919439,
+   "evals": [
+    [
+     0.0,
+     0,
+     8.351752996444702
+    ],
+    [
+     0.10041274801694118,
+     88,
+     3.5653618574142456
+    ],
+    [
+     0.20033032143811766,
+     165,
+     3.176306903362274
+    ],
+    [
+     0.3009066473110588,
+     234,
+     2.993663012981415
+    ],
+    [
+     0.4016195347877647,
+     296,
+     2.842613399028778
+    ],
+    [
+     0.5002910298352942,
+     351,
+     2.715453565120697
+    ],
+    [
+     0.6003677400847058,
+     402,
+     2.635010004043579
+    ],
+    [
+     0.700729786368,
+     449,
+     2.5463658571243286
+    ],
+    [
+     0.8009193727397647,
+     494,
+     2.479378879070282
+    ],
+    [
+     0.9011089591115294,
+     539,
+     2.41607403755188
+    ],
+    [
+     1.0012985454832941,
+     584,
+     2.378108501434326
+    ]
+   ]
+  },
+  "tokdrop_ltd_s1": {
+   "command": "python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --zoom 1 --budget 68000000000000.0 --optim muon --lr 0.016 --seed 1 --threads 1 --name tokdrop_ltd_s1 --out /home/user/wt6/tokdrop/bantam/results/upgrades04 --tokdrop 0.0625:0.7",
+   "tokdrop": {
+    "keep": 0.0625,
+    "end": 0.7,
+    "grain": 16,
+    "layers": null
+   },
+   "final_val_loss": 2.668969325721264,
+   "steps": 584,
+   "tokens": 2392064,
+   "model_flops": 68088301092864.0,
+   "model_flops_exact": 72900342185984.0,
+   "opt_flops": 17720739618816.0,
+   "total_flops": 85809040711680.0,
+   "train_time_s": 1015.6665102060324,
+   "data_epochs": 0.02048606162919439,
+   "evals": [
+    [
+     0.0,
+     0,
+     8.360350370407104
+    ],
+    [
+     0.10041274801694118,
+     88,
+     3.5885420441627502
+    ],
+    [
+     0.20033032143811766,
+     165,
+     3.1793814301490784
+    ],
+    [
+     0.3009066473110588,
+     234,
+     2.9834870100021362
+    ],
+    [
+     0.4016195347877647,
+     296,
+     2.8442269563674927
+    ],
+    [
+     0.5002910298352942,
+     351,
+     2.7387869358062744
+    ],
+    [
+     0.6003677400847058,
+     402,
+     2.638738512992859
+    ],
+    [
+     0.700729786368,
+     449,
+     2.553662657737732
+    ],
+    [
+     0.8009193727397647,
+     494,
+     2.479220688343048
+    ],
+    [
+     0.9011089591115294,
+     539,
+     2.423307180404663
+    ],
+    [
+     1.0012985454832941,
+     584,
+     2.3854675889015198
+    ]
+   ]
+  }
+ }
+}

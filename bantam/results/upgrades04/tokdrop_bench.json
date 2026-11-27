@@ -1,0 +1,147 @@
+{
+ "what": "fwd+bwd of one protocol step (no optimizer), middle blocks 1-4 drop",
+ "command": "OMP_NUM_THREADS=1 python3 experiments/tokdrop_bench.py --out results/upgrades04/tokdrop_bench.json",
+ "config": {
+  "d": 256,
+  "layers": 6,
+  "heads": 4,
+  "vocab": 4096,
+  "batch": 16,
+  "seq": 256,
+  "dtype": "fp32",
+  "threads": 1,
+  "rounds": 3,
+  "steps": 6
+ },
+ "versions": {
+  "torch": "2.15.0+cpu",
+  "python": "3.13.18"
+ },
+ "load_average_at_end": [
+  3.99267578125,
+  2.88330078125,
+  2.390625
+ ],
+ "rows": [
+  {
+   "keep": 1.0,
+   "kept_positions": 256,
+   "charged_flops": 151397597184,
+   "exact_flops": 164282499072.0,
+   "saved_activation_bytes": 583745668,
+   "round_s_per_step": [
+    2.148272027499843,
+    1.8434552468334005,
+    1.9415025149998353
+   ],
+   "s_per_step_median": 1.9415025149998353,
+   "s_per_step_min": 1.8434552468334005,
+   "s_per_step_max": 2.148272027499843,
+   "flops_vs_full": 1.0,
+   "saved_bytes_vs_full": 1.0,
+   "time_vs_full": 1.0,
+   "time_per_charged_flop_vs_full": 1.0
+  },
+  {
+   "keep": 0.5,
+   "kept_positions": 128,
+   "charged_flops": 107911053312,
+   "exact_flops": 114353504256.0,
+   "saved_activation_bytes": 434716804,
+   "round_s_per_step": [
+    1.3473147796667035,
+    1.3676202576662035,
+    1.3530800765001914
+   ],
+   "s_per_step_median": 1.3530800765001914,
+   "s_per_step_min": 1.3473147796667035,
+   "s_per_step_max": 1.3676202576662035,
+   "flops_vs_full": 0.7127659574468085,
+   "saved_bytes_vs_full": 0.744702406939318,
+   "time_vs_full": 0.696924194558824,
+   "time_per_charged_flop_vs_full": 0.97777424311238
+  },
+  {
+   "keep": 0.25,
+   "kept_positions": 64,
+   "charged_flops": 87375740928,
+   "exact_flops": 92207579136.0,
+   "saved_activation_bytes": 349651076,
+   "round_s_per_step": [
+    1.02790777183327,
+    1.029603559500174,
+    1.031831035500242
+   ],
+   "s_per_step_median": 1.029603559500174,
+   "s_per_step_min": 1.02790777183327,
+   "s_per_step_max": 1.031831035500242,
+   "flops_vs_full": 0.5771276595744681,
+   "saved_bytes_vs_full": 0.598978451005824,
+   "time_vs_full": 0.5303127611453345,
+   "time_per_charged_flop_vs_full": 0.9188829409707179
+  },
+  {
+   "keep": 0.0625,
+   "kept_positions": 16,
+   "charged_flops": 72502738944,
+   "exact_flops": 76831260672.0,
+   "saved_activation_bytes": 285851780,
+   "round_s_per_step": [
+    0.8670461346664524,
+    0.8361163568333723,
+    0.8570160538329219
+   ],
+   "s_per_step_median": 0.8570160538329219,
+   "s_per_step_min": 0.8361163568333723,
+   "s_per_step_max": 0.8670461346664524,
+   "flops_vs_full": 0.4788896276595745,
+   "saved_bytes_vs_full": 0.4896854840557035,
+   "time_vs_full": 0.44141897690665344,
+   "time_per_charged_flop_vs_full": 0.9217551423361426
+  }
+ ],
+ "muon_step_s": {
+  "median": 0.25247301750096085,
+  "min": 0.24879248100114637,
+  "max": 0.2552126850023342,
+  "all": [
+   0.2552126850023342,
+   0.2532130170002347,
+   0.25024091500017676,
+   0.24879248100114637,
+   0.251733018001687,
+   0.2547504310023214
+  ]
+ },
+ "earlier_invocation": {
+  "note": "the same command run once before (before the Muon timing was added; its JSON was overwritten by this one; per-round s/step as printed, rounded to 1 ms; load average at its end 2.90)",
+  "round_s_per_step": {
+   "1.0": [
+    2.075,
+    1.942,
+    1.873
+   ],
+   "0.5": [
+    1.41,
+    1.398,
+    1.348
+   ],
+   "0.25": [
+    1.183,
+    1.056,
+    1.098
+   ],
+   "0.0625": [
+    0.901,
+    0.89,
+    0.899
+   ]
+  },
+  "time_vs_full_median": {
+   "1.0": 1.0,
+   "0.5": 0.7198764160659114,
+   "0.25": 0.5653964984552009,
+   "0.0625": 0.4629248197734295
+  }
+ }
+}

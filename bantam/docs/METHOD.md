@@ -39,6 +39,7 @@ Contents
 13. [Runtime details](#13-runtime-details)
 14. [What has not been measured](#14-what-has-not-been-measured)
 15. [Where the code lives](#15-where-the-code-lives)
+16. [Random layerwise token dropping (`--tokdrop`, experimental)](#16-random-layerwise-token-dropping---tokdrop-experimental)
 
 ---
 
@@ -1216,3 +1217,138 @@ A run whose loss becomes non-finite stops at once, writes its log with status
 | Memory scoreboard | `bantamtrain/memory.py` |
 | Weight files (WeightPack) | `bantamtrain/weightpack.py` |
 | Result tables, compute-to-target | `experiments/summarize.py` |
+| Random layerwise token dropping | `bantamtrain/tokdrop.py`, `experiments/tokdrop_bench.py`, `experiments/tokdrop_report.py` |
+
+---
+
+## 16. Random layerwise token dropping (`--tokdrop`, experimental)
+
+Off by default. `bantam pretrain --tokdrop KEEP[:END[:GRAIN]]` follows random-LTD
+([Yao et al. 2022](https://arxiv.org/abs/2211.11586)), adapted to a RoPE decoder and a
+FLOP budget. Code: `bantamtrain/tokdrop.py`, plus a three-line hook in
+`ZoomGPT.hidden()`.
+
+**How it works.** In training mode, every block except the first and the last runs
+on a random subset of `m` of the `n` positions of each sequence. The subset is drawn
+uniformly without replacement, independently per block, per sequence and per step,
+and sorted. The kept states are gathered, run through the block with their original
+RoPE angles (`cos[idx]`, `sin[idx]`) and scattered back. The dropped positions skip
+the block: their residual stream is unchanged, and the kept positions in that block
+do not attend to them. The first and last blocks, the head and the loss see every
+position, so every token still gets its own prediction and loss.
+
+Causality. Because the subset is sorted, `is_causal=True` over it is causal in the
+original order: a kept query attends to the kept keys at or before its own position.
+`tests/test_u4tokdrop_model.py` checks that a dropping block equals the full block
+under a mask that hides the dropped keys (outputs and gradients, to 1e-6), and that
+changing token `t` changes no output before `t` (also under Zoom `k = 2`). The same
+perturbation test fails when the kept positions are left unsorted, so it can see a
+leak. Which positions are kept does not depend on the data, so routing carries no
+information about later tokens. Learned top-k routing (Mixture-of-Depths,
+[Raposo et al. 2024](https://arxiv.org/abs/2404.02258)) does: a token's selection
+depends on the router scores of later tokens in the sequence, which MoD handles at
+sampling time with an auxiliary predictor. That is not implemented here.
+
+**Schedule.** `m = KEEP · n` at the start, rising linearly with the budget fraction to
+`n` at `END` (default 0.7), rounded to a multiple of `GRAIN` positions (default 16,
+the step size of random-LTD's schedule; at least `min(GRAIN, n)`). From `END` on, and
+in every eval, `generate()` and saved model, the network is a plain transformer.
+`--tokdrop 0.0625:0.7` is random-LTD's GPT pretraining schedule (128 of 2,048
+positions kept at the start, full length after 70% of training). random-LTD needs a
+"LayerToken" learning-rate schedule that follows the compute consumed instead of the
+step count. Bantam's LR schedule is already a function of the FLOP fraction, so it
+needs no change. Under `--zoom` the positions are the merged groups. With `--compile`
+each new `m` is a new shape (at most `n / GRAIN` of them).
+
+**FLOP accounting.** Each step is charged `ZoomGPT.flops_per_step` minus what the
+dropping blocks skip: a dropping block costs `3·m·(24·d² + 2·m·d)` per sequence
+instead of `3·n·(24·d² + 2·n·d)`, attention over `m` keys included. The same change
+is applied to `exact=True`, which matches `torch.utils.flop_counter` exactly in the
+tests. Gather and scatter move memory and are not charged. At `KEEP = 1/16` a main-config
+step (d=256, 6 layers, seq 256, batch 16) is charged 0.479x a full step. The head
+(17% of a full step) and the first and last blocks never get cheaper. Muon's
+optimizer step costs the same per step and is not charged by default (§1.7). Token
+dropping takes about 30% more steps in the same budget, so it gets about 30% more
+uncharged optimizer compute. The results below are also given with optimizer FLOPs
+counted.
+
+**Per-step cost on this CPU** (`experiments/tokdrop_bench.py`, 1 thread, fwd+bwd of
+one main-config step, middle 4 of 6 blocks dropping, no optimizer step). Saved bytes
+are the unique non-parameter storages that autograd keeps for backward, which is the
+activation memory a step holds at its peak. Wall time is the median of 3 interleaved
+rounds of 6 steps on a shared machine. Two invocations are shown.
+
+| kept of 256 | charged FLOPs | saved activation bytes | wall time per step |
+|---|---|---|---|
+| 256 (full) | 1.00 | 1.00 (557 MiB) | 1.00 (1.94 s) |
+| 128 | 0.713 | 0.745 | 0.72 / 0.70 |
+| 64 | 0.577 | 0.599 | 0.57 / 0.53 |
+| 16 | 0.479 | 0.490 | 0.46 / 0.44 |
+
+Wall time follows the charged FLOPs (0.92-1.01x per charged FLOP): the gather and
+scatter cost little on CPU. A Muon step takes 0.25 s (range 0.249-0.255 s, 6 repeats).
+Activation memory falls in proportion to the FLOPs, but only early in training. From
+`END` on, the peak is that of a normal step, so `--tokdrop` does not lower the peak
+memory of a run.
+
+**Measured** (protocol: TinyStories, ZoomGPT d=256, Muon 1.6e-2, 6.8e13 model FLOPs,
+1 thread; `results/upgrades04/tokdrop_protocol.json`; compute-to-target as in §1.8):
+
+| run | n | final val loss | baseline FLOPs to match | with optimizer FLOPs | baseline tokens to match / tokens used | steps |
+|---|---|---|---|---|---|---|
+| Muon baseline | 3 | 2.737 ± 0.012 | 1.00x | 1.00x | 1.00 | 450 |
+| `--tokdrop 0.0625:0.7` | 2 | **2.665 ± 0.006** (2.660, 2.669) | **1.17x** (1.19, 1.16) | 1.12x | 0.90 | 584 |
+| `--qk_norm 1` (reference, 0.3) | 2 | 2.639 ± 0.003 | 1.24x | 1.24x | 1.24 | 450 |
+| `--qk_norm 1 --tokdrop 0.0625:0.7` | 1 | 2.593 | 1.39x | 1.33x | 1.07 | 584 |
+| `--recipe best` (reference, 0.3) | 2 | 2.589 ± 0.006 | 1.41x | 1.42x | 1.12 | 432 |
+| `--recipe best --tokdrop 0.0625:0.7` | 1 | 2.587 | 1.42x | 1.38x | 0.88 | 529 |
+
+"With optimizer FLOPs" adds 3.03e10 FLOPs (one Muon step) per step to both the run and
+the baseline curve. The baseline logs predate `opt_flops`, so their steps are used.
+
+Alone, `--tokdrop 0.0625:0.7` beat the baseline by 0.072 on both seeds, about six
+baseline standard deviations. The plain baseline needs 1.17x the model FLOPs to reach
+the same loss, or 1.12x with optimizer FLOPs counted. That is slightly more than Zoom
+alone gives (k=2 for 50%, batch × 2: 2.685 ± 0.004, n=3, 1.12x). The gain comes from
+cheaper steps, not from better use of each token. In the same budget the run reads 1.30x the
+tokens (2.39M vs 1.84M) in 1.30x the steps, and the baseline reaches the same loss
+with 0.90x of those tokens. The periodic eval curve (first 256 windows, both seeds
+averaged) is 0.22 nats ahead of the baseline at 30% of the budget. The gap narrows to
+0.07 at the end, after the ramp reaches full length at 70%. random-LTD reports equal
+quality with a third fewer layer-tokens for GPT-3 350M and 1.3B on 300B tokens. That
+comparison holds the data fixed, whereas this one holds the FLOPs fixed.
+
+It did not add to Zoom. With `--recipe best` (QK-norm, `--zoom 2:0.33,1:0.67
+--batch_scale 2`) it ended at 2.587 against 2.589 ± 0.006 for the recipe alone (1
+seed, inside the noise). With optimizer FLOPs counted it is slightly behind (1.38x vs
+1.42x), because it took 529 steps instead of 432. Zoom and token dropping both make
+the early part of training cheaper by running the blocks on fewer positions, so they
+compete for the same saving. With QK-norm and no Zoom it did help: 2.593 against
+2.639 ± 0.003 for `--qk_norm 1` alone (1 seed), close to the recipe's 2.589. Token
+dropping can therefore take Zoom's place next to QK-norm, but the two do not add up.
+With optimizer FLOPs counted, QK-norm plus token dropping is behind the recipe (1.33x
+vs 1.42x), again because of the extra steps.
+
+Wall-clock: the two `--tokdrop` runs took 1,016 and 1,017 s of train time. The
+baselines took 790-1,067 s at other times on the same shared machine, so no
+wall-clock claim is made. From the per-step timings above, equal model FLOPs take
+about equal forward and backward time, and each extra Muon step adds about 0.25 s
+(134 extra steps, about 34 s). On that estimate the baseline would need about 1.1x
+the wall-clock time to reach the same loss on this CPU. This was not measured end to
+end.
+
+Commands (`results/upgrades04/tokdrop_ltd_*.json`, `tokdrop.md`):
+
+```bash
+bantam pretrain --data DATA/tok4k --budget 6.8e13 --zoom 1 --optim muon --lr 1.6e-2 \
+    --tokdrop 0.0625:0.7 --threads 1 --name tokdrop_ltd_s0      # and --seed 1 (_s1)
+bantam pretrain --data DATA/tok4k --budget 6.8e13 --zoom 1 --optim muon --lr 1.6e-2 \
+    --qk_norm 1 --tokdrop 0.0625:0.7 --threads 1 --name tokdrop_ltd_qk_s0
+bantam pretrain --data DATA/tok4k --budget 6.8e13 --recipe best --tokdrop 0.0625:0.7 \
+    --threads 1 --name tokdrop_ltd_best_s0
+python3 experiments/tokdrop_report.py --out results/upgrades04/tokdrop_protocol.json
+```
+
+**Not measured or not done.** Learned (MoD-style) routing; other keep fractions or
+ramp ends (one setting was run, the one from the paper); second seeds of the two
+stacked runs; models above 5.8M parameters, longer contexts, GPUs, and `--compile`.

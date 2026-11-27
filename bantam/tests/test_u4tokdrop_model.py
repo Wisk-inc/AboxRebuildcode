@@ -173,7 +173,8 @@ def test_default_flops_charge_the_kept_positions():
             assert td.flops_per_step(m, B, 256, k) == m.flops_per_step(B, 256, k)
     td.set_frac(0.0)
     assert td.count(256) == 16
-    assert td.flops_fn(m)(B, 256, 1) / m.flops_per_step(B, 256, 1) == pytest.approx(0.4789, abs=1e-3)
+    ratio = td.flops_fn(m)(B, 256, 1) / m.flops_per_step(B, 256, 1)
+    assert ratio == pytest.approx(0.4789, abs=1e-3)
 
 
 def test_bf16_and_training_step_run():

@@ -4,9 +4,11 @@ One fwd+bwd step of the protocol ZoomGPT (d=256, 6 layers, 4 heads, V=4096, batc
 seq 256, fp32) at several kept fractions of the 4 middle blocks. Saved bytes: the unique
 non-parameter storages autograd saves for backward (saved_tensors_hooks), i.e. the
 activation memory a step holds at its peak. Wall time: rounds x steps per kept fraction,
-interleaved, median and min/max of the per-round mean step time.
+interleaved, median and min/max of the per-round mean step time; and one Muon optimizer
+step, which token dropping does not make cheaper.
 
-    OMP_NUM_THREADS=1 python3 experiments/tokdrop_bench.py --out results/upgrades04/tokdrop_bench.json
+    OMP_NUM_THREADS=1 python3 experiments/tokdrop_bench.py \
+        --out results/upgrades04/tokdrop_bench.json
 """
 import argparse
 import json
@@ -74,6 +76,15 @@ def main(argv=None):
                 m(xi, yi).backward()
                 m.zero_grad(set_to_none=True)
             rows[k]["round_s_per_step"].append((time.perf_counter() - t0) / a.steps)
+    # one Muon step (the part of a step token dropping does not shrink; more steps per budget)
+    from bantamtrain.optim import build_optimizer
+    opt = build_optimizer(m, "muon", 1.6e-2, 0.1)
+    m(xi, yi).backward()
+    opt_times = []
+    for _ in range(a.rounds * 2):
+        t0 = time.perf_counter()
+        opt.step()
+        opt_times.append(time.perf_counter() - t0)
     full = rows[1.0] if 1.0 in rows else None
     for r in rows.values():
         ts = r["round_s_per_step"]
@@ -89,7 +100,9 @@ def main(argv=None):
            "config": {"d": 256, "layers": 6, "heads": 4, "vocab": V, "batch": B, "seq": T,
                       "dtype": "fp32", "threads": 1, "rounds": a.rounds, "steps": a.steps},
            "versions": {"torch": torch.__version__, "python": platform.python_version()},
-           "load_average_at_end": os.getloadavg(), "rows": list(rows.values())}
+           "load_average_at_end": os.getloadavg(), "rows": list(rows.values()),
+           "muon_step_s": {"median": statistics.median(opt_times), "min": min(opt_times),
+                           "max": max(opt_times), "all": opt_times}}
     os.makedirs(os.path.dirname(os.path.abspath(a.out)), exist_ok=True)
     with open(a.out, "w") as f:
         json.dump(out, f, indent=1)
