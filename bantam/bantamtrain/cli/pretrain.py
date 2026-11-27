@@ -42,6 +42,7 @@ from ..device import (PRECISIONS, DutyCycleLimiter, describe,  # noqa: E402
 from ..models import ZoomGPT  # noqa: E402
 from ..lowmem import QState, load_checkpoint, state_bytes  # noqa: E402
 from ..optim import build_optimizer  # noqa: E402
+from ..tokdrop import TokDrop  # noqa: E402
 from ..zoom import ZoomSchedule, lr_at  # noqa: E402
 from .recipes import NAMES as RECIPE_NAMES, apply_recipe  # noqa: E402
 
@@ -137,7 +138,8 @@ MODEL_FIELDS = ("d", "layers", "heads", "zoom", "gated", "out_mode", "rope_pos",
 # --allow_arg_change; batch and accum are compared as batch*accum; other changes warn
 RESUME_FIELDS = MODEL_FIELDS + ("seq", "seed", "budget", "batch_scale", "batch_scale_k", "optim",
                                 "state_bits", "param_dtype", "lr", "sched", "warmup", "decay_frac",
-                                "lr_restart", "mix_fine", "wd", "ns", "evals", "flops_mode")
+                                "lr_restart", "mix_fine", "wd", "ns", "evals", "flops_mode",
+                                "tokdrop")
 RESUME_IGNORE = ("resume", "stop_step", "ckpt_every", "ckpt", "threads", "allow_arg_change",
                  "auto_batch", "batch", "accum",
                  "recipe_applied")       # the values --recipe set are compared as options
@@ -454,6 +456,13 @@ def build_parser():
     ap.add_argument("--allow_arg_change", action="store_true",
                     help="--resume even if model / data-order / schedule options differ")
     ap.add_argument("--stop_step", type=int, default=0, help="stop after this many steps (tests)")
+    ap.add_argument("--tokdrop", default="",
+                    help="experimental, random layerwise token dropping: KEEP[:END[:GRAIN]], e.g. "
+                         "0.0625:0.7. The middle blocks (not the first and last) run on a random "
+                         "KEEP fraction of the positions of each sequence (sorted, original RoPE "
+                         "positions, causal), rising linearly to all positions at budget fraction "
+                         "END (default 0.7); counts are multiples of GRAIN (default 16). The budget "
+                         "charges the kept positions only. Off by default (bantamtrain.tokdrop)")
     return ap
 
 
@@ -494,6 +503,13 @@ def main(argv=None):
             build_model(args, meta["vocab_size"])
     except ValueError as e:
         ap.error(f"model options: {e}")
+    tdrop = None
+    if args.tokdrop:
+        try:
+            tdrop = TokDrop.parse(args.tokdrop)
+            tdrop.check(args.layers)
+        except ValueError as e:
+            ap.error(f"--tokdrop {args.tokdrop!r}: {e}")
     max_seqs = (len(val) - 1) // args.seq
     if max(args.eval_seqs, args.final_eval_seqs) > max_seqs:
         ap.error(f"the val split holds {max_seqs} windows of --seq {args.seq}: lower --eval_seqs "
@@ -558,6 +574,8 @@ def main(argv=None):
     model = build_model(args, meta["vocab_size"], bool(args.grad_ckpt)).to(rt.device)
     if args.param_dtype == "bf16":
         model = model.to(torch.bfloat16)
+    if tdrop is not None:
+        tdrop.attach(model)
     n_params = sum(p.numel() for p in model.parameters())
     params = list(model.parameters())
     opt = build_optimizer(model, args.optim, args.lr, args.wd, state_bits=args.state_bits,
@@ -588,6 +606,8 @@ def main(argv=None):
                                 "final_first_seqs": args.final_eval_seqs, "seq": args.seq}}
     if auto:
         run_info["auto_batch"] = auto
+    if tdrop is not None:
+        run_info["tokdrop"] = tdrop.describe()
     log = {"args": vars(args), "schedule": repr(sched), "params": n_params, "evals": [],
            "train": [], "runtime": describe(rt), **run_info}
     if is_main:
@@ -659,6 +679,8 @@ def main(argv=None):
         if k > 1 and args.mix_fine > 0 and mix_rng.random() < args.mix_fine:
             k = 1
         batch = stage_batch(args.batch, k, args.batch_scale, args.batch_scale_k)
+        if tdrop is not None:
+            tdrop.set_frac(frac)
         lr = lr_at(frac, args.lr, warmup=args.warmup, stage=(s0, s1) if args.lr_restart else None,
                    sched=args.sched, decay_frac=args.decay_frac)
         for g in opt.param_groups:
@@ -686,15 +708,18 @@ def main(argv=None):
         dt = time.perf_counter() - t0
         train_time += dt
         limiter(dt)
-        model_flops += model.flops_per_step(batch, args.seq, k) * args.accum * world
+        fps = model.flops_per_step if tdrop is None else tdrop.flops_fn(model)
+        model_flops += fps(batch, args.seq, k) * args.accum * world
         if exact_flops is not None:
-            exact_flops += model.flops_per_step(batch, args.seq, k, exact=True) * args.accum * world
+            exact_flops += fps(batch, args.seq, k, exact=True) * args.accum * world
         opt_flops += opt_step_flops
         tokens += batch * args.seq * args.accum * world
         step += 1
         if step % 25 == 0 or nonfinite:
             log["train"].append({"step": step, "frac": frac, "k": k, "loss": lv,
                                  "train_time": train_time})
+            if tdrop is not None:
+                log["train"][-1]["tokdrop_kept"] = tdrop.count(args.seq // k)
         if nonfinite:
             if is_main:
                 print(f"non-finite loss at step {step}, abort", file=sys.stderr, flush=True)
