@@ -61,6 +61,7 @@ VARIANT = {"zoom": "1", "batch_scale_k": 0, "batch_scale": 0.0, "mix_fine": 0.0,
            "merge_mode": "", "gated": 1, "out_mode": "slot", "rope_pos": "token", "mlp": "gelu",
            "softcap": 0.0, "zero_init_proj": 0, "sched": "cosine", "decay_frac": 0.45,
            "ns": "quintic", "qk_norm": 0, "coarse_mode": "merge"}
+VARIANT["seq_warmup"] = ""           # bantam pretrain --seq_warmup (bantamtrain/seqwarm.py)
 CTT_METHOD = ("baseline = completed runs with the run's optimizer, LR, model, data and eval set and "
               "every Zoom/upgrade option at its default; final_val_loss averaged over seeds at each "
               "budget; FLOPs to reach the target by linear interpolation in log-FLOPs; eval-curve "

@@ -42,6 +42,7 @@ from ..device import (PRECISIONS, DutyCycleLimiter, describe,  # noqa: E402
 from ..models import ZoomGPT  # noqa: E402
 from ..lowmem import QState, load_checkpoint, state_bytes  # noqa: E402
 from ..optim import build_optimizer  # noqa: E402
+from ..seqwarm import SeqWarmup, Tally  # noqa: E402
 from ..zoom import ZoomSchedule, lr_at  # noqa: E402
 from .recipes import NAMES as RECIPE_NAMES, apply_recipe  # noqa: E402
 
@@ -93,7 +94,8 @@ class ChunkStream:
         self.starts = self._perm(epochs)
         self.pos, self.epochs = pos, epochs
 
-    def next(self, batch):
+    def next(self, batch, length=None):
+        """The next batch windows, each `length` (default seq) + pad tokens from its start."""
         need = batch * self.world
         if need > self.n:
             raise ValueError(f"{self.n} windows of {self.seq} tokens cannot fill a batch of {need}")
@@ -101,7 +103,8 @@ class ChunkStream:
             self.set_position(0, self.epochs + 1)
         i = self.pos + self.rank * batch
         self.pos += need
-        chunk = np.stack([self.data[s:s + self.seq + self.pad]
+        n = self.seq if length is None else length
+        chunk = np.stack([self.data[s:s + n + self.pad]
                           for s in self.starts[i:i + batch]]).astype(np.int64)
         return torch.from_numpy(chunk)
 
@@ -137,7 +140,8 @@ MODEL_FIELDS = ("d", "layers", "heads", "zoom", "gated", "out_mode", "rope_pos",
 # --allow_arg_change; batch and accum are compared as batch*accum; other changes warn
 RESUME_FIELDS = MODEL_FIELDS + ("seq", "seed", "budget", "batch_scale", "batch_scale_k", "optim",
                                 "state_bits", "param_dtype", "lr", "sched", "warmup", "decay_frac",
-                                "lr_restart", "mix_fine", "wd", "ns", "evals", "flops_mode")
+                                "lr_restart", "mix_fine", "wd", "ns", "evals", "flops_mode",
+                                "seq_warmup")
 RESUME_IGNORE = ("resume", "stop_step", "ckpt_every", "ckpt", "threads", "allow_arg_change",
                  "auto_batch", "batch", "accum",
                  "recipe_applied")       # the values --recipe set are compared as options
@@ -423,6 +427,12 @@ def build_parser():
     ap.add_argument("--softcap", type=float, default=0.0, help="logit softcap (0 = off; 15 typical)")
     ap.add_argument("--zero_init_proj", type=int, default=0)
     ap.add_argument("--ns", default="quintic", choices=["quintic", "polar"], help="Muon orthogonalizer")
+    ap.add_argument("--seq_warmup", default="",
+                    help="sequence-length warm-up (bantamtrain.seqwarm; off by default): "
+                         "[truncate:|split:]START:FRAC grows the training length linearly from "
+                         "START to --seq over the first FRAC of the budget, with batch*seq/len "
+                         "rows per step (same tokens per step); steps:LEN:FRAC,... is a "
+                         "staircase. Evaluation stays at --seq. E.g. 64:0.3")
     ap.add_argument("--evals", type=int, default=10)
     ap.add_argument("--eval_seqs", type=int, default=256,
                     help="periodic evals (the evals[] curve) score the FIRST this-many val windows "
@@ -480,6 +490,10 @@ def main(argv=None):
     if bad:
         ap.error(f"--zoom {args.zoom}: zoom level(s) {bad} must be >= 1 and divide --seq {args.seq}")
     kmax = max(ks)
+    try:
+        warm = SeqWarmup.parse(args.seq_warmup, args.seq, ks)
+    except ValueError as e:
+        ap.error(f"--seq_warmup {args.seq_warmup!r}: {e}")
     world = int(os.environ.get("WORLD_SIZE", "1"))
     rank = int(os.environ.get("RANK", "0"))
     is_main = rank == 0
@@ -501,6 +515,9 @@ def main(argv=None):
     n_windows = (len(train) - args.seq - max(KMAX, kmax)) // args.seq
     max_batch = max(stage_batch(args.batch, k, args.batch_scale, args.batch_scale_k)
                     for k in ks + [1]) * world
+    if warm is not None:     # truncate mode reads one stream window per row
+        max_batch = max(max_batch, warm.max_rows(max_batch // world) * world
+                        if warm.mode == "truncate" else 0)
     if max_batch > n_windows:
         ap.error(f"the train split holds {n_windows} windows of --seq {args.seq}, fewer than one "
                  f"step's batch ({max_batch} sequences over {world} rank(s))")
@@ -588,6 +605,8 @@ def main(argv=None):
                                 "final_first_seqs": args.final_eval_seqs, "seq": args.seq}}
     if auto:
         run_info["auto_batch"] = auto
+    if warm is not None:
+        run_info["seq_warmup"] = warm.describe()
     log = {"args": vars(args), "schedule": repr(sched), "params": n_params, "evals": [],
            "train": [], "runtime": describe(rt), **run_info}
     if is_main:
@@ -595,6 +614,9 @@ def main(argv=None):
               f"budget={args.budget:.3e} world={world} {describe(rt)}", flush=True)
         if recipe_note:
             print(f"  {recipe_note}", flush=True)
+        if warm is not None:
+            print(f"  --seq_warmup {args.seq_warmup}: (budget frac, length) "
+                  f"{[(round(f, 3), L) for f, L in warm.breakpoints()]}", flush=True)
 
     model_flops, opt_flops, tokens, step, train_time = 0.0, 0.0, 0, 0, 0.0
     exact_flops = 0.0     # flops_per_step(exact=True): the matmuls the kernels run (logged only)
@@ -619,6 +641,7 @@ def main(argv=None):
         if resume.get("scaler") and rt.scaler is not None:
             rt.scaler.load_state_dict(resume["scaler"])
         mix_rng.bit_generator.state = resume["mix_rng"]
+    tally = Tally(log) if warm is not None else None     # survives --resume (not in run_info)
 
     def budget_flops():
         return model_flops + (opt_flops if args.flops_mode == "total" else 0.0)
@@ -659,6 +682,10 @@ def main(argv=None):
         if k > 1 and args.mix_fine > 0 and mix_rng.random() < args.mix_fine:
             k = 1
         batch = stage_batch(args.batch, k, args.batch_scale, args.batch_scale_k)
+        seq_len, rows = args.seq, batch           # --seq_warmup: rows of seq_len tokens
+        if warm is not None:
+            seq_len = warm.length_at(frac)
+            rows = warm.rows(batch, seq_len)
         lr = lr_at(frac, args.lr, warmup=args.warmup, stage=(s0, s1) if args.lr_restart else None,
                    sched=args.sched, decay_frac=args.decay_frac)
         for g in opt.param_groups:
@@ -667,8 +694,11 @@ def main(argv=None):
         opt.zero_grad(set_to_none=True)
         lsum = None
         for a in range(args.accum):
-            chunk = rt.to(stream.next(batch))
-            x, y = chunk[:, :args.seq], chunk[:, k:args.seq + k]
+            if warm is None:
+                chunk = rt.to(stream.next(batch))
+                x, y = chunk[:, :args.seq], chunk[:, k:args.seq + k]
+            else:
+                x, y = (rt.to(t) for t in warm.next(stream, batch, seq_len, k))
             sync = ddp.no_sync() if (ddp is not None and a < args.accum - 1) else nullcontext()
             with sync:
                 with rt.autocast():
@@ -686,15 +716,19 @@ def main(argv=None):
         dt = time.perf_counter() - t0
         train_time += dt
         limiter(dt)
-        model_flops += model.flops_per_step(batch, args.seq, k) * args.accum * world
+        step_flops = model.flops_per_step(rows, seq_len, k) * args.accum * world
+        model_flops += step_flops
         if exact_flops is not None:
-            exact_flops += model.flops_per_step(batch, args.seq, k, exact=True) * args.accum * world
+            exact_flops += model.flops_per_step(rows, seq_len, k, exact=True) * args.accum * world
         opt_flops += opt_step_flops
-        tokens += batch * args.seq * args.accum * world
+        tokens += rows * seq_len * args.accum * world
         step += 1
+        if tally is not None:
+            tally.add(seq_len, rows * seq_len * args.accum * world, step_flops)
         if step % 25 == 0 or nonfinite:
             log["train"].append({"step": step, "frac": frac, "k": k, "loss": lv,
-                                 "train_time": train_time})
+                                 "train_time": train_time,
+                                 **({"seq": seq_len} if warm is not None else {})})
         if nonfinite:
             if is_main:
                 print(f"non-finite loss at step {step}, abort", file=sys.stderr, flush=True)
