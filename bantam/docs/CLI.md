@@ -606,7 +606,7 @@ assumptions, not a measurement: nothing in it has been checked on a GPU. Two tab
 | `--power_tput` | 0.95 | throughput kept under the power cap |
 | `--act_factor` | 1.0 | scale the measured activation constants (0.7 approximates fused kernels) |
 | `--ce_chunk` | 2048 | chunked cross-entropy chunk; 0 = unchunked (the full logits, as `bantam pretrain` without `--ce_chunk`), which also drops "+ chunked CE" from row 2 |
-| `--mlp_chunk` | 0 | mini-sequence MLP chunk (rows 2-5 and every `--finetune` row): measured activation constants with the MLP keeping only its input, one chunk's hidden at a time, and 8 d^2 FLOPs per token and layer recomputed; adds "+ MLP chunk" to row 2 |
+| `--mlp_chunk` | 0 | mini-sequence MLP chunk (rows 2-5 and every `--finetune` row): measured activation constants with the MLP keeping only its input, one chunk's hidden at a time, and 8 d^2 FLOPs per token and layer recomputed; adds "+ MLP chunk" to row 2. A micro-batch (or, for `--max_seq`, a sequence) of at most N tokens is planned unchunked, as the code runs it |
 | `--max_seq` | off | also print the longest single sequence each row fits, with and without activation recompute |
 | `--bits_per_token` | 5.97 | TokPack size for the storage lines (measured on TinyStories with a 4k vocab; a 32k-vocab web corpus needs roughly 7.3-9) |
 | `--markdown` | off | print a Markdown table |

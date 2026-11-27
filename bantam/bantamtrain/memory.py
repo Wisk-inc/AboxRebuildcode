@@ -162,8 +162,10 @@ def scoreboard(params=5e9, d=0, vocab=32000, seq=2048, gpu_gb=96.0, peak_tflops=
                overhead_gb=3.0, hidden_frac=None, act_factor=1.0, headroom=0.85, ce_chunk=2048,
                tied=False, global_batch_tokens=524288, ns_steps=5, mlp_chunk=0):
     """mlp_chunk > 0: rows 2-5 also run the mini-sequence MLP (ZOOM_ACT_MLP_CHUNK, one chunk's
-    hidden held at a time, 8d^2 FLOPs per token and layer recomputed). Every row also gives the
-    longest single sequence that fits, with and without activation recompute."""
+    hidden held at a time, 8d^2 FLOPs per token and layer recomputed) where the micro-batch (or,
+    for max_seq, the sequence) has more than mlp_chunk tokens; below that the MLP runs unchunked,
+    as in bantamtrain.minichunk. Every row also gives the longest single sequence that fits,
+    with and without activation recompute."""
     d = d or default_width(params)
     L, N = model_dims(params, d, vocab, tied)
     if hidden_frac is None:
@@ -178,25 +180,42 @@ def scoreboard(params=5e9, d=0, vocab=32000, seq=2048, gpu_gb=96.0, peak_tflops=
     ns_step = muon_ns_flops(d, L, ns_steps)
 
     def row(name, w, g, state, act, chunked, tok_mult=1.0, speed=1.0, muon=False, note=""):
-        mc = mlp_chunk > 0 and name[0] != "1"           # rows 2-5, like chunked CE
-        coef = (ZOOM_ACT_MLP_CHUNK if mc else ZOOM_ACT)[act] * act_factor   # B per layer*token*d
+        mc_row = mlp_chunk > 0 and name[0] != "1"       # rows 2-5, like chunked CE
         resid = 4 if act == "amp" else 2                # checkpointed block inputs
         static = N * (w + g + state)
-        fixed = static + overhead_gb * GIB + (logits_chunk if chunked else 0)
-        if mc:                                          # one chunk's bf16 4d hidden at a time
-            fixed += mlp_chunk * 4 * d * 2 * MLP_CHUNK_TRANSIENT["zoom"]
         head_tok = 0 if chunked else vocab * LOGIT_BYTES
-        room = cap - fixed
-        max_seq = {"ckpt": int(room // ((resid * L + coef) * d + head_tok)) if room > 0 else 0,
-                   "no_ckpt": int(room // (coef * L * d + head_tok)) if room > 0 else 0}
+
+        def budget(mc):                                 # (B per layer*token*d, fixed bytes)
+            fixed = static + overhead_gb * GIB + (logits_chunk if chunked else 0)
+            if mc:                                      # one chunk's bf16 4d hidden at a time
+                fixed += mlp_chunk * 4 * d * 2 * MLP_CHUNK_TRANSIENT["zoom"]
+            return (ZOOM_ACT_MLP_CHUNK if mc else ZOOM_ACT)[act] * act_factor, fixed
+
+        # a micro-batch (or sequence) of at most mlp_chunk tokens runs the MLP unchunked
+        # (bantamtrain.minichunk), so each plan tries the chunked constants first
+        tries = (True, False) if mc_row else (False,)
+        max_seq = {}
+        for key, ckpt in (("ckpt", True), ("no_ckpt", False)):
+            for mc in tries:
+                coef, fixed = budget(mc)
+                per_tok = ((resid * L + coef) if ckpt else coef * L) * d + head_tok
+                max_seq[key] = int((cap - fixed) // per_tok) if cap > fixed else 0
+                if not mc or max_seq[key] > mlp_chunk:
+                    break
         for ckpt in (False, True):                      # recompute only when needed to fit
-            act_seq = (resid * L + coef) * seq * d if ckpt else coef * L * seq * d
-            per_seq = act_seq + (0 if chunked else logits_seq)
-            max_micro = int((cap - fixed) // per_seq) if cap > fixed else 0
+            for mc in tries:
+                coef, fixed = budget(mc)
+                act_seq = (resid * L + coef) * seq * d if ckpt else coef * L * seq * d
+                per_seq = act_seq + (0 if chunked else logits_seq)
+                max_micro = int((cap - fixed) // per_seq) if cap > fixed else 0
+                micro = max(1, min(max_micro, 8))
+                if not mc or micro * seq > mlp_chunk:
+                    break
             if max_micro >= 1:
                 break
         fits = max_micro >= 1
-        micro = max(1, min(max_micro, 8))
+        if mc_row and not mc:
+            note += ("; " if note else "") + f"MLP unchunked ({micro * seq} tokens per micro-batch)"
         flops = (8 if ckpt else 6) * N * tokens * tok_mult
         if mc:                                          # fc recomputed per chunk in backward
             flops += 8 * L * d * d * tokens * tok_mult
@@ -248,7 +267,7 @@ def finetune_table(N, d, L, seq, micro, gpu_gb, lora_r=16, overhead_gb=2.0, act_
     QLoRA: linears int4 (0.53 B/param), embeddings and head int8 (finetune.py's
     --embed_quant 8: 1.03 B/param), plus what qlora_probe() measures qweights keeps.
     mlp_chunk > 0: every row with the mini-sequence MLP (HF_ACT_MLP_CHUNK, plus one chunk's
-    gate/up hidden, I = 2.7d, at a time).
+    gate/up hidden, I = 2.7d, at a time) when the micro-batch has more than mlp_chunk tokens.
     """
     probe = probe or qlora_probe()
     cap = capacity_bytes(gpu_gb, headroom)
@@ -259,10 +278,11 @@ def finetune_table(N, d, L, seq, micro, gpu_gb, lora_r=16, overhead_gb=2.0, act_
     loss = (ce_chunk if ce_chunk else tok) * vocab * LOGIT_BYTES
     drop = lora_dropout > 0
     q_resid = probe["embed_out_bytes"]                  # 4 when QEmbedding returns fp32
-    act = HF_ACT_MLP_CHUNK if mlp_chunk > 0 else HF_ACT
+    mc = 0 < mlp_chunk < tok                            # micro-batches of <= mlp_chunk tokens run unchunked
+    act = HF_ACT_MLP_CHUNK if mc else HF_ACT
     lora_coef = act["lora"] + drop * act["lora_dropout"]
     qlora_coef = lora_coef if q_resid <= 2 else act["lora_fp32"] + drop * act["lora_fp32_dropout"]
-    if mlp_chunk > 0:                                   # one chunk's bf16 gate/up hidden at a time
+    if mc:                                              # one chunk's bf16 gate/up hidden at a time
         held = MLP_CHUNK_TRANSIENT["hf"] + drop * MLP_CHUNK_TRANSIENT["hf_dropout"]
         loss += mlp_chunk * 2.7 * d * 2 * held
     lora_static = 16 * lora_params                      # fp32 adapters + grads + AdamW

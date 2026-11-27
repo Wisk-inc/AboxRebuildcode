@@ -72,3 +72,31 @@ Verdict: a real activation-memory saving (1.5-2x more tokens per GiB when the ML
 sets the peak) at no measurable time cost on ZoomGPT and 13-34 % on LoRA fine-tuning of
 SmolLM2. It does nothing when the loss or the stored block inputs set the peak, and it
 changes no loss or compute-to-target number.
+
+## Review (independent re-measurement, `minichunk_review.json`)
+
+Peak memory recounted with a separate script (fresh process per point, peak RSS of one step
+with `MALLOC_MMAP_THRESHOLD_=65536`, not the profiler): every ZoomGPT point at 4K and 8K
+tokens (16 configs) and four SmolLM2 points agree with the table above within 0.3 %
+(e.g. ZoomGPT 8K, ckpt + ce1024: 245.0 -> 156.8 MiB; SmolLM2 256 tokens: 651.8 -> 375.0;
+SmolLM2 4K ckpt ce128: 594.8 -> 453.0). Exact FLOPs at the protocol shape: FlopCounterMode
+counts +7.84 % (+9.84 % with `--grad_ckpt`), equal to `flops_per_step(exact=True)`; the
+budget is unchanged. The default path (loss, gradients, generate) is bit-identical to the
+0.3.0 code, and the default `bantam memory` output is byte-identical.
+
+A second A/B timing (separate script, same toggling scheme, machine load ~2):
+
+| case | chunked / unchunked |
+|---|---|
+| ZoomGPT 16 x 256, chunk 1024 | 1.01 (0.99-1.07), 6 pairs |
+| ZoomGPT 1 x 4096, ce1024, chunk 1024 | 1.03 (0.99-1.05), 6 pairs |
+| ZoomGPT 1 x 4096, ce1024 + ckpt, chunk 1024 | 1.01 (0.96-1.03), 4 pairs |
+| SmolLM2 + LoRA 1 x 384, ce512, chunk 64 | 1.43 (1.37-1.46), 4 pairs |
+
+Fixed: `bantam memory --mlp_chunk N` planned every micro-batch with the chunked constants,
+but the code runs the MLP unchunked when a micro-batch has at most N tokens (for example
+`--seq 16384 --mlp_chunk 16384` reported "fits without recompute" at micro-batch 1). The
+scoreboard, `--max_seq` and the fine-tune table now plan such micro-batches (and sequences)
+unchunked; default and earlier `--mlp_chunk 2048` outputs are unchanged. Added a test that
+LoRA-dropout masks are reused in the recompute (the HF tests used dropout 0, so passing
+`preserve_rng_state=False` went unnoticed). The verdict stands: small win.

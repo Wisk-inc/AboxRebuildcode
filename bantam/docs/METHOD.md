@@ -1323,7 +1323,9 @@ was shared with other jobs):
 | SmolLM2 + LoRA, 1 x 1024 | 256 | `--ce_chunk 512 --grad_ckpt 1` | 1.13 (1.10-1.14) |
 
 On ZoomGPT the recompute is within the noise. On SmolLM2 it is not: the extra FLOPs above,
-plus many small matmuls at 64-token chunks. The protocol run took 1,014 s of training time
+plus many small matmuls at 64-token chunks. A second A/B run (review, busier machine) gave
+1.01 (0.99-1.07), 1.03 (0.99-1.05), 1.01 (0.96-1.03) and 1.43 (1.37-1.46) for the first four
+rows (`results/upgrades04/minichunk_review.json`). The protocol run took 1,014 s of training time
 against 1,067 s for the reference run on another day (not a like-for-like timing).
 
 **On the 96 GB scoreboard.** `bantam memory --mlp_chunk N` uses the constants above
@@ -1332,8 +1334,10 @@ recompute. At the default 2,048 tokens it only doubles the largest micro-batch (
 6-7 -> 12-13) and costs about 10 % more days, since the table assumes a fixed MFU. Between
 about 16K and 26K tokens it changes the plan: rows 2-5 then fit without full activation
 recompute (row 3: 125 -> 104 days at 16,384 tokens). `--max_seq` prints the longest single
-sequence each row fits: row 3 159K -> 205K tokens with recompute, 14K -> 28K without. These
-are arithmetic from CPU-measured constants, not GPU measurements.
+sequence each row fits: row 3 159K -> 205K tokens with recompute, 14K -> 28K without. A
+micro-batch (or sequence) of at most N tokens is planned without the chunk, since the code
+then runs the MLP unchunked. These are arithmetic from CPU-measured constants, not GPU
+measurements.
 
 Related work: Blockwise Parallel Transformer ([Liu & Abbeel
 2023](https://arxiv.org/abs/2305.19370)) computes the FFN block by block, fused with

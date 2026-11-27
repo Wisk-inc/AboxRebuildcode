@@ -22,7 +22,8 @@ PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
   every `.mlp` of a Hugging Face model (`bantamtrain.minichunk.enable_mlp_chunk`). Same loss up
   to fp32 summation order (a 6.8e13-FLOP protocol run: 2.7365 vs 2.7365 without); activations
   kept per layer halve (ZoomGPT fp32: 80 -> 40 bytes per token per d), +8 d^2 FLOPs per token
-  and layer. `bantam memory --mlp_chunk N --max_seq` models it. After Mini-Sequence
+  and layer. `bantam memory --mlp_chunk N --max_seq` models it (a micro-batch of at most N
+  tokens is planned unchunked, as the code runs it). After Mini-Sequence
   Transformer (Luo et al. 2024). See [docs/METHOD.md §16](docs/METHOD.md#16-mini-sequence-mlp).
 
 ## [0.3.0] - 2026-11-26
