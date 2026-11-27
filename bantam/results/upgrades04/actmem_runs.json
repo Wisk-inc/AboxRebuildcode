@@ -1,0 +1,115 @@
+{
+ "what": "pretraining protocol (TinyStories tok4k, ZoomGPT d256 L6 H4, seq 256, batch 16, Muon lr 1.6e-2, 6.8e13 model FLOPs, seed 0) with compressed saved activations",
+ "conditions": "CPU, 1 thread, shared 4-core machine (other jobs running); final_val_loss on the first 2048 val windows",
+ "versions": {
+  "torch": "2.15.0+cpu",
+  "python": "3.13.18",
+  "code": "branch u4-actmem, on top of 941a411f4107279bf08cd08b3b624e3987091e94"
+ },
+ "baseline": {
+  "muon_3_seeds": [
+   2.7341166734695435,
+   2.7272252291440964,
+   2.7495152726769447
+  ],
+  "mean": 2.7369523917635283,
+  "stdev": 0.011412382917524213,
+  "same_seed_1_thread": {
+   "run": "results/llm/up_base_s0.json",
+   "final_val_loss": 2.7364826649427414,
+   "train_time_s": 1067.1287604720028
+  }
+ },
+ "noise_note": "single-seed differences under ~0.015 are noise",
+ "runs": {
+  "actmem_bits8_s0": {
+   "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e13 --zoom 1 --optim muon --lr 1.6e-2 --threads 1 --name actmem_bits8_s0 --out /home/user/wt6/actmem/bantam/results/upgrades04 --act_bits 8 --save <scratch>/actmem_bits8_s0.pt",
+   "final_val_loss": 2.7350517362356186,
+   "final_val_loss_eval_seqs": 2.4461904764175415,
+   "delta_vs_same_seed_baseline": -0.0014309287071228027,
+   "delta_vs_baseline_mean": -0.0019006555279097448,
+   "eval_curve_delta_vs_same_seed": [
+    0.0,
+    -0.00054,
+    0.00123,
+    0.00292,
+    -0.00929,
+    -0.01131,
+    -0.00892,
+    -0.00704,
+    -0.00761,
+    -0.00507,
+    -0.00737
+   ],
+   "train_time_s": 1093.6707263920252,
+   "steps": 450,
+   "tokens": 1843200,
+   "act_mem": {
+    "bits": 8,
+    "block": 64,
+    "offload": false,
+    "stochastic": false,
+    "min_numel": 1024,
+    "regions": 18,
+    "stats": {
+     "forwards": 450,
+     "packed": 13500,
+     "dedup": 0,
+     "raw_bytes": 124570828800,
+     "packed_bytes": 30081024000,
+     "kept": 0,
+     "kept_bytes": 0,
+     "shared": 2700
+    },
+    "packed_bytes_per_forward": 66846720.0,
+    "raw_bytes_per_forward": 276824064.0
+   },
+   "runtime": "device=cpu amp=None compile=False threads=1 pid=21627"
+  },
+  "actmem_bits4_s0": {
+   "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e13 --zoom 1 --optim muon --lr 1.6e-2 --threads 1 --name actmem_bits4_s0 --out /home/user/wt6/actmem/bantam/results/upgrades04 --act_bits 4",
+   "final_val_loss": 2.738478384912014,
+   "final_val_loss_eval_seqs": 2.451907455921173,
+   "delta_vs_same_seed_baseline": 0.0019957199692726135,
+   "delta_vs_baseline_mean": 0.0015259931484856715,
+   "eval_curve_delta_vs_same_seed": [
+    0.0,
+    0.00189,
+    -0.00509,
+    0.00125,
+    -0.00913,
+    -0.00736,
+    -0.00457,
+    -0.00696,
+    -0.00135,
+    -0.00215,
+    -0.00165
+   ],
+   "train_time_s": 1342.774679854003,
+   "steps": 450,
+   "tokens": 1843200,
+   "act_mem": {
+    "bits": 4,
+    "block": 64,
+    "offload": false,
+    "scope": "mlp_attn",
+    "stochastic": true,
+    "min_numel": 1024,
+    "regions": 18,
+    "stats": {
+     "forwards": 450,
+     "packed": 13500,
+     "dedup": 0,
+     "raw_bytes": 124570828800,
+     "packed_bytes": 15925248000,
+     "kept": 0,
+     "kept_bytes": 0,
+     "shared": 2700
+    },
+    "packed_bytes_per_forward": 35389440.0,
+    "raw_bytes_per_forward": 276824064.0
+   },
+   "runtime": "device=cpu amp=None compile=False threads=1 pid=23696"
+  }
+ }
+}
