@@ -85,6 +85,9 @@ def main(argv=None):
     ap.add_argument("--seq", type=int, default=512)
     ap.add_argument("--batch", type=int, default=4)
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--device", default="auto",
+                    help="where the block being quantized and its statistics live: auto (cuda when "
+                         "available), cpu, cuda, cuda:1. The result does not depend on it up to rounding")
     ap.add_argument("--threads", type=int, default=0, help="CPU threads (0: torch's default)")
     ap.add_argument("--min_numel", type=int, default=4096, help="smaller layers stay in float")
     args = ap.parse_args(argv)
@@ -113,13 +116,17 @@ def main(argv=None):
     print(f"[quantize] {args.model} -> {args.out}: {args.bits}-bit {args.method}"
           + (f", rules {args.rules}" if rules else "")
           + f", {args.nsamples} x {args.seq} calibration tokens", flush=True)
+    device = torch.device(("cuda" if torch.cuda.is_available() else "cpu") if args.device == "auto" else args.device)
     man = stream_compress(args.model, args.out, spec, batches,
                           embed_bits={"8": 8, "c4": "c4", "none": None}[args.embed_bits],
                           recover_fn=recover_block, remote=bool(args.remote),
+                          device=None if device.type == "cpu" else device,
                           lazy_experts={"auto": "auto", "on": True, "off": False}[args.lazy_experts])
     tok.save_pretrained(args.out)
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024 ** 2
-    man.update(seconds=time.time() - t0, peak_rss_gb=peak, calibration={
+    if device.type == "cuda":
+        man["peak_vram_gb"] = torch.cuda.max_memory_allocated(device) / 2 ** 30
+    man.update(seconds=time.time() - t0, peak_rss_gb=peak, device=str(device), calibration={
         "source": args.calib, "nsamples": args.nsamples, "seq": args.seq, "seed": args.seed})
     json.dump(man, open(os.path.join(args.out, "bantam_compress.json"), "w"), indent=1)
     print(f"[quantize] done in {man['seconds']:.0f}s: {man['quantized_weights'] / 1e6:.1f}M weights at "

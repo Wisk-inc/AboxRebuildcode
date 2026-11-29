@@ -75,6 +75,20 @@ def batches():
     return [torch.randint(3, V, (4, 24), generator=g) for _ in range(4)]
 
 
+def coverage(model):
+    """Share of the block matrices' weights that ended up as codes: the rest are float
+    tensors of two or more dimensions (small recurrent or mixing parameters at best, an
+    unsupported expert layout at worst)."""
+    coded = left = 0
+    for mod in P.find_blocks(model)[1].modules():
+        if isinstance(mod, Q.QBase):
+            coded += mod.q.shape[0] * mod.cols
+        for p in mod._parameters.values():
+            if p is not None and p.dim() >= 2 and p.numel() >= 1024:
+                left += p.numel()
+    return coded / max(coded + left, 1)
+
+
 def test_the_catalog_claims_only_tested_families():
     assert set(FAMILIES) <= catalog.TESTED            # the rest: SWEEP and SPECIAL below
 
@@ -93,6 +107,7 @@ def test_family_end_to_end(family, batches, tmp_path):
     q = S.load_compressed(out)
     y = q(input_ids=x).logits
     assert torch.isfinite(y).all() and float((y - ref).norm() / ref.norm()) < 0.7
+    assert coverage(q) > 0.9
     assert not any(isinstance(c, torch.nn.Linear) and not isinstance(c, Q.QBase) and c.weight.numel() >= 4096
                    for c in P.find_blocks(q)[1].modules())          # every block linear is packed
     gen = q.generate(x[:1, :4], max_new_tokens=3, do_sample=False)
@@ -126,7 +141,7 @@ SWEEP = """
     diffllama doge dory dots1 ernie4_5 ernie4_5_moe exaone exaone4 exaone_moe falcon falcon_h1 falcon_mamba
     flex_olmo flint gemma glm glm4 glm4_moe_lite gpt_neox gpt_neox_japanese granite granite_swa
     granitemoe_swa granitemoeshared helium hunyuan_v1_dense hunyuan_v1_moe hy_v3 hyperclovax inkling_text
-    internlm3 iquestcoder jais2 jetmoe kolibri1 laguna lara_mini lfm2 llama4_text mamba mellum mimo_v2_flash
+    internlm3 iquestcoder jais2 kolibri1 laguna lara_mini lfm2 llama4_text mamba mellum mimo_v2_flash
     minimax minimax_m2 minimax_m3_vl_text ministral ministral3 modernbert-decoder nanochat nemotron
     nemotron_h olmo2 olmo3 opt persimmon phi phimoe rwkv sarvam_moe seed_oss smollm3 solar_open stablelm
     starcoder2 vaultgemma
@@ -151,10 +166,10 @@ SPECIAL = {
     "youtu": dict(**MLA),
 }
 SWEEP_MOE = set("""
-    afmoe axk1 axk2 cohere2_moe deepseek_v32 dots1 ernie4_5_moe exaone_moe flex_olmo glm4_moe_lite
+    afmoe aria_text axk1 axk2 cohere2_moe deepseek_v32 dots1 ernie4_5_moe exaone_moe flex_olmo glm4_moe_lite
     glm_moe_dsa granitemoe_swa granitemoehybrid granitemoeshared hunyuan_v1_moe hy_v3 inkling_text jamba
-    kimi_linear kolibri1 laguna lara_mini lfm2_moe mellum mimo_v2_flash minimax minimax_m2 phimoe
-    qwen3_5_moe_text qwen3_next sarvam_mla sarvam_moe solar_open
+    kimi_linear kolibri1 laguna lara_mini lfm2_moe llama4_text mellum mimo_v2_flash minimax minimax_m2
+    minimax_m3_vl_text nemotron_h phimoe qwen3_5_moe_text qwen3_next sarvam_mla sarvam_moe solar_open
 """.split())
 GENERIC = dict(vocab_size=V, hidden_size=64, num_hidden_layers=2, num_attention_heads=4, max_position_embeddings=64,
                intermediate_size=128, num_key_value_heads=2, head_dim=16, pad_token_id=0, bos_token_id=1,
@@ -202,6 +217,7 @@ def test_sweep_family_end_to_end(family, batches, tmp_path):
     q = S.load_compressed(out)
     y = q(input_ids=x).logits
     assert torch.isfinite(y).all() and float((y - ref).norm() / ref.norm()) < 0.7
+    assert coverage(q) > 0.9
     assert not any(isinstance(c, torch.nn.Linear) and not isinstance(c, Q.QBase) and c.weight.numel() >= 4096
                    for c in P.find_blocks(q)[1].modules())
     assert q.generate(x[:1, :4], max_new_tokens=3, do_sample=False).shape[1] == 7
@@ -217,3 +233,52 @@ def test_sweep_family_end_to_end(family, batches, tmp_path):
     q(input_ids=x, labels=x).loss.backward()
     assert any(p.grad is not None and float(p.grad.abs().sum()) > 0
                for n, p in q.named_parameters() if "lora_B" in n)
+
+
+# ---------------------------------------------------------------- expert layouts
+ALL_MOE = sorted({f for f, v in FAMILIES.items() if v[3]} | SWEEP_MOE)
+
+
+@pytest.mark.parametrize("family", ALL_MOE)
+def test_qexperts_compute_what_the_family_s_experts_compute(family):
+    """Layout reads orientation, gate, biases and calling convention off the module: a
+    QExperts built from it and given the float weights must reproduce its outputs."""
+    m = build(family)[0] if family in FAMILIES else build_generic(family)
+    found = moe.find_experts(m)
+    assert found, "no routed experts recognized"
+    g = torch.Generator().manual_seed(0)
+    for name, mod in found.items():
+        lay = moe.layout(mod)
+        first, second = getattr(mod, lay.first), getattr(mod, lay.second)
+        assert first.shape[0] == second.shape[0] == lay.E and lay.M == (2 * lay.I if lay.gated else lay.I)
+        qe = moe.QExperts.like(mod, ("c4", "c4"), (64, 64))
+        for e, ex in enumerate(qe.items):
+            ex.gate_up._dense, ex.down._dense = lay.orient(first.data[e]).clone(), lay.orient(second.data[e]).clone()
+            assert ex.gate_up._dense.shape == (lay.M, lay.H) and ex.down._dense.shape == (lay.H, lay.I)
+        n, k = 11, 2
+        x = torch.randn(n, lay.H, generator=g)
+        idx = torch.stack([torch.randperm(lay.E, generator=g)[:k] for _ in range(n)])
+        w = torch.rand(n, k, generator=g)
+        if lay.dense:                                   # every expert's copy of the tokens, scaled by its score
+            score = torch.zeros(n, lay.E).scatter_(1, idx, w)
+            args = (x.repeat(lay.E, 1) * score.t().reshape(-1, 1),)
+        else:
+            args = (x, idx, w)
+        with torch.no_grad():
+            ref, got = mod(*args), qe(*args)
+        assert got.shape == ref.shape and float((got - ref).norm() / ref.norm()) < 1e-5, name
+        _, routes = lay.routes(*args)
+        assert {e for e, _, _ in routes} == set(idx.unique().tolist())
+        break                                           # one experts module per family is enough
+
+
+def test_layout_reads_the_variants_off_the_module():
+    cases = {"mixtral": (False, True, False, {}), "gpt_oss": (True, True, False, {"gate_up", "down"}),
+             "aria_text": (True, True, False, set()), "llama4_text": (True, True, True, set()),
+             "nemotron_h": (False, False, False, set()), "minimax_m3_vl_text": (False, True, False, set())}
+    for family, (transposed, gated, dense, biases) in cases.items():
+        m = build(family)[0] if family in FAMILIES else build_generic(family)
+        lay = moe.layout(next(iter(moe.find_experts(m).values())))
+        assert (lay.transposed, lay.gated, lay.dense, set(lay.biases)) == (transposed, gated, dense, set(biases)), family
+        assert lay.first == ("gate_up_proj" if gated else "up_proj")
+    assert moe.layout(torch.nn.Linear(4, 4)) is None

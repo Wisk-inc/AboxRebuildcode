@@ -890,3 +890,39 @@ def test_a_subclass_that_spells_out_the_plain_product_counts_as_plain():
     f = Fresh(8, 4, bias=False)
     f._parameters["weight"] = torch.nn.Parameter(torch.empty(4, 8, device="meta"), requires_grad=False)
     assert not Q.plain_forward(f) and Fresh not in Q._ACTS_LINEAR
+
+
+def test_device_argument_follows_the_same_path(tmp_path, batches):
+    """An explicit device gives the default result (on this machine both are the CPU; the
+    CUDA path differs only in where tensors are placed)."""
+    m, _ = build("qwen3_moe")
+    m.save_pretrained(tmp_path / "src")
+    spec = P.Spec(bits=4, min_numel=1024)
+    S.stream_compress(str(tmp_path / "src"), str(tmp_path / "a"), spec, batches, log=None, lazy_experts=True)
+    S.stream_compress(str(tmp_path / "src"), str(tmp_path / "b"), spec, batches, log=None, lazy_experts=True,
+                      device="cpu")
+    a, b = S.LocalCheckpoint(str(tmp_path / "a")), S.LocalCheckpoint(str(tmp_path / "b"))
+    assert set(a.where) == set(b.where) and all(torch.equal(a.tensor(k), b.tensor(k)) for k in a.where)
+    cpu, c0, c1 = torch.device("cpu"), torch.device("cuda:0"), torch.device("cuda:1")
+    assert S._on(cpu, cpu) and S._on(c0, torch.device("cuda")) and S._on(c1, torch.device("cuda"))
+    assert not S._on(c0, c1) and not S._on(cpu, c0) and not S._on(c0, cpu)
+    tied = torch.nn.Linear(4, 4)
+    holder = torch.nn.ModuleList([tied, torch.nn.Linear(4, 4)])
+    holder[1].weight = tied.weight
+    S._place(holder, "cpu")
+    assert holder[1].weight is holder[0].weight
+    from bantamtrain.compress.gptq import Hessian
+    h = Hessian(4)
+    h.add(torch.ones(3, 4))
+    assert h.H.device.type == "cpu" and h.n == 3 and float(h.H[0, 0]) == 3.0
+
+
+def test_quantize_command_reports_its_device(tmp_path, capsys):
+    from test_finetune_fixtures import save_model_dir
+    src = save_model_dir(tmp_path / "src")
+    text = tmp_path / "calib.txt"
+    text.write_text(" ".join(f"the quick brown fox {i} jumps over the lazy dog." for i in range(400)))
+    assert bantam(["quantize", "--model", src, "--out", str(tmp_path / "q"), "--calib", str(text), "--nsamples", "4",
+                   "--seq", "32", "--min_numel", "1024", "--threads", "1", "--device", "cpu"]) == 0
+    man = json.load(open(tmp_path / "q" / "bantam_compress.json"))
+    assert man["device"] == "cpu" and "peak_vram_gb" not in man

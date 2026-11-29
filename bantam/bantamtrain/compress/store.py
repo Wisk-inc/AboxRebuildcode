@@ -84,8 +84,8 @@ class _Source:
     rules (renamed modules, per-expert tensors merged into 3-D parameters), so every model
     family loads the way from_pretrained would load it."""
 
-    def __init__(self, model, ck, dtype):
-        self.model, self.ck, self.dtype = model, ck, dtype
+    def __init__(self, model, ck, dtype, device=None):
+        self.model, self.ck, self.dtype, self.device = model, ck, dtype, device
         self.prefix = getattr(model, "base_model_prefix", "")
         meta = model.state_dict()
         self.shapes = {k: tuple(v.shape) for k, v in meta.items()}
@@ -200,11 +200,11 @@ class _Source:
         if pre is not None:
             pre([n for k in keys for n in self._stored(k)])
 
-    def expert_fetcher(self, ename):
-        """fetch(e) -> (gate_up (2I, H), down (H, I)) of one routed expert of the Experts
+    def expert_fetcher(self, ename, names=("gate_up_proj", "down_proj")):
+        """fetch(e) -> expert e's slice of the two 3-D parameters `names` of the Experts
         module `ename`, read from the source without touching the other experts. Raises
         NotImplementedError when the checkpoint's layout does not allow that."""
-        plans = [self._expert_plan(f"{ename}.{leaf}") for leaf in ("gate_up_proj", "down_proj")]
+        plans = [self._expert_plan(f"{ename}.{leaf}") for leaf in names]
 
         def fetch(e):
             self._prefetch([k for _, keys in plans for k in keys(e)])
@@ -298,6 +298,29 @@ class _Source:
                 named[mname]._parameters[leaf] = nn.Parameter(t, requires_grad=False)
         for p in self.model.parameters():
             p.requires_grad_(False)
+        _place(self.model, self.device)
+
+
+def _place(model, device):
+    """Move every real (non-meta) parameter and buffer to `device`; meta ones stay."""
+    if device is None:
+        return
+    device = torch.device(device)
+    moved = {}                                         # a tied parameter stays one object
+    for mod in model.modules():
+        for store in (mod._parameters, mod._buffers):
+            for name, t in store.items():
+                if t is None or t.is_meta or _on(t.device, device):
+                    continue
+                if id(t) not in moved:
+                    moved[id(t)] = nn.Parameter(t.data.to(device), requires_grad=False) \
+                        if isinstance(t, nn.Parameter) else t.to(device)
+                store[name] = moved[id(t)]
+
+
+def _on(have, want):
+    """Is a tensor on device `have` already where `want` asks ("cuda" means any index)?"""
+    return have.type == want.type and (want.index is None or have.index == want.index)
 
 
 def _dematerialize(module):
@@ -310,7 +333,7 @@ def _dematerialize(module):
 
 def _save(tensors, path):
     from safetensors.torch import save_file
-    save_file({k: v.detach().contiguous() for k, v in tensors.items()}, path, metadata={"format": "pt"})
+    save_file({k: v.detach().cpu().contiguous() for k, v in tensors.items()}, path, metadata={"format": "pt"})
 
 
 def _block_tensors(prefix, block, entries):
@@ -326,7 +349,7 @@ def _block_tensors(prefix, block, entries):
         for pname, p in list(sub._parameters.items()) + [
                 (b, t) for b, t in sub._buffers.items() if b not in sub._non_persistent_buffers_set]:
             if p is None or p.is_meta or (full in quantized and pname == "weight") or (
-                    full in qexperts and pname in ("gate_up_proj", "down_proj")):
+                    full in qexperts and p.dim() == 3):         # the experts' matrices: stored as codes
                 continue
             out[f"{full}.{pname}"] = p.data if isinstance(p, nn.Parameter) else p
     return out
@@ -443,18 +466,20 @@ def check_source(src, dtype=torch.float32, **hub_kw):
                         for key in unused for k in source._stored(key))
     del stored
     bname, blocks = find_blocks(model)
+    from .moe import layout
     experts = find_experts(model)
+    lays = {n: layout(m) for n, m in experts.items()}
     lazy = bool(experts)
-    for ename in experts:
+    for ename, lay in lays.items():
         try:
-            source.expert_fetcher(ename)
+            source.expert_fetcher(ename, (lay.first, lay.second))
         except NotImplementedError:
             lazy = False
             break
     return {"ok": not missing and not mismatched, "parameters": params, "tensors": len(where),
             "missing": missing, "mismatched": mismatched, "unused": unused, "unused_params": unused_params,
             "blocks": len(blocks), "expert_modules": len(experts),
-            "experts": sum(m.gate_up_proj.shape[0] for m in experts.values()), "lazy": lazy,
+            "experts": sum(lay.E for lay in lays.values()), "lazy": lazy,
             "model_class": type(model).__name__}
 
 
@@ -490,7 +515,7 @@ def _side_files(src, hub_kw):
 
 
 def stream_compress(src, out_dir, spec, batches, dtype=torch.float32, embed_bits=8, log=say,
-                    recover_fn=None, lazy_experts="auto", remote=False, **hub_kw):
+                    recover_fn=None, lazy_experts="auto", remote=False, device=None, **hub_kw):
     """Quantize the model at `src` (a hub id or a local directory with .safetensors
     weights) into out_dir, holding one decoder block in memory at a time. embed_bits:
     format of the embedding table and an untied head (8, "c4", ... or None for float).
@@ -499,13 +524,15 @@ def stream_compress(src, out_dir, spec, batches, dtype=torch.float32, embed_bits
     read, quantized and written one expert at a time instead of with the block ("auto":
     when they exceed LAZY_BYTES as floats), so the peak is one expert, not one block.
     remote: read a hub repository's weights with ranged requests (no download; the
-    shards are never on this machine's disk). Returns the manifest."""
-    from .moe import LazyExperts, find_experts
+    shards are never on this machine's disk). device: where the block being quantized,
+    its statistics and the calibration activations live (default: the CPU); the codes
+    are written from the CPU either way. Returns the manifest."""
+    from .moe import LazyExperts, find_experts, layout
     path, ck = _open_source(src, remote, hub_kw)
     os.makedirs(out_dir, exist_ok=True)
     model = skeleton(load_config(path), dtype)
     bname, blocks = find_blocks(model)
-    source = _Source(model, ck, dtype)
+    source = _Source(model, ck, dtype, device)
     # everything outside the blocks is needed to reach the first block: embeddings, norms
     source.load(lambda name: not name.startswith(bname + "."))
     if hasattr(model, "tie_weights"):
@@ -532,7 +559,7 @@ def stream_compress(src, out_dir, spec, batches, dtype=torch.float32, embed_bits
         for name, e in entries.items():
             for key in ("q", "s", "cb", "lr_a", "lr_b"):
                 if e.get(key) is not None:
-                    pending["tensors"][f"{name}.{key}"] = e[key]
+                    pending["tensors"][f"{name}.{key}"] = e[key].cpu()     # off the GPU until it is written
                     pending["bytes"] += e[key].numel() * e[key].element_size()
             kept[name] = {k: v for k, v in e.items() if k not in ("q", "s", "cb", "lr_a", "lr_b")}
             kept[name]["stored"] = state_bits({name: e})
@@ -542,20 +569,22 @@ def stream_compress(src, out_dir, spec, batches, dtype=torch.float32, embed_bits
 
     def load_block(i, blk):
         prefix = f"{bname}.{i}"
-        lazy = {}
+        lazy, held = {}, []
         if lazy_experts:
             for ename, mod in find_experts(blk, prefix).items():
-                nbytes = (mod.gate_up_proj.numel() + mod.down_proj.numel()) * torch.empty(0, dtype=dtype).element_size()
+                lay = layout(mod)
+                names = (lay.first, lay.second)
+                nbytes = sum(getattr(mod, n).numel() for n in names) * dtype.itemsize
                 if spec.bits_for(ename) is None or (lazy_experts == "auto" and nbytes <= LAZY_BYTES):
                     continue
                 try:
-                    lazy[ename] = source.expert_fetcher(ename)
+                    lazy[ename] = source.expert_fetcher(ename, names)
+                    held += [f"{ename}.{n}" for n in names]
                 except NotImplementedError as e:
                     if lazy_experts is True:
                         raise
                     if log:
                         log(f"  {ename}: loaded whole ({e})")
-        held = tuple(f"{n}.{leaf}" for n in lazy for leaf in ("gate_up_proj", "down_proj"))
         source.load(lambda name: name.startswith(prefix + ".") and name not in held)
         for ename, fetch in lazy.items():
             parent, attr = blk, ename[len(prefix) + 1:]

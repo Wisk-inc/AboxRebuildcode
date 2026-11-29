@@ -112,10 +112,11 @@ def capture_inputs(model, batches, blocks):
     calls = []
     first = blocks[0]
     blocks[0] = _Catcher(first, calls)
+    dev = next((p.device for p in model.parameters() if not p.is_meta), None)
     try:
         for ids in batches:
             try:
-                model(input_ids=ids, use_cache=False)
+                model(input_ids=ids if dev is None else ids.to(dev), use_cache=False)
             except _Stop:
                 pass
     finally:

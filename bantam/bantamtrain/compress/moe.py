@@ -5,7 +5,8 @@ transformers (5.x) stores the routed experts of every MoE family the same way: a
 (E, H, I), called as experts(hidden, top_k_index, top_k_weights), next to a router that
 returns (logits, top_k_weights, top_k_index). This module works on that layout (Mixtral,
 Qwen-MoE, DeepSeek-V2/V3/V4, GLM-MoE, Granite-MoE, OLMoE, Phi-MoE, MiniMax, Hunyuan, ...)
-and on gpt-oss's (transposed matrices, per-expert biases, its own gate); see LAYOUTS.
+and on its variants (matrices stored transposed, per-expert biases, a gate function of
+the module's own, experts without a gate, the dense calling convention): see Layout.
 
     QExperts          the quantized replacement: one pair of QLinear layers per expert
     quantize_experts  per-expert GPTQ against the tokens actually routed to each expert
@@ -24,6 +25,7 @@ paging possible; how often the next token's experts are already resident decides
 speed, and that is measured (Pager.stats), not assumed.
 """
 import collections
+import inspect
 
 import torch
 import torch.nn as nn
@@ -35,55 +37,81 @@ from .gptq import Hessian, fit_codebook, gptq, out_error
 KNAME = {2: "c2", 3: "c3", 4: "c4"}
 
 
-class _Standard:
-    """transformers' common layout: gate_up_proj (E, 2I, H) and down_proj (E, H, I) applied
-    as F.linear, hidden activation act_fn(gate) * up with gate / up the two halves."""
-    biases = {}
+class Layout:
+    """How a family stores and applies its routed experts, read off the module:
 
-    def __init__(self, mod):
-        self.mod = mod
-        self.E, i2, self.H = mod.gate_up_proj.shape
-        self.I = i2 // 2
+    first, second  names of its two 3-D parameters: gate_up_proj / down_proj, or
+                   up_proj / down_proj for experts without a gate (Nemotron-H)
+    transposed     applied as x @ W, stored (E, in, out), instead of F.linear's (E, out, in)
+                   (gpt-oss, Aria, Llama 4)
+    gated          the first matrix produces gate and up (2 I outputs); the hidden
+                   activation is act_fn(gate) * up, or the module's own _apply_gate
+                   (gpt-oss, MiniMax-M3: clamped SwiGLU), or act_fn(up) without a gate
+    biases         {"gate_up": name, "down": name}: per-expert bias parameters (gpt-oss)
+    dense          called as experts(x) with x (E * N, H): every expert gets its own copy
+                   of the tokens, scaled by its routing score, zero where it was not
+                   chosen (Llama 4), instead of experts(hidden, top_k_index, top_k_weights)
+    E, H, I, M     experts, input width, expert width, outputs of the first matrix"""
 
-    @staticmethod
-    def matches(m):
-        g, d = getattr(m, "gate_up_proj", None), getattr(m, "down_proj", None)
-        return (isinstance(g, torch.Tensor) and isinstance(d, torch.Tensor) and g.dim() == 3
-                and d.dim() == 3 and hasattr(m, "act_fn") and g.shape[2] == d.shape[1]
-                and g.shape[1] == 2 * d.shape[2])
+    def __init__(self, mod, first, transposed, gated):
+        self.mod, self.first, self.second = mod, first, "down_proj"
+        self.transposed, self.gated = transposed, gated
+        f = getattr(mod, first)
+        self.E = f.shape[0]
+        self.H, self.M = (f.shape[1], f.shape[2]) if transposed else (f.shape[2], f.shape[1])
+        self.I = self.M // 2 if gated else self.M
+        self.biases = {part: name for part, name in (("gate_up", first + "_bias"), ("down", "down_proj_bias"))
+                       if isinstance(getattr(mod, name, None), torch.Tensor)}
+        self.dense = _positional(mod) == 1             # forward(self, hidden_states)
+
+    @classmethod
+    def of(cls, m):
+        """The layout of a routed-experts module, or None when `m` is not one."""
+        if not (hasattr(m, "act_fn") or hasattr(m, "_apply_gate")):
+            return None
+        if _positional(m) not in (1, 3):               # experts(x) or experts(x, indices, weights)
+            return None
+        s = getattr(m, "down_proj", None)
+        for first in ("gate_up_proj", "up_proj"):
+            f = getattr(m, first, None)
+            if not (isinstance(f, torch.Tensor) and isinstance(s, torch.Tensor) and f.dim() == 3
+                    and s.dim() == 3 and f.shape[0] == s.shape[0]):
+                continue
+            if first == "up_proj" and hasattr(m, "gate_proj"):
+                continue                               # a gate of its own: not the ungated layout
+            k = 2 if first == "gate_up_proj" else 1
+            if f.shape[2] == s.shape[1] and f.shape[1] == k * s.shape[2]:
+                return cls(m, first, False, k == 2)
+            if k == 2 and f.shape[1] == s.shape[2] and f.shape[2] == k * s.shape[1]:
+                return cls(m, first, True, True)       # (without a gate the shapes cannot tell)
+        return None
 
     def orient(self, t):
-        """A slice of the 3-D parameter <-> the (out, in) matrix F.linear applies."""
-        return t
+        """A slice of a 3-D parameter <-> the (out, in) matrix F.linear applies."""
+        return t.t() if self.transposed else t
 
     def hidden_fn(self):
-        return None                                    # QExperts' default: act_fn(gate) * up
+        """z (the first matrix's output) -> the expert's hidden activation."""
+        m = self.mod
+        if not self.gated:                             # (a module may inherit an _apply_gate it never calls)
+            return m.act_fn
+        if hasattr(m, "_apply_gate"):                  # the library's code, without the module
+            cls = type(m)
+            consts = _Consts(**{k: v for k, v in vars(m).items() if isinstance(v, (int, float, bool, type(None)))})
+            if hasattr(m, "act_fn"):                   # an activation, not a weight
+                consts.act_fn = m.act_fn
+            return lambda z: cls._apply_gate(consts, z)
+        act = m.act_fn
+        return lambda z: (lambda gate, up: act(gate) * up)(*z.chunk(2, dim=-1))
+
+    def routes(self, *args):
+        return expert_routes(self.E, self.dense, args)
 
 
-class _GptOss:
-    """gpt-oss: gate_up_proj (E, H, 2I) and down_proj (E, I, H) applied as x @ W, a bias
-    per expert for both, gate / up interleaved and a clamped SwiGLU (the module's own
-    _apply_gate)."""
-    biases = {"gate_up": "gate_up_proj_bias", "down": "down_proj_bias"}
-
-    def __init__(self, mod):
-        self.mod = mod
-        self.E, self.H, i2 = mod.gate_up_proj.shape
-        self.I = i2 // 2
-
-    @staticmethod
-    def matches(m):
-        g, d = getattr(m, "gate_up_proj", None), getattr(m, "down_proj", None)
-        return (isinstance(g, torch.Tensor) and isinstance(d, torch.Tensor) and g.dim() == 3
-                and d.dim() == 3 and hasattr(m, "_apply_gate") and hasattr(m, "gate_up_proj_bias")
-                and g.shape[1] == d.shape[2] and g.shape[2] == 2 * d.shape[1])
-
-    def orient(self, t):
-        return t.t()
-
-    def hidden_fn(self):
-        cls, consts = type(self.mod), _Consts(alpha=self.mod.alpha, limit=self.mod.limit)
-        return lambda z: cls._apply_gate(consts, z)    # the library's code, without the module
+def _positional(m):
+    """Number of positional arguments of the module's forward, not counting self."""
+    return sum(1 for q in inspect.signature(type(m).forward).parameters.values()
+               if q.kind in (q.POSITIONAL_ONLY, q.POSITIONAL_OR_KEYWORD)) - 1
 
 
 class _Consts:
@@ -91,20 +119,14 @@ class _Consts:
         self.__dict__.update(kw)
 
 
-LAYOUTS = (_Standard, _GptOss)
-
-
 def layout(m):
-    """The layout adapter of a routed-experts module, or None."""
-    for cls in LAYOUTS:
-        if cls.matches(m):
-            return cls(m)
-    return None
+    """The Layout of a routed-experts module, or None."""
+    return None if isinstance(m, (QExperts, LazyExperts)) else Layout.of(m)
 
 
 def is_experts(m):
     """A transformers `...Experts` module in a layout this module understands."""
-    return not isinstance(m, (QExperts, LazyExperts)) and layout(m) is not None
+    return layout(m) is not None
 
 
 def find_experts(module, prefix=""):
@@ -112,12 +134,17 @@ def find_experts(module, prefix=""):
             for n, m in module.named_modules() if is_experts(m)}
 
 
-def _hidden(lay):
-    fn = lay.hidden_fn()
-    if fn is not None:
-        return fn
-    act = lay.mod.act_fn
-    return lambda z: (lambda gate, up: act(gate) * up)(*z.chunk(2, dim=-1))
+def expert_routes(E, dense, args):
+    """One call to an experts module -> (hidden (N, H), [(expert, token rows, weights)]).
+    weights: (n, 1) mixing weights of those tokens, or None when the inputs arrive
+    already scaled (the dense convention)."""
+    if dense:
+        x = args[0]
+        n = x.shape[0] // E
+        live = (x.reshape(E, n, -1) != 0).any(-1)
+        return x, [(e, e * n + torch.where(live[e])[0], None) for e in range(E) if bool(live[e].any())]
+    x, idx, w = args[:3]
+    return x, [(e, tok, w[tok, pos, None]) for e, tok, pos in _routed(idx, E)]
 
 
 def _bias(lay, part, e):
@@ -183,17 +210,19 @@ def collect_expert_stats(block, calls, experts, mode="full"):
 
     def make(name, mod):
         st, lay = stats[name], layout(mod)
-        hidden = _hidden(lay)
+        hidden = lay.hidden_fn()
+        first, second = getattr(mod, lay.first), getattr(mod, lay.second)
 
-        def forward(hidden_states, top_k_index, top_k_weights):
-            st.shared.add(hidden_states)
-            out = torch.zeros_like(hidden_states)
-            for e, tok, pos in _routed(top_k_index, lay.E):
-                x = hidden_states[tok]
-                h = hidden(F.linear(x, lay.orient(mod.gate_up_proj[e]), _bias(lay, "gate_up", e)))
-                st.add(e, x, h)
-                y = F.linear(h, lay.orient(mod.down_proj[e]), _bias(lay, "down", e)) * top_k_weights[tok, pos, None]
-                out.index_add_(0, tok, y.to(out.dtype))
+        def forward(*args):
+            x, routes = lay.routes(*args)
+            st.shared.add(x[torch.cat([tok for _, tok, _ in routes])] if lay.dense and routes else x)
+            out = torch.zeros_like(x)
+            for e, tok, wt in routes:
+                xe = x[tok]
+                h = hidden(F.linear(xe, lay.orient(first[e]), _bias(lay, "gate_up", e)))
+                st.add(e, xe, h)
+                y = F.linear(h, lay.orient(second[e]), _bias(lay, "down", e))
+                out.index_add_(0, tok, (y if wt is None else y * wt).to(out.dtype))
             return out
         return forward
 
@@ -248,8 +277,8 @@ def quantize_experts(mod, name, stats, k, spec):
     returns state entries named '<name>.items.<e>.gate_up' / '.down'."""
     entries, lay = {}, layout(mod)
     for e in range(lay.E):
-        for part, W3, H in (("gate_up", mod.gate_up_proj, stats.gate_up_hessian(e)),
-                            ("down", mod.down_proj, stats.down_hessian(e))):
+        for part, W3, H in (("gate_up", getattr(mod, lay.first), stats.gate_up_hessian(e)),
+                            ("down", getattr(mod, lay.second), stats.down_hessian(e))):
             res, wq = quantize_matrix(lay.orient(W3.data[e]), H, k, spec, tokens=int(stats.count[e]))
             W3.data[e].copy_(lay.orient(wq).to(W3.dtype))
             entries[f"{name}.items.{e}.{part}"] = res
@@ -283,13 +312,14 @@ class LazyExperts(nn.Module):
     def clear(self):
         self.mode, self.records, self.outputs, self._at = "zero", [], [], 0
 
-    def forward(self, hidden_states, top_k_index, top_k_weights):
+    def forward(self, *args):
+        hidden_states = args[0]
         if self.mode == "replay":
             out = self.outputs[self._at % len(self.outputs)]
             self._at += 1
             return out.to(hidden_states.dtype)
         if self.mode == "record":
-            self.records.append((hidden_states.detach(), top_k_index.detach(), top_k_weights.detach()))
+            self.records.append(tuple(a.detach() for a in args[:3]))
         return torch.zeros_like(hidden_states)
 
 
@@ -304,18 +334,20 @@ def quantize_lazy_experts(lazy, name, k, spec, sink=None):
     codebook), which are then dropped; without it the entries are returned whole."""
     recs, lay = lazy.records, lazy.lay
     E, H, I = lazy.num_experts, lazy.hidden_dim, lazy.intermediate_dim
-    hidden = _hidden(lay)
+    hidden = lay.hidden_fn()
     shared = Hessian(H)
-    for x, _, _ in recs:
-        shared.add(x)
-    routed = [{e: (tok, pos) for e, tok, pos in _routed(idx, E)} for _, idx, _ in recs]
-    outs = [torch.zeros_like(x) for x, _, _ in recs]
+    calls = []                                         # per call: (hidden, {expert: (rows, weights)})
+    for rec in recs:
+        x, routes = lay.routes(*rec)
+        shared.add(x[torch.cat([tok for _, tok, _ in routes])] if lay.dense and routes else x)
+        calls.append((x, {e: (tok, wt) for e, tok, wt in routes}))
+    outs = [torch.zeros_like(x) for x, _ in calls]
     entries = {}
     for e in range(E):
-        gate_up, down = (lay.orient(w).float() for w in lazy.fetch(e))
+        gate_up, down = (lay.orient(w).float().to(shared.H.device) for w in lazy.fetch(e))
         bg, bd = _bias(lay, "gate_up", e), _bias(lay, "down", e)
         hg, hd, n = Hessian(H), Hessian(I), 0
-        for (x, _, _), r in zip(recs, routed):
+        for x, r in calls:
             if e in r:
                 xe = x[r[e][0]]
                 hg.add(xe)
@@ -325,11 +357,11 @@ def quantize_lazy_experts(lazy, name, k, spec, sink=None):
                                       k, spec, tokens=n)
         res_d, wq_d = quantize_matrix(down, hd.H / n if n else None, k, spec, tokens=n)
         del gate_up, down, hg, hd
-        for c, ((x, _, w), r) in enumerate(zip(recs, routed)):
+        for c, (x, r) in enumerate(calls):
             if e in r:
-                tok, pos = r[e]
-                y = F.linear(hidden(F.linear(x[tok].float(), wq_g, bg)), wq_d, bd) * w[tok, pos, None]
-                outs[c].index_add_(0, tok, y.to(outs[c].dtype))
+                tok, wt = r[e]
+                y = F.linear(hidden(F.linear(x[tok].float(), wq_g, bg)), wq_d, bd)
+                outs[c].index_add_(0, tok, (y if wt is None else y * wt).to(outs[c].dtype))
         ent = {f"{name}.items.{e}.gate_up": res_g, f"{name}.items.{e}.down": res_d}
         if sink is not None:
             ent = sink(ent) or {}
@@ -346,11 +378,12 @@ class _Shell:
 
 
 class QExpert(nn.Module):
-    """One expert: gate_up (H -> 2I) and down (I -> H) as quantized linears."""
+    """One expert: its first matrix (H -> M: gate and up, or up alone) and down (I -> H)
+    as quantized linears, under the names gate_up and down."""
 
-    def __init__(self, H, I, bits, blocks, dtype):
+    def __init__(self, H, I, bits, blocks, dtype, mid=None):
         super().__init__()
-        self.gate_up = Q.QLinear(_Shell(2 * I, H, dtype), bits[0], blocks[0])
+        self.gate_up = Q.QLinear(_Shell(2 * I if mid is None else mid, H, dtype), bits[0], blocks[0])
         self.down = Q.QLinear(_Shell(H, I, dtype), bits[1], blocks[1])
         # "all-linear" LoRA leaves routed experts alone, as it does on the float model (whose
         # experts are 3-D parameters, not linear modules); name them in the targets to adapt them
@@ -363,28 +396,31 @@ class QExpert(nn.Module):
 class QExperts(nn.Module):
     """Quantized stand-in for a transformers `...Experts` module. With a Pager attached,
     an expert's codes are loaded when a token is routed to it and may be evicted later.
-    hidden: the family's map from the gate_up output to the expert's hidden activation
-    (default act_fn(gate) * up); biases: per-expert bias parameters under the original
-    module's names, for the layouts that have them."""
+    hidden: the family's map from the first matrix's output to the expert's hidden
+    activation (default act_fn(gate) * up); biases: per-expert bias parameters under the
+    original module's names; mid: outputs of the first matrix (2 I with a gate); dense:
+    the calling convention (see Layout)."""
 
-    def __init__(self, num_experts, H, I, act_fn, bits, blocks, dtype=torch.float32, hidden=None, biases=None):
+    def __init__(self, num_experts, H, I, act_fn, bits, blocks, dtype=torch.float32, hidden=None, biases=None,
+                 mid=None, dense=False):
         super().__init__()
         self.num_experts, self.hidden_dim, self.intermediate_dim = num_experts, H, I
-        self.act_fn = act_fn
+        self.act_fn, self.dense = act_fn, dense
+        mid = 2 * I if mid is None else mid
         object.__setattr__(self, "hidden", hidden or (lambda z: (lambda g, u: self.act_fn(g) * u)(*z.chunk(2, dim=-1))))
-        self.items = nn.ModuleList(QExpert(H, I, bits, blocks, dtype) for _ in range(num_experts))
+        self.items = nn.ModuleList(QExpert(H, I, bits, blocks, dtype, mid) for _ in range(num_experts))
         self.bias_names = dict(biases or {})
         for part, name in self.bias_names.items():
             self.register_parameter(name, nn.Parameter(
-                torch.empty(num_experts, 2 * I if part == "gate_up" else H, dtype=dtype, device="meta"),
+                torch.empty(num_experts, mid if part == "gate_up" else H, dtype=dtype, device="meta"),
                 requires_grad=False))
         self.pager, self.layer = None, None
 
     @classmethod
     def like(cls, mod, bits, blocks):
         lay = layout(mod)
-        qe = cls(lay.E, lay.H, lay.I, getattr(mod, "act_fn", None), bits, blocks, mod.gate_up_proj.dtype,
-                 hidden=lay.hidden_fn(), biases=lay.biases)
+        qe = cls(lay.E, lay.H, lay.I, getattr(mod, "act_fn", None), bits, blocks, getattr(mod, lay.first).dtype,
+                 hidden=lay.hidden_fn(), biases=lay.biases, mid=lay.M, dense=lay.dense)
         for name in lay.biases.values():               # float biases move over as they are
             p = getattr(mod, name)
             if not p.is_meta:
@@ -397,15 +433,15 @@ class QExperts(nn.Module):
             return torch.ones(self.num_experts, dtype=torch.bool)
         return self.pager.resident_mask(self.layer, self.num_experts)
 
-    def forward(self, hidden_states, top_k_index, top_k_weights):
+    def forward(self, *args):
+        hidden_states, routes = expert_routes(self.num_experts, self.dense, args)
         out = torch.zeros_like(hidden_states)
-        routed = _routed(top_k_index, self.num_experts)
         if self.pager is not None:                    # resident experts first: no thrashing
             res = self.resident()
-            routed.sort(key=lambda t: not bool(res[t[0]]))
+            routes.sort(key=lambda t: not bool(res[t[0]]))
         bg = getattr(self, self.bias_names["gate_up"]) if "gate_up" in self.bias_names else None
         bd = getattr(self, self.bias_names["down"]) if "down" in self.bias_names else None
-        for e, tok, pos in routed:
+        for e, tok, wt in routes:
             if self.pager is not None:
                 self.pager.touch((self.layer, e), tokens=tok.numel())
             ex = self.items[e]
@@ -415,7 +451,7 @@ class QExperts(nn.Module):
             y = ex.down(self.hidden(z))
             if bd is not None:
                 y = y + bd[e]
-            out.index_add_(0, tok, (y * top_k_weights[tok, pos, None]).to(out.dtype))
+            out.index_add_(0, tok, (y if wt is None else y * wt).to(out.dtype))
         return out
 
 

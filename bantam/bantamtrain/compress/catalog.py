@@ -38,7 +38,7 @@ ernie4_5_moe exaone exaone4 exaone_moe falcon falcon_h1 falcon_mamba flex_olmo f
 gemma3_text glm glm4 glm4_moe glm4_moe_lite glm_moe_dsa gpt2 gpt_neox gpt_neox_japanese gpt_oss
 granite granite_swa granitemoe granitemoe_swa granitemoehybrid granitemoeshared helium
 hunyuan_v1_dense hunyuan_v1_moe hy_v3 hyperclovax inkling_text internlm3 iquestcoder jais2 jamba
-jetmoe kimi_linear kolibri1 laguna lara_mini lfm2 lfm2_moe llama llama4_text mamba mellum
+kimi_linear kolibri1 laguna lara_mini lfm2 lfm2_moe llama llama4_text mamba mellum
 mimo_v2_flash minicpm3 minimax minimax_m2 minimax_m3_vl_text ministral ministral3 mistral mixtral
 modernbert-decoder nanochat nemotron nemotron_h olmo2 olmo3 olmoe opt persimmon phi phi3 phimoe
 qwen2 qwen2_moe qwen3 qwen3_5_moe_text qwen3_5_text qwen3_moe qwen3_next recurrent_gemma rwkv

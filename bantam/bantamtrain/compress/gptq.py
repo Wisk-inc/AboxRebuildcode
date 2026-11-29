@@ -31,7 +31,10 @@ class Hessian:
 
     @torch.no_grad()
     def add(self, x):
-        x = x.detach().reshape(-1, x.shape[-1]).to(self.H.device, torch.float32)
+        x = x.detach().reshape(-1, x.shape[-1])
+        if self.n == 0 and self.H.device != x.device:
+            self.H = self.H.to(x.device)               # the sums live where the activations are
+        x = x.to(self.H.device, torch.float32)
         self.H.add_((x.T @ x).double())
         self.n += x.shape[0]
 

@@ -44,6 +44,27 @@
    "wall_s": 2240.726123571396,
    "packed_max_logit_diff": 5.424022674560547e-05,
    "packed_bytes": 184614912
+  },
+  "gptq3_act": {
+   "params": 494032768,
+   "bits_per_weight": 3.1251201923076923,
+   "quantized_weights": 357826560,
+   "spec": {
+    "bits": 3,
+    "order": "act"
+   },
+   "mean_layer_err": 0.009667192381166608,
+   "quantize_s": 1299.4710001945496,
+   "calib": {
+    "nsamples": 64,
+    "seq": 512,
+    "seed": 0
+   },
+   "ppl": 21.40275613646264,
+   "nll": 3.0635197051583902,
+   "wall_s": 1374.1924986839294,
+   "packed_max_logit_diff": 0.00042724609375,
+   "packed_bytes": 139886592
   }
  }
 }
