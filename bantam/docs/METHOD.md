@@ -2700,8 +2700,8 @@ over 4 passages of 128 WikiText-2 test tokens, so the pager sees the access patt
 generation (`experiments/moe_paging.py`, `moe_paging.json`). On those 508 tokens the
 float model's perplexity is 10.13 and the 4-bit model's 11.83 (a larger gap than on the
 dense models above: the 4,096 calibration tokens are shared among 32 experts per layer,
-and 508 tokens is a short text). One expert is 0.81 MB of codes; a token uses 192 of the
-768.
+so most experts got fewer tokens than their input width; and 508 tokens is a short
+text). One expert is 0.81 MB of codes; a token uses 192 of the 768.
 
 | share of each layer's experts the cache holds | hit rate | read per token | perplexity | hit rate if routing were uniform / Zipf (the planner's two cases) |
 |---|---|---|---|---|
