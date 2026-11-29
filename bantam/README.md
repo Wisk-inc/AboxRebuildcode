@@ -598,7 +598,7 @@ these small models are unusable.) On a 1.3B-parameter mixture-of-experts model (
 experts a token needed already there, and with a quarter 48 %, with identical outputs.
 
 The largest model taken through the whole path is that 1.3B one: quantized one block
-at a time to 687 MB (2.66 GB as released), it answers prompts in `bantam chat` with a
+at a time to 717 MB (2.67 GB as released), it answers prompts in `bantam chat` with a
 quarter of its experts allowed in memory.
 
 For the large released models, three things were verified on the real files without

@@ -2691,7 +2691,8 @@ shorter protocol (32 windows of 256 calibration tokens, 10,220 test tokens; floa
 | ... with a rank-8 correction (`--rank 8`) | 3.53 | 34.24 |
 
 The fitted codebook and the column order are the two large steps. Recovery and the
-column order bring the same gain and do not add up. 
+column order bring the same gain and do not add up. At the full protocol, `--recover 60` moves SmolLM2-135M at 3 bits from 28.08 to 26.86 (`smollm2_135m.json`, one seed).
+
 
 **Expert paging.** `ibm-granite/granite-3.1-1b-a400m-base` (1.3B parameters; 24 layers of 32 experts, 8 per
 token) was quantized to 4 bits with one decoder block in memory (4.126 bits per

@@ -1229,6 +1229,8 @@ windows of 256 calibration tokens, 10,220 test tokens; float 24.11, NF4 30.09;
 The fitted codebook and the column order are the two large steps. Recovery and the
 column order each bring the same gain and do not add up.
 
+At the full protocol, `--recover 60` moves SmolLM2-135M at 3 bits from 28.08 to 26.86
+(`smollm2_135m.json`, one seed).
 
 ### 20.2 Expert paging on a real mixture-of-experts model
 
