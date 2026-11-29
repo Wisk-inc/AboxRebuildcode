@@ -1,0 +1,640 @@
+{
+ "baseline": {
+  "runs": [
+   "main_muon_base_s0",
+   "main_muon_base_s1",
+   "main_muon_base_s2",
+   "up_base_s0",
+   "up_base_s1"
+  ],
+  "final_val_loss_mean": 2.7369763056437173,
+  "final_val_loss_sd": 0.011790399271725453,
+  "n_seeds": 3,
+  "sec_per_step_mean": 2.0646044950733318,
+  "sec_per_step_sd": 0.2848752898813889,
+  "curve": [
+   [
+    68000000000000.0,
+    2.7369763056437173
+   ],
+   [
+    85000000000000.0,
+    2.636594705283642
+   ],
+   [
+    102000000000000.0,
+    2.563371889293194
+   ],
+   [
+    136000000000000.0,
+    2.460663042962551
+   ]
+  ]
+ },
+ "runs": {
+  "grow_3-25_s0": {
+   "command": "python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e+13 --zoom 1 --optim muon --lr 0.016 --threads 1 --grow 3:0.25,6:0.75 --name grow_3-25_s0 --out /home/user/wt6/grow/bantam/results/upgrades04",
+   "final_val_loss": 2.6569097861647606,
+   "delta_vs_baseline": -0.08006651947895671,
+   "without_grow": {
+    "runs": [
+     "main_muon_base_s0",
+     "main_muon_base_s1",
+     "main_muon_base_s2",
+     "up_base_s0",
+     "up_base_s1"
+    ],
+    "mean": 2.7369763056437173,
+    "n_seeds": 3
+   },
+   "steps": 529,
+   "tokens": 2166784,
+   "model_flops": 68029060743168.0,
+   "opt_flops": 13140044307456.0,
+   "train_time_s": 957.8201481179894,
+   "baseline_flops_to_match": 81246828957921.34,
+   "compute_speedup": 1.1948063082047256,
+   "ctt_status": "ok",
+   "growth": [
+    {
+     "step": 192,
+     "frac": 0.2501186837082353,
+     "from": 3,
+     "to": 6,
+     "map": [
+      0,
+      1,
+      2,
+      0,
+      1,
+      2
+     ],
+     "val_before": 3.0512272715568542,
+     "val_after": 3.3003081679344177,
+     "val_after_window": 2.918283462524414,
+     "val_after_window_step": 242,
+     "tokens": 786432,
+     "train_last10_before_mean": 3.3127039670944214,
+     "train_first10_after_mean": 3.3619274616241457,
+     "train_first_after": 3.5710203647613525,
+     "train_last_before": 3.109712839126587
+    }
+   ],
+   "sec_per_step_by_depth": {
+    "3": {
+     "mean": 1.2390973708228767,
+     "sd": 0.018560030941073412,
+     "windows": 7
+    },
+    "6": {
+     "mean": 2.137017489876889,
+     "sd": 0.02692708222724746,
+     "windows": 13
+    }
+   },
+   "evals": [
+    {
+     "frac": 0.0,
+     "step": 0,
+     "depth": 3,
+     "val_loss": 8.340913534164429
+    },
+    {
+     "frac": 0.10030801377882353,
+     "step": 77,
+     "depth": 3,
+     "val_loss": 3.590598225593567
+    },
+    {
+     "frac": 0.20061602755764707,
+     "step": 154,
+     "depth": 3,
+     "val_loss": 3.1606322526931763
+    },
+    {
+     "frac": 0.30132669452047056,
+     "step": 215,
+     "depth": 6,
+     "val_loss": 3.0110800862312317
+    },
+    {
+     "frac": 0.4015162808922353,
+     "step": 260,
+     "depth": 6,
+     "val_loss": 2.889490783214569
+    },
+    {
+     "frac": 0.501705867264,
+     "step": 305,
+     "depth": 6,
+     "val_loss": 2.75159752368927
+    },
+    {
+     "frac": 0.6018954536357647,
+     "step": 350,
+     "depth": 6,
+     "val_loss": 2.636812686920166
+    },
+    {
+     "frac": 0.7020850400075294,
+     "step": 395,
+     "depth": 6,
+     "val_loss": 2.5625141263008118
+    },
+    {
+     "frac": 0.8000481911265882,
+     "step": 439,
+     "depth": 6,
+     "val_loss": 2.4774327278137207
+    },
+    {
+     "frac": 0.900237777498353,
+     "step": 484,
+     "depth": 6,
+     "val_loss": 2.4186912178993225
+    },
+    {
+     "frac": 1.0004273638701175,
+     "step": 529,
+     "depth": 6,
+     "val_loss": 2.376347064971924
+    }
+   ],
+   "grow": {
+    "schedule": "3:0.25,6:0.75",
+    "init": "copy",
+    "state": "keep"
+   },
+   "runtime": "device=cpu amp=None compile=False threads=1 pid=12386"
+  },
+  "grow_3-25_s1": {
+   "command": "python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e+13 --zoom 1 --optim muon --lr 0.016 --threads 1 --grow 3:0.25,6:0.75 --seed 1 --name grow_3-25_s1 --out /home/user/wt6/grow/bantam/results/upgrades04",
+   "final_val_loss": 2.6707097589969635,
+   "delta_vs_baseline": -0.0662665466467538,
+   "without_grow": {
+    "runs": [
+     "main_muon_base_s0",
+     "main_muon_base_s1",
+     "main_muon_base_s2",
+     "up_base_s0",
+     "up_base_s1"
+    ],
+    "mean": 2.7369763056437173,
+    "n_seeds": 3
+   },
+   "steps": 529,
+   "tokens": 2166784,
+   "model_flops": 68029060743168.0,
+   "opt_flops": 13140044307456.0,
+   "train_time_s": 961.8846209459953,
+   "baseline_flops_to_match": 78792286508791.52,
+   "compute_speedup": 1.1587100957175223,
+   "ctt_status": "ok",
+   "growth": [
+    {
+     "step": 192,
+     "frac": 0.2501186837082353,
+     "from": 3,
+     "to": 6,
+     "map": [
+      0,
+      1,
+      2,
+      0,
+      1,
+      2
+     ],
+     "val_before": 3.0692145824432373,
+     "val_after": 3.2883048057556152,
+     "val_after_window": 2.941155791282654,
+     "val_after_window_step": 242,
+     "tokens": 786432,
+     "train_last10_before_mean": 3.2916605710983275,
+     "train_first10_after_mean": 3.335820960998535,
+     "train_first_after": 3.4204764366149902,
+     "train_last_before": 3.317173719406128
+    }
+   ],
+   "sec_per_step_by_depth": {
+    "3": {
+     "mean": 1.2432209330740442,
+     "sd": 0.015318512393255254,
+     "windows": 7
+    },
+    "6": {
+     "mean": 2.147997854098593,
+     "sd": 0.04931830010066172,
+     "windows": 13
+    }
+   },
+   "evals": [
+    {
+     "frac": 0.0,
+     "step": 0,
+     "depth": 3,
+     "val_loss": 8.341302394866943
+    },
+    {
+     "frac": 0.10030801377882353,
+     "step": 77,
+     "depth": 3,
+     "val_loss": 3.586122512817383
+    },
+    {
+     "frac": 0.20061602755764707,
+     "step": 154,
+     "depth": 3,
+     "val_loss": 3.1860089898109436
+    },
+    {
+     "frac": 0.30132669452047056,
+     "step": 215,
+     "depth": 6,
+     "val_loss": 3.0068493485450745
+    },
+    {
+     "frac": 0.4015162808922353,
+     "step": 260,
+     "depth": 6,
+     "val_loss": 2.8804357051849365
+    },
+    {
+     "frac": 0.501705867264,
+     "step": 305,
+     "depth": 6,
+     "val_loss": 2.7744370102882385
+    },
+    {
+     "frac": 0.6018954536357647,
+     "step": 350,
+     "depth": 6,
+     "val_loss": 2.670879900455475
+    },
+    {
+     "frac": 0.7020850400075294,
+     "step": 395,
+     "depth": 6,
+     "val_loss": 2.5674038529396057
+    },
+    {
+     "frac": 0.8000481911265882,
+     "step": 439,
+     "depth": 6,
+     "val_loss": 2.491122305393219
+    },
+    {
+     "frac": 0.900237777498353,
+     "step": 484,
+     "depth": 6,
+     "val_loss": 2.4302103519439697
+    },
+    {
+     "frac": 1.0004273638701175,
+     "step": 529,
+     "depth": 6,
+     "val_loss": 2.388039767742157
+    }
+   ],
+   "grow": {
+    "schedule": "3:0.25,6:0.75",
+    "init": "copy",
+    "state": "keep"
+   },
+   "runtime": "device=cpu amp=None compile=False threads=1 pid=13915"
+  },
+  "grow_best_3-25_s0": {
+   "command": "python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e+13 --recipe best --threads 1 --grow 3:0.25,6:0.75 --name grow_best_3-25_s0 --out /home/user/wt6/grow/bantam/results/upgrades04",
+   "final_val_loss": 2.555844284594059,
+   "delta_vs_baseline": -0.1811320210496583,
+   "without_grow": {
+    "runs": [
+     "up_qknorm_zoom_s0",
+     "up_qknorm_zoom_s1"
+    ],
+    "mean": 2.589361947029829,
+    "n_seeds": 2
+   },
+   "steps": 485,
+   "tokens": 2740224,
+   "model_flops": 68099927703552.0,
+   "opt_flops": 12411552743424.0,
+   "train_time_s": 1034.2945067450273,
+   "baseline_flops_to_match": 104173443691255.95,
+   "compute_speedup": 1.5319624072243523,
+   "ctt_status": "ok",
+   "growth": [
+    {
+     "step": 152,
+     "frac": 0.2502134256338824,
+     "from": 3,
+     "to": 6,
+     "map": [
+      0,
+      1,
+      2,
+      0,
+      1,
+      2
+     ],
+     "val_before": 3.9245036244392395,
+     "val_after": 4.374283075332642,
+     "val_after_window": 2.978578507900238,
+     "val_after_window_step": 202,
+     "tokens": 1245184,
+     "train_last10_before_mean": 3.7733886003494264,
+     "train_first10_after_mean": 3.775714063644409,
+     "train_first_after": 3.8182151317596436,
+     "train_last_before": 3.6870763301849365
+    }
+   ],
+   "sec_per_step_by_depth": {
+    "3": {
+     "mean": 1.6783580265333875,
+     "sd": 0.012693565586100596,
+     "windows": 6
+    },
+    "6": {
+     "mean": 2.3225015100901025,
+     "sd": 0.07629055412802961,
+     "windows": 12
+    }
+   },
+   "evals": [
+    {
+     "frac": 0.0,
+     "step": 0,
+     "depth": 3,
+     "val_loss": 8.343867301940918
+    },
+    {
+     "frac": 0.10041459844517647,
+     "step": 61,
+     "depth": 3,
+     "val_loss": 4.31522011756897
+    },
+    {
+     "frac": 0.20082919689035295,
+     "step": 122,
+     "depth": 3,
+     "val_loss": 4.014525413513184
+    },
+    {
+     "frac": 0.3009003558550588,
+     "step": 172,
+     "depth": 6,
+     "val_loss": 3.8865506052970886
+    },
+    {
+     "frac": 0.40033200682164705,
+     "step": 215,
+     "depth": 6,
+     "val_loss": 2.9006636142730713
+    },
+    {
+     "frac": 0.5005215931934117,
+     "step": 260,
+     "depth": 6,
+     "val_loss": 2.7175023555755615
+    },
+    {
+     "frac": 0.6007111795651765,
+     "step": 305,
+     "depth": 6,
+     "val_loss": 2.581326901912689
+    },
+    {
+     "frac": 0.7009007659369412,
+     "step": 350,
+     "depth": 6,
+     "val_loss": 2.470546245574951
+    },
+    {
+     "frac": 0.8010903523087058,
+     "step": 395,
+     "depth": 6,
+     "val_loss": 2.3807162642478943
+    },
+    {
+     "frac": 0.9012799386804706,
+     "step": 440,
+     "depth": 6,
+     "val_loss": 2.3230351209640503
+    },
+    {
+     "frac": 1.0014695250522352,
+     "step": 485,
+     "depth": 6,
+     "val_loss": 2.2762093544006348
+    }
+   ],
+   "grow": {
+    "schedule": "3:0.25,6:0.75",
+    "init": "copy",
+    "state": "keep"
+   },
+   "runtime": "device=cpu amp=None compile=False threads=1 pid=16223"
+  },
+  "grow_best_3-25_s1": {
+   "command": "python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e+13 --recipe best --threads 1 --grow 3:0.25,6:0.75 --seed 1 --name grow_best_3-25_s1 --out /home/user/wt6/grow/bantam/results/upgrades04",
+   "final_val_loss": 2.5463062673807144,
+   "delta_vs_baseline": -0.19067003826300288,
+   "without_grow": {
+    "runs": [
+     "up_qknorm_zoom_s0",
+     "up_qknorm_zoom_s1"
+    ],
+    "mean": 2.589361947029829,
+    "n_seeds": 2
+   },
+   "steps": 485,
+   "tokens": 2740224,
+   "model_flops": 68099927703552.0,
+   "opt_flops": 12411552743424.0,
+   "train_time_s": 1035.4808729459874,
+   "baseline_flops_to_match": 106993996135604.67,
+   "compute_speedup": 1.5734411196412452,
+   "ctt_status": "ok",
+   "growth": [
+    {
+     "step": 152,
+     "frac": 0.2502134256338824,
+     "from": 3,
+     "to": 6,
+     "map": [
+      0,
+      1,
+      2,
+      0,
+      1,
+      2
+     ],
+     "val_before": 3.9606457948684692,
+     "val_after": 4.363967418670654,
+     "val_after_window": 2.985388994216919,
+     "val_after_window_step": 202,
+     "tokens": 1245184,
+     "train_last10_before_mean": 3.7818137645721435,
+     "train_first10_after_mean": 3.7798510551452638,
+     "train_first_after": 3.7857556343078613,
+     "train_last_before": 3.773690938949585
+    }
+   ],
+   "sec_per_step_by_depth": {
+    "3": {
+     "mean": 1.6905389569598628,
+     "sd": 0.02315787641788056,
+     "windows": 6
+    },
+    "6": {
+     "mean": 2.3236810444866567,
+     "sd": 0.05828942433950145,
+     "windows": 12
+    }
+   },
+   "evals": [
+    {
+     "frac": 0.0,
+     "step": 0,
+     "depth": 3,
+     "val_loss": 8.342254877090454
+    },
+    {
+     "frac": 0.10041459844517647,
+     "step": 61,
+     "depth": 3,
+     "val_loss": 4.341819763183594
+    },
+    {
+     "frac": 0.20082919689035295,
+     "step": 122,
+     "depth": 3,
+     "val_loss": 4.031592905521393
+    },
+    {
+     "frac": 0.3009003558550588,
+     "step": 172,
+     "depth": 6,
+     "val_loss": 3.918719232082367
+    },
+    {
+     "frac": 0.40033200682164705,
+     "step": 215,
+     "depth": 6,
+     "val_loss": 2.891677975654602
+    },
+    {
+     "frac": 0.5005215931934117,
+     "step": 260,
+     "depth": 6,
+     "val_loss": 2.717773199081421
+    },
+    {
+     "frac": 0.6007111795651765,
+     "step": 305,
+     "depth": 6,
+     "val_loss": 2.579452335834503
+    },
+    {
+     "frac": 0.7009007659369412,
+     "step": 350,
+     "depth": 6,
+     "val_loss": 2.4706860184669495
+    },
+    {
+     "frac": 0.8010903523087058,
+     "step": 395,
+     "depth": 6,
+     "val_loss": 2.38405704498291
+    },
+    {
+     "frac": 0.9012799386804706,
+     "step": 440,
+     "depth": 6,
+     "val_loss": 2.3150956630706787
+    },
+    {
+     "frac": 1.0014695250522352,
+     "step": 485,
+     "depth": 6,
+     "val_loss": 2.2659735679626465
+    }
+   ],
+   "grow": {
+    "schedule": "3:0.25,6:0.75",
+    "init": "copy",
+    "state": "keep"
+   },
+   "runtime": "device=cpu amp=None compile=False threads=1 pid=19432"
+  }
+ },
+ "seed_groups": {
+  "grow_3-25": {
+   "label": "grow_3-25",
+   "n": 2,
+   "mean": 2.663809772580862,
+   "sd": 0.009758054369840804,
+   "runs": [
+    "grow_3-25_s0",
+    "grow_3-25_s1"
+   ],
+   "baseline_flops_to_match": 80010145764042.44,
+   "compute_speedup": 1.176619790647683,
+   "ctt_status": "ok"
+  },
+  "grow_best_3-25": {
+   "label": "grow_best_3-25",
+   "n": 2,
+   "mean": 2.5510752759873867,
+   "sd": 0.006744396650629965,
+   "runs": [
+    "grow_best_3-25_s0",
+    "grow_best_3-25_s1"
+   ],
+   "baseline_flops_to_match": 105574301000455.94,
+   "compute_speedup": 1.552563250006705,
+   "ctt_status": "ok"
+  }
+ },
+ "references": {
+  "up_qknorm_zoom": {
+   "runs": [
+    "up_qknorm_zoom_s0",
+    "up_qknorm_zoom_s1"
+   ],
+   "mean": 2.589361947029829,
+   "sd": 0.005685162053854177,
+   "compute_speedup": 1.4060031301935039
+  },
+  "up_qknorm": {
+   "runs": [
+    "up_qknorm_s0",
+    "up_qknorm_s1"
+   ],
+   "mean": 2.638490930199623,
+   "sd": 0.002936876697936118,
+   "compute_speedup": 1.2447420665413884
+  },
+  "up_zoom_2-33_bs2": {
+   "runs": [
+    "up_zoom_2-33_bs2_s0",
+    "up_zoom_2-33_bs2_s1"
+   ],
+   "mean": 2.6795114502310753,
+   "sd": 0.005262803216570444,
+   "compute_speedup": 1.1362594195454159
+  }
+ },
+ "conditions": {
+  "machine": "shared 4-core CPU sandbox, 16 GB RAM (other engineers' runs in parallel)",
+  "threads": 1,
+  "env": "OMP_NUM_THREADS=1",
+  "torch": "2.15.0+cpu",
+  "python": "3.13.18",
+  "commit_at_summary": "3c2b2c4",
+  "code_of_runs": "u4-grow 3c2b2c4 (the runs used the tree committed there)",
+  "protocol": "TinyStories tok4k, ZoomGPT d=256 L=6 H=4, seq 256, batch 16, Muon lr 1.6e-2, 6.8e13 model FLOPs; final_val_loss on the first 2048 val windows",
+  "compute_to_target": "baseline = completed runs with the run's optimizer, LR, model, data and eval set and every Zoom/upgrade option at its default; final_val_loss averaged over seeds at each budget; FLOPs to reach the target by linear interpolation in log-FLOPs; eval-curve points are never mixed with final losses; baseline-recipe runs are 1.00x",
+  "val_before/after": "eval_seqs (first 256 val windows) loss right before the growth step and right after it, before any update; not comparable with final_val_loss (2048 windows)",
+  "sec_per_step": "train_time / steps over 25-step windows of log['train'] (wall time, noisy)"
+ }
+}

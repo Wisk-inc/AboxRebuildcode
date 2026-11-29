@@ -123,6 +123,13 @@ class Block(nn.Module):
         return x + self.ffn(x)
 
 
+def running_blocks(sd, depth):
+    """state_dict sd without the blocks at index >= depth (the idle ones of bantamtrain.grow):
+    the weights of the depth-block model that is actually running."""
+    return {n: t for n, t in sd.items()
+            if not n.startswith("blocks.") or int(n.split(".")[1]) < depth}
+
+
 class ZoomGPT(nn.Module):
     """block_size: the context length the model is trained for (generate's default
     window); it does not change the architecture or the weights."""
@@ -166,6 +173,7 @@ class ZoomGPT(nn.Module):
         for b in self.blocks if mlp_chunk else ():
             b.mlp_chunk = int(mlp_chunk)
         self.ln_f = RMSNorm(d)
+        self.depth = n_layer      # blocks forward() runs (bantamtrain.grow trains a prefix first)
         self.merge = nn.ModuleDict({str(k): SlotMerge(k, d, gated, merge_mode) for k in zoom_ks})
         self.unmerge = nn.ModuleDict(
             {str(k): SlotUnmerge(k, d, gated, merge_mode) for k in zoom_ks} if out_mode == "slot" else {})
@@ -246,7 +254,7 @@ class ZoomGPT(nn.Module):
             x = self.merge[str(k)](x.view(B, T // k, k, self.d))
         cos, sin = self._rope(x.shape[1], k)
         td = getattr(self, "tokdrop", None) if self.training else None  # bantamtrain.tokdrop
-        for i, blk in enumerate(self.blocks):
+        for i, blk in enumerate(self.blocks[:self.depth]):
             if td is not None and td.drops(i, x.shape[1]):
                 x = td(blk, x, cos, sin, self.grad_ckpt)
             elif self.grad_ckpt and self.training:
@@ -304,7 +312,7 @@ class ZoomGPT(nn.Module):
         Kernels that skip the masked half (CPU flash attention) do less attention
         work than counted here; the default charge is closer to them."""
         n = seq // k
-        d, L, V = self.d, self.n_layer, self.vocab
+        d, L, V = self.d, self.depth, self.vocab
         head_slots = k if (k > 1 and self.out_mode == "slot") else 1
         head = 2 * d * V * head_slots
         merge = 0                                    # per group; gate/mean modes are free
@@ -351,7 +359,7 @@ class ZoomGPT(nn.Module):
             mask = ((ki <= qi) & v[:, None, :]) | (ki == qi)   # a pad attends to itself
             mask = mask.unsqueeze(1)
         x = self.emb(tok)
-        for i, blk in enumerate(self.blocks):
+        for i, blk in enumerate(self.blocks[:self.depth]):
             x = blk(x, cos, sin, None if caches is None else (caches[i], start), mask)
         return self.ln_f(x)
 
@@ -462,6 +470,9 @@ class ZoomGPT(nn.Module):
         os.makedirs(out_dir, exist_ok=True)
         cfg = self.config()
         sd = self.state_dict()
+        if self.depth < self.n_layer:      # mid --grow: export the running blocks as the model
+            cfg["n_layer"] = self.depth
+            sd = running_blocks(sd, self.depth)
         if strip_zoom:
             cfg["zoom_ks"] = []
             sd = {n: t for n, t in sd.items() if not n.startswith(("merge.", "unmerge."))}

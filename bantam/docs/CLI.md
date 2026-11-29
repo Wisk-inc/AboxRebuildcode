@@ -163,6 +163,13 @@ the FLOPs per token, so most of the gain is not from the extra tokens. It is not
 | flag | default | meaning |
 |---|---|---|
 | `--tokdrop KEEP[:END[:GRAIN]]` | `''` | random layerwise token dropping (random-LTD, Yao et al. 2022): in training, every block but the first and the last runs on a random, sorted KEEP fraction of the positions of each sequence (original RoPE positions, causal), drawn per block, sequence and step; the others skip the block. The fraction rises linearly to 1 at budget fraction END (default 0.7) and is rounded to multiples of GRAIN positions (default 16). The budget charges only the kept positions, so the run takes more steps. Eval and the saved model are a plain transformer. `0.0625:0.7` is random-LTD's GPT schedule. See [METHOD.md §16](METHOD.md#16-random-layerwise-token-dropping---tokdrop-experimental) |
+**Progressive depth growth** (experimental; [METHOD.md §16](METHOD.md#16-progressive-depth-growth-experimental))
+
+| flag | default | meaning |
+|---|---|---|
+| `--grow SPEC` | `''` (off) | depth schedule as `depth:fraction,...` over the FLOP budget, depths increasing, the last one `--layers`. `3:0.25,6:0.75` trains blocks 0-2 for the first 25%, then copies them into blocks 3-5 (0 1 2 0 1 2) and trains all six. FLOPs are charged at the current depth; evals run at the current depth |
+| `--grow_init` | `copy` | new blocks: `copy` (exact copies), or `zero` (copies with zeroed attention and MLP output projections: the grown model computes exactly what the shallow one did) |
+| `--grow_state` | `keep` | optimizer state at a growth step: `keep` (old parameters keep theirs, new ones start empty), `copy` (new ones get a copy of their source's), `reset` (all cleared) |
 
 **Optimizer and schedule**
 

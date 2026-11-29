@@ -132,7 +132,9 @@ class TokDrop:
         else:
             def cost(t):
                 return 3 * t * (24 * d * d + 2 * t * d)
-        return full - batch * len(self.layer_ids(model.n_layer)) * (cost(n) - cost(m))
+        depth = getattr(model, "depth", model.n_layer)     # bantamtrain.grow: idle blocks cost 0
+        running = sum(i < depth for i in self.layer_ids(model.n_layer))
+        return full - batch * running * (cost(n) - cost(m))
 
     def flops_fn(self, model):
         """flops_per_step(batch, seq, k, exact=False) bound to model."""
