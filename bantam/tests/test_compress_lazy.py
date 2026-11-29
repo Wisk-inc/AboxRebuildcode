@@ -12,7 +12,7 @@ from bantamtrain import qweights as Q  # noqa: E402
 from bantamtrain.cli import main as bantam  # noqa: E402
 from bantamtrain.compress import fp8, moe, mxfp4, plan, pipeline as P, store as S  # noqa: E402
 from bantamtrain.compress.remote import RemoteCheckpoint  # noqa: E402
-from test_compress_families import FAMILIES, V, build  # noqa: E402
+from test_compress_families import ALL_MOE, FAMILIES, V, build, build_generic  # noqa: E402
 
 MOE_FAMILIES = sorted(f for f, v in FAMILIES.items() if v[3])
 
@@ -30,21 +30,23 @@ def skeleton(path, dtype=torch.float32):
     return model.eval()
 
 
-@pytest.mark.parametrize("family", MOE_FAMILIES)
+@pytest.mark.parametrize("family", ALL_MOE)
 def test_one_expert_read_equals_the_loaded_parameter(family, tmp_path):
     """fetch(e) applies the family's own merge rules to one expert's source tensors and
     gives exactly the slice from_pretrained would put in the 3-D parameter."""
-    m, _ = build(family)
+    m = build(family)[0] if family in FAMILIES else build_generic(family)
     m.save_pretrained(tmp_path / "src")
     sk = skeleton(str(tmp_path / "src"))
     src = S._Source(sk, S.LocalCheckpoint(str(tmp_path / "src")), torch.float32)
     experts = moe.find_experts(m)
     assert experts
     for ename, mod in experts.items():
-        fetch = src.expert_fetcher(ename)
-        for e in (0, mod.num_experts - 1, mod.num_experts // 2):
-            gate_up, down = fetch(e)
-            assert torch.equal(gate_up, mod.gate_up_proj.data[e]) and torch.equal(down, mod.down_proj.data[e])
+        lay = moe.layout(mod)
+        fetch = src.expert_fetcher(ename, (lay.first, lay.second))
+        for e in (0, lay.E - 1, lay.E // 2):
+            first, second = fetch(e)
+            assert torch.equal(first, getattr(mod, lay.first).data[e]), (ename, e)
+            assert torch.equal(second, getattr(mod, lay.second).data[e]), (ename, e)
 
 
 @pytest.fixture(scope="module")

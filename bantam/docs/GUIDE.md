@@ -947,7 +947,7 @@ different outputs. From Python, `model.expert_pager.summary()` gives the hit rat
 bytes read.
 
 Compressing such a model has the same problem one level down: a single block of a large
-mixture-of-experts model can itself exceed your RAM (one block of DeepSeek-V3 is 45 GiB
+mixture-of-experts model can itself exceed your RAM (one block of DeepSeek-V3 is 45 GB
 as floats). `bantam quantize` then reads, quantizes and writes that block's experts one
 expert at a time (`--lazy_experts`, automatic above 1 GiB of experts per block), so the
 peak is one expert. It cannot be combined with `--recover`.
