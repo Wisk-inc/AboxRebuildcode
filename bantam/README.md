@@ -254,6 +254,52 @@ GiB and is withdrawn. The corrected time ratio is about 1.9x, and it comes from
 crediting Muon's published compute saving, not from a Bantam measurement. Details:
 [`docs/SCOREBOARD_5B.md`](docs/SCOREBOARD_5B.md).
 
+### New in 0.4: ten experimental techniques (all off by default)
+
+Ten techniques were each built in its own branch, measured on this machine and then
+re-measured by an independent reviewer (token dropping and depth growth were reviewed
+by the integrator instead). Results that did not help are listed as such. Details per
+technique: `results/upgrades04/*.md` and [docs/METHOD.md](docs/METHOD.md) sections 9,
+12 and 16-21.
+
+**Smaller storage** (all exact or with the same error bound as before):
+
+| technique | flag | result | cost |
+|---|---|---|---|
+| TokPack v3 (context-rank coding of tokens) | `pack-text --format 3` | 5.05 bits per token against 5.97 (15.6 % smaller; 3.17x smaller than uint16 ids) | isolated chunk reads decode 3x slower (8.4M against 26.7M tokens/s); batched reads about 20M |
+| floatzip (lossless weights and checkpoints) | `--ckpt_codec floatzip`, `weightpack.save(codec=)` | SmolLM2-135M bf16 weights to 68 % of raw (zstd: 78 %); fp32 ZoomGPT 84.5 %; resumable checkpoints 78-87 % | 200-500 MB/s |
+| GridPack v2 (temporal prediction for weather fields) | `pack-era5 --format 2` | 81 MB against 123 MB at the same error bound (8.0x smaller than float32, was 5.2x) | decoding 3.4x slower |
+
+**Less memory while training:**
+
+| technique | flag | result |
+|---|---|---|
+| Optimizer step inside backward | `--fused_step 1` | 31 % lower peak RSS on a 102M model at batch 1 with `--grad_ckpt` (gradients alive at the peak: 390 MiB to 12 MiB). No saving when activations dominate. Bit-identical weights with `--fused_clip global` |
+| Mini-sequence MLP | `--mlp_chunk N` | bytes kept for backward per token halved; the longest sequence that fits 1 GiB of activations grows from 34.8K to 54.9K tokens (with `--grad_ckpt` and `--ce_chunk`). Same loss, no time cost |
+| 8-bit saved activations | `--act_bits 8` | 1.5x less kept for backward, 16 % lower peak RSS, no loss change. But `--grad_ckpt` alone saves more on a CPU (42-44 %) and the two do not combine: **neutral** |
+| 4-bit optimizer state | `--state_bits 4` | state 0.63 bytes per parameter against 1.20 at 8 bits. **Worse loss with Muon** (2.785 against 2.737 at the full budget); AdamW short runs matched 8-bit |
+
+**More tokens in less compute** (the plain Muon baseline's compute needed to match; 2
+seeds each unless noted; same 5.8M-parameter TinyStories protocol as above):
+
+| technique | flag | alone | with `--recipe best` (1.41x) |
+|---|---|---|---|
+| Sequence-length warm-up | `--seq_warmup 64:0.3` | 1.07x | 1.47x |
+| Random layerwise token dropping | `--tokdrop 0.0625:0.7` | 1.17x (1.12x when the optimizer's FLOPs are charged) | 1.42x, no gain (1 seed) |
+| Progressive depth growth | `--grow 3:0.25,6:0.75` | 1.18x | **1.55x** |
+
+Depth growth on top of `--recipe best` reached validation loss 2.551 (2 seeds) against
+2.589 for `--recipe best` and 2.737 for the plain baseline, at the same model FLOPs.
+These gains are from one small model on a CPU and may shrink at larger scale; each
+technique's own limits are in its METHOD section.
+
+### New in 0.4: compressing large models (experimental)
+
+`bantam quantize` compresses a Hugging Face causal language model to 2, 3 or 4 bits per
+weight against calibration text, one decoder block in memory at a time, and
+`bantam fit` plans what a model needs on one GPU from its checkpoint headers. See
+[Compressing large models](#compressing-large-models-experimental) below.
+
 ## Install
 
 ```bash

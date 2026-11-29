@@ -213,18 +213,22 @@ def say(msg):
     print(msg, flush=True)
 
 
-def compress(model, batches, spec, log=say, load_block=None, drop_block=None, recover_fn=None):
+def compress(model, batches, spec, log=say, load_block=None, drop_block=None, recover_fn=None,
+             after_capture=None):
     """Quantize every decoder block of `model` in place against the calibration batches
     (a list of (B, T) input-id tensors). Returns the state dict described in the module
     docstring. load_block(i, block) / drop_block(i, block, entries) let a caller keep one
-    block in memory; recover_fn(block, entries, q_calls, fp_out, spec) is the optional
-    distillation step (bantamtrain.compress.recover.recover_block)."""
+    block in memory; after_capture() runs once the first block's inputs are recorded (the
+    embeddings are not needed after that); recover_fn(block, entries, q_calls, fp_out,
+    spec) is the optional distillation step (bantamtrain.compress.recover.recover_block)."""
     bname, blocks = find_blocks(model)
     was_training = model.training
     model.eval()
     if load_block is not None:
         load_block(0, blocks[0])
     calls = capture_inputs(model, batches, blocks)
+    if after_capture is not None:
+        after_capture()
     need_fp = bool(spec.recover)
     fp_calls = calls if need_fp else None
     state, t0 = {}, time.time()

@@ -229,14 +229,18 @@ def stream_compress(src, out_dir, spec, batches, dtype=torch.float32, embed_bits
         bits_n[1] += n
         _dematerialize(blk)
 
+    rest_report = {}
+
+    def quantize_rest():
+        # embeddings / an untied head by round-to-nearest (or kept), norms in float. Done
+        # as soon as the calibration inputs are captured: the float table is then freed
+        if embed_bits is not None:
+            rest_report.update(Q.quantize_model(
+                model, bits=embed_bits, embed_bits=embed_bits, min_numel=spec.min_numel,
+                bits_for=lambda name, kind, w: None if (w.is_meta or kind != "embedding") else embed_bits))
+
     compress(model, batches, spec, log=log, load_block=load_block, drop_block=drop_block,
-             recover_fn=recover_fn)
-    # the rest: embeddings / head quantized by round-to-nearest (or kept), norms in float
-    rest_report = None
-    if embed_bits is not None:
-        rest_report = Q.quantize_model(
-            model, bits=embed_bits, embed_bits=embed_bits, min_numel=spec.min_numel,
-            bits_for=lambda name, kind, w: None if (w.is_meta or kind != "embedding") else embed_bits)
+             recover_fn=recover_fn, after_capture=quantize_rest)
     state_meta.update(_rest_modules(model, bname))
     rest = {}
     for name, t in model.state_dict().items():

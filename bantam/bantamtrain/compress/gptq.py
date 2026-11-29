@@ -72,18 +72,26 @@ def fit_codebook(W, k, block, cb=None, iters=5, weight=None, max_rows=512):
 
 
 def _chol_inv_upper(H, percdamp):
-    """Upper Cholesky factor U of (H + damp I)^-1 (H = U^T... of the inverse), raising the
-    damping tenfold until H is numerically positive definite."""
-    d = torch.diagonal(H)
-    mean = float(d.mean())
+    """Upper Cholesky factor U of (H + damp I)^-1, raising the damping tenfold until H is
+    numerically positive definite. H is damped in place (and restored on a retry); the
+    intermediates are released one by one, so the peak is two (in, in) float64 matrices
+    beside H."""
+    mean = float(torch.diagonal(H).mean())
+    added = 0.0
     for t in range(6):
-        Hd = H.clone()
-        Hd.diagonal().add_(percdamp * (10 ** t) * mean)
+        damp = percdamp * (10 ** t) * mean
+        H.diagonal().add_(damp - added)
+        added = damp
         try:
-            L = torch.linalg.cholesky(Hd)
-            return torch.linalg.cholesky(torch.cholesky_inverse(L), upper=True), percdamp * 10 ** t
+            L = torch.linalg.cholesky(H)
         except RuntimeError:
             continue
+        Hinv = torch.cholesky_inverse(L)
+        del L
+        U = torch.linalg.cholesky(Hinv, upper=True)
+        del Hinv
+        H.diagonal().sub_(added)
+        return U, percdamp * 10 ** t
     raise RuntimeError("Hessian is not positive definite even with heavy damping")
 
 
