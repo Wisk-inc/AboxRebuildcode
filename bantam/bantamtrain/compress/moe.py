@@ -339,9 +339,11 @@ def router_attr(parent):
 
 
 class CacheAwareRouter(nn.Module):
-    """Wraps a router: experts already in memory get `bias` added to their logit for the
-    top-k choice only; the mixing weights of the chosen experts follow the router's own
-    rule on the unbiased logits. bias 0 is exactly the original router."""
+    """Wraps a router: experts already in memory get `bias` added to their selection
+    score (the logit; for sigmoid routers the sigmoid score plus the router's correction
+    bias) for the top-k choice only; the mixing weights of the chosen experts follow the
+    router's own rule on the unbiased logits. bias 0 is exactly the original router.
+    Expert groups (DeepSeek's n_group > 1) are not enforced on the biased choice."""
 
     def __init__(self, router, experts, bias=0.0):
         super().__init__()
@@ -353,5 +355,9 @@ class CacheAwareRouter(nn.Module):
         if self.bias <= 0 or self.experts.pager is None:
             return logits, weights, idx
         res = self.experts.resident().to(logits.device)
-        choice = (logits.float() + self.bias * res).topk(idx.shape[-1], dim=-1).indices
+        base = logits.float()
+        corr = getattr(self.router, "e_score_correction_bias", None)
+        if corr is not None:                      # DeepSeek-V3 style: sigmoid scores + correction
+            base = base.sigmoid() + corr
+        choice = (base + self.bias * res).topk(idx.shape[-1], dim=-1).indices
         return logits, _weights_for(self.router, logits, choice).type_as(weights), choice

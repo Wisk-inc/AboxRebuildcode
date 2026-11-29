@@ -370,6 +370,17 @@ def load_compressed(path, dtype=torch.float32, device=None, expert_budget=None, 
     model.eval()
     if device is not None and pager is None:
         model = model.to(device)
+    elif pager is not None:
+        # everything but the paged experts moves now; their codes move when they are read
+        held = {ename: qe.items for ename, qe in experts.items()}
+        for qe in experts.values():
+            qe.items = nn.ModuleList()
+        model = model.to(pager.device)
+        for ename, qe in experts.items():
+            qe.items = held[ename]
+            for ex in qe.items:
+                for q in (ex.gate_up, ex.down):
+                    q._buffers["cb"] = q.cb.to(pager.device)
     if dense in ("trunk", "all"):
         in_experts = {id(q) for qe in experts.values() for ex in qe.items for q in (ex.gate_up, ex.down)}
         for m in model.modules():

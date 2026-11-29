@@ -168,8 +168,9 @@ def load_model(args):
     from ..compress.store import is_compressed, load_compressed
     if is_compressed(args.model):                      # a `bantam quantize` directory
         budget = None if args.expert_budget_gb is None else int(args.expert_budget_gb * 2 ** 30)
+        dense = args.dense_cache if args.dense_cache >= 0 else int(dev.type == "cpu")
         model = load_compressed(args.model, dtype=dtype, device=dev, expert_budget=budget,
-                                cache_bias=args.cache_bias)
+                                cache_bias=args.cache_bias, dense="all" if dense else None)
         if args.adapter:
             attach_adapter(model, args.adapter, args.lora_alpha, None if args.rslora < 0 else args.rslora)
         return model.eval()
@@ -207,6 +208,9 @@ def main(argv=None):
                          "memory and read the rest from the directory on demand")
     ap.add_argument("--cache_bias", type=float, default=0.0,
                     help="with --expert_budget_gb: router logit bonus for experts already in memory")
+    ap.add_argument("--dense_cache", type=int, default=-1,
+                    help="compressed model: 1 keeps a dequantized copy of the layers in memory (fast "
+                         "on a CPU, float-size memory), 0 keeps only the codes. Default: 1 on CPU, 0 on GPU")
     ap.add_argument("--prompt", default="", help="answer this and exit (default: interactive)")
     ap.add_argument("--system", default="", help="system message")
     ap.add_argument("--max_new", type=int, default=256)

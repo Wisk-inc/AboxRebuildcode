@@ -720,6 +720,7 @@ tokenizer and chat template when there is one). Needs
 | `--quant` | as in training | quantize the base: `0`, `8`, `4`, `nf4`. Default: the adapter's training run (`adapter_meta.json` or `log.json`), else `0` |
 | `--embed_quant` | as in training | embeddings and output head with `--quant`: `8`, `same`, `none`. Default: the training run's, else `8` |
 | `--expert_budget_gb` | none | `--model` is a `bantam quantize` directory of a mixture-of-experts model: keep at most this many GiB of routed experts in memory and read the others from the directory when a token is routed to them. Outputs are unchanged; only the speed changes |
+| `--dense_cache` | 1 on CPU, 0 on GPU | compressed model: keep a dequantized copy of the layers in memory (of the resident experts, with paging). Fast on a CPU, at float-size memory; 0 keeps only the codes and dequantizes on every call |
 | `--cache_bias` | 0 | with `--expert_budget_gb`: add this to the router logit of experts already in memory for the top-k choice (fewer reads, outputs change; experimental) |
 | `--prompt` | `''` | answer this and exit |
 | `--system` | `''` | system message |

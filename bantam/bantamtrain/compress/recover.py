@@ -3,8 +3,9 @@
 After GPTQ has chosen the codes of a block's layers, the codes stay fixed and the
 continuous parts of the format are trained for a few steps so that the block, fed the
 outputs of the quantized prefix, reproduces what the float block computes from the float
-prefix: the per-block scales, the codebook levels and, when present, the low-rank
-correction. Nothing is added to the stored size. One block is trained at a time, so the
+prefix: the per-block scales, the codebook levels, the low-rank correction when present,
+and the block's norm gains and biases (stored in float anyway, at a tenth of the learning
+rate). Nothing is added to the stored size. One block is trained at a time, so the
 memory needed is one block plus the calibration activations.
 
 The idea is the block-wise reconstruction of BRECQ (Li et al. 2021,
@@ -55,6 +56,13 @@ def recover_block(block, layers, calls, fp_out, spec, log=None):
     quantized prefix's activations) against `fp_out`; writes the tuned scales / codebook /
     low-rank factors back into the entries and the float modules. Returns the block's
     relative error on the whole calibration set (before, after)."""
+    # the block's own 1-D float parameters (norm gains, biases) are stored in float anyway:
+    # training them too costs nothing in size
+    extra = [p for p in block.parameters() if p.dim() <= 1 and p.is_floating_point()]
+    extra_start = [p.detach().clone() for p in extra]
+    extra_grad = [p.requires_grad for p in extra]
+    for p in extra:
+        p.requires_grad_(True)
     tuned, parents = {}, {}
     for pname, mod in block.named_modules():
         for cname, child in list(mod.named_children()):
@@ -64,7 +72,8 @@ def recover_block(block, layers, calls, fp_out, spec, log=None):
                     parents[name] = (mod, cname, m)
                     setattr(mod, cname, tuned[name])
     params = [p for t in tuned.values() for p in t.parameters()]
-    opt = torch.optim.Adam(params, lr=spec.recover_lr)
+    opt = torch.optim.Adam([{"params": params}, {"params": extra, "lr": 0.1 * spec.recover_lr}],
+                           lr=spec.recover_lr)
     scale = sum(float((f ** 2).mean()) for f in fp_out) / len(fp_out)
     was_training = block.training
     block.train(False)
@@ -92,7 +101,13 @@ def recover_block(block, layers, calls, fp_out, spec, log=None):
     if not last < first:                       # never keep a result worse than GPTQ's
         for n, t in tuned.items():
             t.load_state_dict(start[n])
+        with torch.no_grad():
+            for p, p0 in zip(extra, extra_start):
+                p.copy_(p0)
         last = first
+    for p, g in zip(extra, extra_grad):
+        p.requires_grad_(g)
+        p.grad = None
     with torch.no_grad():
         for name, t in tuned.items():
             mod, cname, m = parents[name]

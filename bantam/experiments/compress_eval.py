@@ -86,6 +86,12 @@ CONFIGS = {  # name -> Spec kwargs (bits, method, ...)
     "gptq2_act": dict(bits=2, order="act"),
     "gptq3_rec200": dict(bits=3, recover=200), "gptq3_act_rec": dict(bits=3, order="act", recover=60),
     "gptq3_r8_rec": dict(bits=3, rank=8, recover=60),
+    "gptq2_act_rec": dict(bits=2, order="act", recover=60),
+    "gptq4_act_rec": dict(bits=4, order="act", recover=60),
+    "gptq3_act_rec40": dict(bits=3, order="act", recover=40),
+    "gptq2_act_rec40": dict(bits=2, order="act", recover=40),
+    "gptq3_act_r8": dict(bits=3, order="act", rank=8), "gptq2_act_r16": dict(bits=2, order="act", rank=16),
+    "gptq2_act_r16_rec": dict(bits=2, order="act", rank=16, recover=60),
 }
 
 
@@ -138,7 +144,8 @@ def main(argv=None):
             nb, n = P.state_bits(state)
             errs = [e["err"] for e in state.values() if e["err"] is not None]
             entry.update(bits_per_weight=nb / n, quantized_weights=n, spec=CONFIGS[name],
-                         mean_layer_err=sum(errs) / max(len(errs), 1), quantize_s=time.time() - t0)
+                         mean_layer_err=sum(errs) / max(len(errs), 1), quantize_s=time.time() - t0,
+                         calib={"nsamples": args.nsamples, "seq": args.calib_seq, "seed": args.seed})
         ppl, nll, cnt = perplexity(model, test, args.seq, args.eval_windows, args.batch)
         entry.update(ppl=ppl, nll=nll, wall_s=time.time() - t0)
         res["meta"]["eval_tokens"] = cnt
