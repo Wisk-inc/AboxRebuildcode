@@ -40,7 +40,7 @@ RES = os.path.join(ROOT, "results")
 # args that never change what is trained or measured
 NON_RECIPE = {"seed", "name", "out", "threads", "device", "precision", "compile", "duty", "save",
               "save_every_eval", "ckpt_every", "ckpt", "resume", "stop_step", "evals", "eval_seqs",
-              "grad_ckpt", "auto_batch", "allow_arg_change", "ce_chunk",
+              "grad_ckpt", "auto_batch", "allow_arg_change", "ce_chunk", "ckpt_codec",
               # --recipe: the options it set are in args with their resolved values
               "recipe", "recipe_applied",
               # bantam weather --forecast options (not used when training)
@@ -51,7 +51,9 @@ DEFAULTS = {"llm": {"state_bits": 32, "param_dtype": "fp32", "accum": 1, "batch_
                     "mix_fine": 0.0, "merge_mode": "", "qk_norm": 0, "mlp": "gelu", "softcap": 0.0,
                     "zero_init_proj": 0, "ns": "quintic", "warmup": 0.05, "gated": 1,
                     "out_mode": "slot", "rope_pos": "token", "data_format": "auto",
-                    "flops_mode": "model", "grow": "", "grow_init": "copy", "grow_state": "keep"},
+                    "flops_mode": "model", "grow": "", "grow_init": "copy", "grow_state": "keep",
+                    # modifiers of --fused_step / --act_bits: inert while those are off
+                    "fused_clip": "param", "act_scope": "mlp_attn"},
             "weather": {"state_bits": 32, "coarse_mode": "merge", "batch_scale_k": 0,
                         "sched": "cosine", "decay_frac": 0.45, "ns": "quintic", "lr_restart": 0,
                         "mix_fine": 0.0, "merge_mode": "", "gated": 1, "warmup": 0.05,

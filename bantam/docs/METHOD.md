@@ -2407,14 +2407,20 @@ and the compute-to-target), table `results/upgrades04/grow.md`, made by
 | `--grow 3:0.25,6:0.75` | 2 | **2.664 ± 0.010** (2.657, 2.671) | −0.073 | **1.18x** (1.19x, 1.16x) |
 | `--recipe best` (§1.5) | 2 | 2.589 ± 0.006 | | 1.41x |
 | `--recipe best --grow 3:0.25,6:0.75` | 2 | **2.551 ± 0.007** (2.556, 2.546) | −0.038 | **1.55x** (1.53x, 1.57x) |
+| `--recipe best --grow 3:0.25,6:0.75 --seq_warmup 64:0.3` | 2 | 2.546 ± 0.003 (2.544, 2.548) | −0.027 (against `--recipe best --seq_warmup 64:0.3`, 2.572) | 1.58x (1.58x, 1.57x) |
 
-Both seeds of both settings beat their reference by more than the noise level
+Both seeds of both `--grow` settings beat their reference by more than the noise level
 (0.015 for one seed). Growth alone gained about as much as giving the baseline 18%
 more compute, and it took 18% more steps and tokens (529 vs 450 steps, 2.17M vs
 1.84M tokens) for the same FLOPs. It also stacked with the best recipe (Zoom +
 QK-norm): −0.030 and −0.047 against the two seeds of `--recipe best`, which it
 moves from 1.41x to 1.55x. `--recipe best` itself is unchanged (it does not set
 `--grow`).
+
+The last row adds the sequence-length warm-up of §19 to growth on the recipe
+(`results/upgrades04/combo_best_grow_seqwarm_s*.json`). It is 0.005 below the row
+above it, inside that row's seed spread: the warm-up, worth 0.017 on the recipe by
+itself (2.572 against 2.589), adds no measurable gain once depth growth is used.
 
 The growth step of `--grow 3:0.25,6:0.75` (eval-subset losses: the first 256
 validation windows, which read lower than the final 2,048-window loss):

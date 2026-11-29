@@ -1163,7 +1163,11 @@ final loss, read off the baseline's larger-budget runs as in section 6.
 | `--recipe best --tokdrop 0.0625:0.7` | 1 | 2.587 | 1.42x (no gain) |
 | `--recipe best --seq_warmup 64:0.3` | 2 | 2.572 +- 0.001 | 1.47x |
 | `--recipe best --grow 3:0.25,6:0.75` | 2 | 2.551 +- 0.007 | 1.55x |
-<!-- COMBO_ROW -->
+| `--recipe best --grow 3:0.25,6:0.75 --seq_warmup 64:0.3` | 2 | 2.546 +- 0.003 | 1.58x |
+
+The last row has all three at once. It is 0.005 below depth growth on the recipe,
+which is inside that row's seed spread (0.007): the sequence-length warm-up, worth
+0.017 on the recipe by itself, adds no measurable gain once depth growth is used.
 
 Token dropping substitutes for Zoom rather than adding to it: with QK-norm but without
 Zoom it reaches 2.593 (1 seed), about the same as `--recipe best`. Depth growth copies

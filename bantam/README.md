@@ -291,6 +291,8 @@ seeds each unless noted; same 5.8M-parameter TinyStories protocol as above):
 
 Depth growth on top of `--recipe best` reached validation loss 2.551 (2 seeds) against
 2.589 for `--recipe best` and 2.737 for the plain baseline, at the same model FLOPs.
+Adding the sequence-length warm-up to that gave 2.546 (1.58x, 2 seeds), which is inside
+the seed spread of growth on the recipe: the three do not all add up.
 These gains are from one small model on a CPU and may shrink at larger scale; each
 technique's own limits are in its METHOD section.
 

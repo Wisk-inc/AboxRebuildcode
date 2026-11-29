@@ -213,7 +213,9 @@ PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
   the new blocks. Code in `bantamtrain/grow.py`; see docs/METHOD.md §21. Measured on
   the 5.8M-parameter TinyStories protocol (CPU, 2 seeds each): `--grow 3:0.25,6:0.75`
   2.664 ± 0.010 vs 2.737 ± 0.012 for the Muon baseline (1.18x compute to match), and
-  with `--recipe best` 2.551 ± 0.007 vs 2.589 ± 0.006 (1.55x vs 1.41x).
+  with `--recipe best` 2.551 ± 0.007 vs 2.589 ± 0.006 (1.55x vs 1.41x). With
+  `--seq_warmup 64:0.3` on top of both: 2.546 ± 0.003 (1.58x), inside the seed spread of
+  the previous, so the warm-up adds nothing measurable there.
 
 ## [0.3.0] - 2026-11-26
 
