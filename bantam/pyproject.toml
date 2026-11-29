@@ -42,3 +42,6 @@ version = { attr = "bantamtrain.__version__" }
 
 [tool.setuptools.packages.find]
 include = ["bantamtrain*"]
+
+[tool.setuptools.package-data]
+"bantamtrain.compress" = ["catalog.json"]      # the model catalog of `bantam models`

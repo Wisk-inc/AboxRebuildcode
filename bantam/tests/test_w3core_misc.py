@@ -113,6 +113,6 @@ def test_user_visible_strings_match_the_docs():
     smoke = open(os.path.join(ROOT, "experiments", "gpu_smoke.sh")).read()
     assert "4:0.35,2:0.25,1:0.4" not in smoke and "--recipe best" in smoke
     assert "more steps per wall-clock second" not in smoke
-    assert bantamtrain.__version__ == "0.3.0"
+    assert bantamtrain.__version__.split(".")[:2] == ["0", "4"]
     toml = open(os.path.join(ROOT, "pyproject.toml")).read()
     assert "faster and cheaper" not in toml

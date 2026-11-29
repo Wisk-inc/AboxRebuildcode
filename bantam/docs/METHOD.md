@@ -1615,9 +1615,11 @@ next to it, and between its checkpoints the delta saved 0-9 %.
 | Random layerwise token dropping | `bantamtrain/tokdrop.py` |
 | Progressive depth growth | `bantamtrain/grow.py` |
 | Low-bit formats (c4/c3/c2), bit packing | `bantamtrain/qweights.py` |
-| Calibrated quantization, recovery, compressed directories | `bantamtrain/compress/{gptq,pipeline,recover,store}.py` |
-| MoE calibration, expert pager, cache-aware router | `bantamtrain/compress/moe.py` |
-| MXFP4, single-tensor hub reads, placement planner | `bantamtrain/compress/{mxfp4,remote,plan}.py` |
+| Calibrated quantization, recovery, compressed directories, the header check | `bantamtrain/compress/{gptq,pipeline,recover,store}.py` |
+| Experts: layouts, per-expert calibration, one at a time, pager, cache-aware router | `bantamtrain/compress/moe.py` |
+| Release formats: FP8 / E8M0, MXFP4 / FP4, int4 pack-quantized | `bantamtrain/compress/{fp8,mxfp4,packq}.py` |
+| Ranged hub reads, placement planner, model catalog | `bantamtrain/compress/{remote,plan,catalog}.py` |
+| `bantam quantize`, `fit`, `models`, `eval` | `bantamtrain/cli/{quantize,fit,models,eval}.py` |
 
 ---
 

@@ -946,7 +946,12 @@ python experiments/plot_published.py runs/compare.json --png runs/compare.png
 bantam/
   bantamtrain/              the package (what pip installs)
     cli/                    one module per command: pretrain, weather, prepare_text, pack_text,
-                            prepare_era5, pack_era5, generate, chat, doctor; recipes (--recipe)
+                            prepare_era5, pack_era5, generate, chat, quantize, fit, models, eval,
+                            doctor; recipes (--recipe)
+    compress/               large models: gptq (calibrated quantization), pipeline and recover (block
+                            by block), store (compressed directories, the header check), moe (experts:
+                            layouts, one at a time, paging), fp8 / mxfp4 / packq (release formats),
+                            remote (ranged reads), plan and catalog (what fits where)
     finetune.py             bantam finetune: LoRA / QLoRA / DoRA / full SFT of HF causal LMs
     memory.py               bantam memory: the memory and time estimator
     models/gpt.py           ZoomGPT: RoPE, tied head, QK-norm, ReLU², softcap, KV-cache generate
@@ -955,14 +960,16 @@ bantam/
     optim.py                Muon (quintic / Polar Express), low-memory AdamW, build_optimizer
     lowmem.py               8-bit blockwise state, bf16 stochastic rounding
     lora.py                 LoRA / DoRA adapters, merging, PEFT save and load
-    qweights.py             int8 / int4 / NF4 weight-only layers, low-RAM quantized loading
+    qweights.py             int8 / int4 / NF4 and 4- / 3- / 2-bit codebook weight layers, low-RAM
+                            quantized loading
     weightpack.py           compressed checkpoint files (fp32 / bf16 / int8 / int4)
     losses.py               chunked cross-entropy
     device.py               CPU flush-to-zero, AMP, TF32, compile, batch finder, duty limiter
     data/                   TokPack token store, MinHash dedup, GridPack weather store
   llm/, weather/            old entry points: llm/train.py = bantam pretrain, and so on
   experiments/              run_queue.py, queues/, summarize.py, plots, compare_published.py,
-                            race_finetune.py
+                            race_finetune.py; compress_eval.py, moe_paging.py, lazy_remote.py,
+                            k3_probe.py, build_catalog.py, fit_table.py
   tests/                    pytest suite (CPU)
   results/                  the JSON log of every run, SUMMARY.md, plots/
   docs/                     METHOD, GUIDE, CLI, COMPARISON, SCOREBOARD_5B
