@@ -54,18 +54,21 @@ def main(argv=None):
             return 2
     if args.describe_out:
         json.dump(desc, open(args.describe_out, "w"), indent=1)
-    kw = dict(vram_gb=args.vram_gb, ram_gb=args.ram_gb, trunk_bits=args.trunk_bits,
-              disk_bits=args.disk_bits, reserve_gb=args.reserve_gb, nvme_gbps=args.nvme_gbps,
-              ram_to_gpu_gbps=args.ram_to_gpu_gbps, hit_rate=args.hit_rate, bits=args.bits)
-    widths = [args.expert_bits] + ([3.125, 2.125] if args.sweep and desc["routed_params"] else [])
-    plans = [P.plan(desc, expert_bits=b, **kw) for b in dict.fromkeys(widths)]
     check = None
     if args.check and not os.path.isfile(args.model):
         from ..compress.store import check_source
         try:
             check = check_source(args.model)
+            desc = P.refine(desc, check)            # the architecture's own trunk / experts split
+            if args.describe_out:
+                json.dump(desc, open(args.describe_out, "w"), indent=1)
         except Exception as e:                      # noqa: BLE001 - no class for it, remote code, ...
             check = {"ok": False, "error": f"{type(e).__name__}: {str(e)[:300]}"}
+    kw = dict(vram_gb=args.vram_gb, ram_gb=args.ram_gb, trunk_bits=args.trunk_bits,
+              disk_bits=args.disk_bits, reserve_gb=args.reserve_gb, nvme_gbps=args.nvme_gbps,
+              ram_to_gpu_gbps=args.ram_to_gpu_gbps, hit_rate=args.hit_rate, bits=args.bits)
+    widths = [args.expert_bits] + ([3.125, 2.125] if args.sweep and desc["routed_params"] else [])
+    plans = [P.plan(desc, expert_bits=b, **kw) for b in dict.fromkeys(widths)]
     if args.json:
         sg = P.suggest(desc, args.vram_gb, args.ram_gb, args.reserve_gb)
         print(json.dumps({"describe": desc, "plans": plans, "suggestion": sg,

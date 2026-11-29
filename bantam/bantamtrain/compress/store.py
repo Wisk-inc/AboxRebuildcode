@@ -480,7 +480,21 @@ def check_source(src, dtype=torch.float32, **hub_kw):
             "missing": missing, "mismatched": mismatched, "unused": unused, "unused_params": unused_params,
             "blocks": len(blocks), "expert_modules": len(experts),
             "experts": sum(lay.E for lay in lays.values()), "lazy": lazy,
-            "model_class": type(model).__name__}
+            "model_class": type(model).__name__, **expert_split(model)}
+
+
+def expert_split(model):
+    """The routed experts as the architecture has them: {"routed_params", "moe_layers",
+    "experts_per_layer", "expert_params"}. The planner reads this split off tensor names;
+    names stored in an older layout do not show it (Granite-MoE), the class does."""
+    from .moe import find_experts, layout
+    routed, counts = 0, []
+    for m in find_experts(model).values():
+        lay = layout(m)
+        routed += sum(getattr(m, n).numel() for n in (lay.first, lay.second, *lay.biases.values()))
+        counts.append(lay.E)
+    return {"routed_params": routed, "moe_layers": len(counts), "experts_per_layer": max(counts, default=0),
+            "expert_params": routed / sum(counts) if counts else 0}
 
 
 def _numel(shape):

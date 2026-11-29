@@ -943,3 +943,35 @@ def test_catalog_short_names_resolve_to_hub_ids(tmp_path, capsys, monkeypatch):
     assert catalog.resolve("deepseek-v3", quiet=True) == "deepseek-v3"
     assert bantam(["models", "--resolve", "qwen3-235b-a22b"]) == 0
     assert capsys.readouterr().out.strip() == "Qwen/Qwen3-235B-A22B"
+
+
+def test_the_architecture_s_expert_split_overrides_tensor_names(tmp_path):
+    """Granite-MoE stores its experts under names that do not say so; the class knows."""
+    m, _ = build("granitemoe")
+    m.save_pretrained(tmp_path / "src")
+    by_name = plan.describe(str(tmp_path / "src"))
+    check = S.check_source(str(tmp_path / "src"))
+    lay = [moe.layout(e) for e in moe.find_experts(m).values()]
+    routed = sum(getattr(e, x).numel() for e in moe.find_experts(m).values() for x in ("gate_up_proj", "down_proj"))
+    assert check["routed_params"] == routed and check["moe_layers"] == 2 and check["experts_per_layer"] == lay[0].E
+    d = plan.refine(by_name, check)
+    assert d["routed_params"] == routed and d["trunk_params"] == check["parameters"] - routed
+    assert d["moe_layers"] == 2 and d["experts_per_layer"] == 6 and d["split_from"] == "architecture"
+    assert d["active_params"] == d["trunk_params"] + routed / 12 * 2 * 2          # top_k 2 in each of 2 layers
+    assert d["active_params"] < check["parameters"]
+    # nothing to fix: the same object comes back; a failed check changes nothing
+    m2, _ = build("deepseek_v3")
+    m2.save_pretrained(tmp_path / "v3")
+    d2 = plan.describe(str(tmp_path / "v3"))
+    assert plan.refine(d2, S.check_source(str(tmp_path / "v3"))) is d2
+    assert plan.refine(by_name, {"ok": False}) is by_name and plan.refine(by_name, None) is by_name
+
+
+def test_fit_check_uses_the_architecture_s_split(tmp_path, capsys):
+    m, _ = build("granitemoe")
+    m.save_pretrained(tmp_path / "src")
+    assert bantam(["fit", "--model", str(tmp_path / "src"), "--check", "1", "--vram_gb", "1", "--reserve_gb", "0",
+                   "--json"]) == 0
+    out = json.loads(capsys.readouterr().out)
+    assert out["describe"]["routed_params"] == out["check"]["routed_params"] > 0
+    assert out["plans"][0]["kind"] == "moe"

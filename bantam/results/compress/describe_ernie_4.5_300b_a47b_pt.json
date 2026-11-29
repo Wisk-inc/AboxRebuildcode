@@ -2,16 +2,17 @@
  "name": "baidu/ERNIE-4.5-300B-A47B-PT",
  "model_type": "ernie4_5_moe",
  "params": 300474051776,
- "trunk_params": 12979678400,
+ "trunk_params": 11989789888,
  "routed_params": 287494373376,
- "aux_params": 0,
+ "aux_params": 989888512,
  "moe_layers": 51,
  "experts_per_layer": 64,
  "expert_params": 88080384.0,
  "top_k": 8,
- "active_params": 48916475072.0,
+ "active_params": 47926586560.0,
  "stored_bytes": 601001587456,
  "routed_stored_bits": 16.0,
  "trunk_stored_bits": 16.032964702114654,
- "tensors": 10242
+ "tensors": 10242,
+ "split_from": "architecture"
 }

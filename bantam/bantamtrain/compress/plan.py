@@ -128,6 +128,28 @@ def describe_shapes(shapes, config=None, name="", bantam_modules=None):
             "tensors": len(shapes)}
 
 
+def refine(desc, check):
+    """`desc` with the trunk / routed-experts split of the architecture itself (a passed
+    store.check_source result) where it differs from the one read off tensor names:
+    checkpoints in an older naming do not show their experts, and tensors the class
+    ignores are not part of the model. Returns desc unchanged when there is nothing to fix."""
+    if not check or not check.get("ok") or "routed_params" not in check:
+        return desc
+    routed, total = check["routed_params"], check["parameters"]
+    same = abs(desc["routed_params"] - routed) <= 1e-3 * max(routed, 1) and \
+        abs(desc["trunk_params"] + desc["routed_params"] - total) <= 1e-3 * total
+    if same:
+        return desc
+    d = dict(desc)
+    d.update(trunk_params=total - routed, routed_params=routed, aux_params=desc["params"] - total,
+             moe_layers=check["moe_layers"], experts_per_layer=check["experts_per_layer"],
+             expert_params=check["expert_params"], split_from="architecture")
+    d["active_params"] = d["trunk_params"] + d["expert_params"] * d["top_k"] * d["moe_layers"]
+    if not routed:
+        d["routed_stored_bits"] = None
+    return d
+
+
 def describe(model, token=None, ck=None):
     """Description of a hub repository or a local directory of .safetensors shards.
     ck: an open remote.RemoteCheckpoint of the repository (its headers are then reused)."""

@@ -34,7 +34,11 @@
    "experts": 23424,
    "lazy": true,
    "model_class": "DeepseekV4ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 1547396186112,
+   "moe_layers": 61,
+   "experts_per_layer": 384,
+   "expert_params": 66060288.0
   }
  },
  {
@@ -72,7 +76,11 @@
    "experts": 11008,
    "lazy": true,
    "model_class": "DeepseekV4ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 277025390592,
+   "moe_layers": 43,
+   "experts_per_layer": 256,
+   "expert_params": 25165824.0
   }
  },
  {
@@ -110,7 +118,11 @@
    "experts": 14848,
    "lazy": true,
    "model_class": "DeepseekV32ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 653908770816,
+   "moe_layers": 58,
+   "experts_per_layer": 256,
+   "expert_params": 44040192.0
   }
  },
  {
@@ -148,7 +160,11 @@
    "experts": 14848,
    "lazy": true,
    "model_class": "DeepseekV3ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 653908770816,
+   "moe_layers": 58,
+   "experts_per_layer": 256,
+   "expert_params": 44040192.0
   }
  },
  {
@@ -186,7 +202,11 @@
    "experts": 14848,
    "lazy": true,
    "model_class": "DeepseekV3ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 653908770816,
+   "moe_layers": 58,
+   "experts_per_layer": 256,
+   "expert_params": 44040192.0
   }
  },
  {
@@ -224,7 +244,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "Qwen2ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {
@@ -262,7 +286,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "Qwen2ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {
@@ -325,7 +353,11 @@
    "experts": 23040,
    "lazy": true,
    "model_class": "DeepseekV3ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 1014686023680,
+   "moe_layers": 60,
+   "experts_per_layer": 384,
+   "expert_params": 44040192.0
   }
  },
  {
@@ -363,7 +395,11 @@
    "experts": 23040,
    "lazy": true,
    "model_class": "DeepseekV3ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 1014686023680,
+   "moe_layers": 60,
+   "experts_per_layer": 384,
+   "expert_params": 44040192.0
   }
  },
  {
@@ -401,7 +437,11 @@
    "experts": 6656,
    "lazy": true,
    "model_class": "KimiLinearForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 47110422528,
+   "moe_layers": 26,
+   "experts_per_layer": 256,
+   "expert_params": 7077888.0
   }
  },
  {
@@ -439,7 +479,11 @@
    "experts": 1664,
    "lazy": true,
    "model_class": "DeepseekV3ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 14394851328,
+   "moe_layers": 26,
+   "experts_per_layer": 64,
+   "expert_params": 8650752.0
   }
  },
  {
@@ -477,7 +521,11 @@
    "experts": 12032,
    "lazy": true,
    "model_class": "Qwen3MoeForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 227096395776,
+   "moe_layers": 94,
+   "experts_per_layer": 128,
+   "expert_params": 18874368.0
   }
  },
  {
@@ -515,7 +563,11 @@
    "experts": 6144,
    "lazy": true,
    "model_class": "Qwen3MoeForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 28991029248,
+   "moe_layers": 48,
+   "experts_per_layer": 128,
+   "expert_params": 4718592.0
   }
  },
  {
@@ -553,7 +605,11 @@
    "experts": 6144,
    "lazy": true,
    "model_class": "Qwen3MoeForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 28991029248,
+   "moe_layers": 48,
+   "experts_per_layer": 128,
+   "expert_params": 4718592.0
   }
  },
  {
@@ -591,7 +647,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "Qwen3ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {
@@ -629,7 +689,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "Qwen3ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {
@@ -667,7 +731,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "Qwen3ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {
@@ -681,18 +749,19 @@
    "name": "Qwen/Qwen3-Next-80B-A3B-Instruct",
    "model_type": "qwen3_next",
    "params": 81324862720,
-   "trunk_params": 2404838656,
-   "routed_params": 78920024064,
-   "aux_params": 0,
+   "trunk_params": 2364979968,
+   "routed_params": 77309411328,
+   "aux_params": 1650471424,
    "moe_layers": 48,
    "experts_per_layer": 512,
-   "expert_params": 3211264.0,
+   "expert_params": 3145728.0,
    "top_k": 10,
-   "active_params": 3946245376.0,
+   "active_params": 3874929408.0,
    "stored_bytes": 162649725440,
    "routed_stored_bits": 16.0,
    "trunk_stored_bits": 16.0,
-   "tensors": 75944
+   "tensors": 75944,
+   "split_from": "architecture"
   },
   "check": {
    "ok": true,
@@ -705,7 +774,11 @@
    "experts": 24576,
    "lazy": true,
    "model_class": "Qwen3NextForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 77309411328,
+   "moe_layers": 48,
+   "experts_per_layer": 512,
+   "expert_params": 3145728.0
   }
  },
  {
@@ -743,7 +816,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "Qwen2ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {
@@ -781,7 +858,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "Qwen2ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {
@@ -819,7 +900,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "Qwen2ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {
@@ -857,7 +942,11 @@
    "experts": 4608,
    "lazy": true,
    "model_class": "GptOssForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 114701598720,
+   "moe_layers": 36,
+   "experts_per_layer": 128,
+   "expert_params": 24891840.0
   }
  },
  {
@@ -895,7 +984,11 @@
    "experts": 768,
    "lazy": true,
    "model_class": "GptOssForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 19116933120,
+   "moe_layers": 24,
+   "experts_per_layer": 32,
+   "expert_params": 24891840.0
   }
  },
  {
@@ -933,7 +1026,11 @@
    "experts": 19200,
    "lazy": true,
    "model_class": "GlmMoeDsaForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 724775731200,
+   "moe_layers": 75,
+   "experts_per_layer": 256,
+   "expert_params": 37748736.0
   }
  },
  {
@@ -971,7 +1068,11 @@
    "experts": 14240,
    "lazy": true,
    "model_class": "Glm4MoeForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 335963750400,
+   "moe_layers": 89,
+   "experts_per_layer": 160,
+   "expert_params": 23592960.0
   }
  },
  {
@@ -1009,7 +1110,11 @@
    "experts": 14240,
    "lazy": true,
    "model_class": "Glm4MoeForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 335963750400,
+   "moe_layers": 89,
+   "experts_per_layer": 160,
+   "expert_params": 23592960.0
   }
  },
  {
@@ -1047,7 +1152,11 @@
    "experts": 5760,
    "lazy": true,
    "model_class": "Glm4MoeForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 99656663040,
+   "moe_layers": 45,
+   "experts_per_layer": 128,
+   "expert_params": 17301504.0
   }
  },
  {
@@ -1061,18 +1170,19 @@
    "name": "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16",
    "model_type": "nemotron_h",
    "params": 560524603904,
-   "trunk_params": 34391110144,
-   "routed_params": 526133493760,
-   "aux_params": 0,
+   "trunk_params": 33912918016,
+   "routed_params": 515396075520,
+   "aux_params": 11215610368,
    "moe_layers": 48,
    "experts_per_layer": 512,
-   "expert_params": 21408426.666666668,
+   "expert_params": 20971520.0,
    "top_k": 22,
-   "active_params": 56998408704.0,
+   "active_params": 56058843136.0,
    "stored_bytes": 1121049257984,
    "routed_stored_bits": 16.0,
    "trunk_stored_bits": 16.00001167185352,
-   "tensors": 51023
+   "tensors": 51023,
+   "split_from": "architecture"
   },
   "check": {
    "ok": true,
@@ -1085,7 +1195,11 @@
    "experts": 24576,
    "lazy": true,
    "model_class": "NemotronHForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 515396075520,
+   "moe_layers": 48,
+   "experts_per_layer": 512,
+   "expert_params": 20971520.0
   }
  },
  {
@@ -1099,18 +1213,19 @@
    "name": "nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16",
    "model_type": "nemotron_h",
    "params": 123611033088,
-   "trunk_params": 8049569280,
-   "routed_params": 115561463808,
-   "aux_params": 0,
+   "trunk_params": 7925816320,
+   "routed_params": 112742891520,
+   "aux_params": 2942325248,
    "moe_layers": 40,
    "experts_per_layer": 512,
-   "expert_params": 5642649.6,
+   "expert_params": 5505024.0,
    "top_k": 22,
-   "active_params": 13015100928.0,
+   "active_params": 12770237440.0,
    "stored_bytes": 247222108160,
    "routed_stored_bits": 16.0,
    "trunk_stored_bits": 16.00004172546236,
-   "tensors": 42683
+   "tensors": 42683,
+   "split_from": "architecture"
   },
   "check": {
    "ok": true,
@@ -1123,7 +1238,11 @@
    "experts": 20480,
    "lazy": true,
    "model_class": "NemotronHForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 112742891520,
+   "moe_layers": 40,
+   "experts_per_layer": 512,
+   "expert_params": 5505024.0
   }
  },
  {
@@ -1161,7 +1280,11 @@
    "experts": 15872,
    "lazy": true,
    "model_class": "MiniMaxM2ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 224680476672,
+   "moe_layers": 62,
+   "experts_per_layer": 256,
+   "expert_params": 14155776.0
   }
  },
  {
@@ -1199,7 +1322,11 @@
    "experts": 15872,
    "lazy": true,
    "model_class": "MiniMaxM2ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 224680476672,
+   "moe_layers": 62,
+   "experts_per_layer": 256,
+   "expert_params": 14155776.0
   }
  },
  {
@@ -1237,7 +1364,11 @@
    "experts": 2048,
    "lazy": true,
    "model_class": "HunYuanMoEV1ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 77309411328,
+   "moe_layers": 32,
+   "experts_per_layer": 64,
+   "expert_params": 37748736.0
   }
  },
  {
@@ -1251,18 +1382,19 @@
    "name": "baidu/ERNIE-4.5-300B-A47B-PT",
    "model_type": "ernie4_5_moe",
    "params": 300474051776,
-   "trunk_params": 12979678400,
+   "trunk_params": 11989789888,
    "routed_params": 287494373376,
-   "aux_params": 0,
+   "aux_params": 989888512,
    "moe_layers": 51,
    "experts_per_layer": 64,
    "expert_params": 88080384.0,
    "top_k": 8,
-   "active_params": 48916475072.0,
+   "active_params": 47926586560.0,
    "stored_bytes": 601001587456,
    "routed_stored_bits": 16.0,
    "trunk_stored_bits": 16.032964702114654,
-   "tensors": 10242
+   "tensors": 10242,
+   "split_from": "architecture"
   },
   "check": {
    "ok": true,
@@ -1275,7 +1407,11 @@
    "experts": 3264,
    "lazy": true,
    "model_class": "Ernie4_5_MoeForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 287494373376,
+   "moe_layers": 51,
+   "experts_per_layer": 64,
+   "expert_params": 88080384.0
   }
  },
  {
@@ -1313,7 +1449,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "GraniteForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {
@@ -1327,18 +1467,19 @@
    "name": "ibm-granite/granite-3.1-1b-a400m-base",
    "model_type": "granitemoe",
    "params": 1334625280,
-   "trunk_params": 1334625280,
-   "routed_params": 0,
+   "trunk_params": 126665728,
+   "routed_params": 1207959552,
    "aux_params": 0,
-   "moe_layers": 0,
-   "experts_per_layer": 0,
-   "expert_params": 0,
+   "moe_layers": 24,
+   "experts_per_layer": 32,
+   "expert_params": 1572864.0,
    "top_k": 8,
-   "active_params": 1334625280,
+   "active_params": 428655616.0,
    "stored_bytes": 2669250560,
    "routed_stored_bits": null,
    "trunk_stored_bits": 16.0,
-   "tensors": 218
+   "tensors": 218,
+   "split_from": "architecture"
   },
   "check": {
    "ok": true,
@@ -1351,7 +1492,11 @@
    "experts": 768,
    "lazy": true,
    "model_class": "GraniteMoeForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 1207959552,
+   "moe_layers": 24,
+   "experts_per_layer": 32,
+   "expert_params": 1572864.0
   }
  },
  {
@@ -1365,18 +1510,19 @@
    "name": "ibm-granite/granite-3.1-3b-a800m-base",
    "model_type": "granitemoe",
    "params": 3298788864,
-   "trunk_params": 3298788864,
-   "routed_params": 0,
+   "trunk_params": 278889984,
+   "routed_params": 3019898880,
    "aux_params": 0,
-   "moe_layers": 0,
-   "experts_per_layer": 0,
-   "expert_params": 0,
+   "moe_layers": 32,
+   "experts_per_layer": 40,
+   "expert_params": 2359296.0,
    "top_k": 8,
-   "active_params": 3298788864,
+   "active_params": 882869760.0,
    "stored_bytes": 6597577728,
    "routed_stored_bits": null,
    "trunk_stored_bits": 16.0,
-   "tensors": 290
+   "tensors": 290,
+   "split_from": "architecture"
   },
   "check": {
    "ok": true,
@@ -1389,7 +1535,11 @@
    "experts": 1280,
    "lazy": true,
    "model_class": "GraniteMoeForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 3019898880,
+   "moe_layers": 32,
+   "experts_per_layer": 40,
+   "expert_params": 2359296.0
   }
  },
  {
@@ -1427,7 +1577,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "Phi3ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {
@@ -1465,7 +1619,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "Phi3ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {
@@ -1503,7 +1661,11 @@
    "experts": 512,
    "lazy": true,
    "model_class": "PhimoeForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 40265318400,
+   "moe_layers": 32,
+   "experts_per_layer": 16,
+   "expert_params": 78643200.0
   }
  },
  {
@@ -1541,7 +1703,11 @@
    "experts": 1024,
    "lazy": true,
    "model_class": "OlmoeForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 6442450944,
+   "moe_layers": 16,
+   "experts_per_layer": 64,
+   "expert_params": 6291456.0
   }
  },
  {
@@ -1579,7 +1745,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "Olmo3ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {
@@ -1617,7 +1787,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "SmolLM3ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {
@@ -1655,7 +1829,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "LlamaForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {
@@ -1693,7 +1871,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "LlamaForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {
@@ -1735,7 +1917,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "LlamaForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {
@@ -1773,7 +1959,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "MistralForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {
@@ -1811,7 +2001,11 @@
    "experts": 256,
    "lazy": true,
    "model_class": "MixtralForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 45097156608,
+   "moe_layers": 32,
+   "experts_per_layer": 8,
+   "expert_params": 176160768.0
   }
  },
  {
@@ -1849,7 +2043,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "MistralForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {
@@ -1891,7 +2089,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "Gemma3ForConditionalGeneration",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {
@@ -1929,7 +2131,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "Gemma2ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {
@@ -1967,7 +2173,11 @@
    "experts": 0,
    "lazy": false,
    "model_class": "Exaone4ForCausalLM",
-   "examples": []
+   "examples": [],
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0
   }
  },
  {

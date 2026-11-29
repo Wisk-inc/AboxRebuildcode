@@ -113,6 +113,7 @@ def entry(repo, token=None, check=True):
     if check and _native(e["model_type"], ALIASES):
         try:
             r = check_source(repo, ck=ck, token=token)
+            e["describe"] = desc = P.refine(desc, r)
             e["check"] = {"ok": r["ok"], "parameters": r["parameters"], "missing": len(r["missing"]),
                           "mismatched": len(r["mismatched"]), "unused_tensors": len(r["unused"]),
                           "unused_params": r["unused_params"], "blocks": r["blocks"], "experts": r["experts"],
