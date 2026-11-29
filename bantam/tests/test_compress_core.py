@@ -265,6 +265,36 @@ def test_recovery_lowers_the_block_error(batches):
     assert any(last < 0.98 * first for first, last in pairs)
 
 
+def test_the_token_loss_counts_every_position_the_same(batches):
+    """"token": a position's squared error over its own squared norm, so one position with
+    a residual 100 times the others' does not make up the whole loss as it does in a
+    plain mean squared error; and the recovery step runs on it."""
+    from bantamtrain.compress.recover import output_error
+    torch.manual_seed(0)
+    ref = torch.randn(2, 6, 16)
+    ref[0, 0] *= 100.0                                   # one massive position
+    out = ref * 1.01                                     # 1 % off everywhere
+    assert float(output_error(out, ref, "token")) == pytest.approx(1e-4, rel=1e-3)
+    scale = float((ref ** 2).mean())
+    assert float(output_error(out, ref, "mse", scale)) == pytest.approx(1e-4, rel=1e-3)
+    out = ref.clone()
+    out[0, 0] *= 1.01                                    # only the massive position is off: nearly all of the mse,
+    assert float(output_error(out, ref, "mse", scale)) > 0.9e-4
+    assert float(output_error(out, ref, "token")) == pytest.approx(1e-4 / 12, rel=1e-3)    # one position of twelve
+    out = ref.clone()
+    out[1] *= 1.1                                        # six ordinary positions 10 % off: invisible to the mse
+    assert float(output_error(out, ref, "mse", scale)) < 2e-5
+    assert float(output_error(out, ref, "token")) == pytest.approx(0.01 / 2, rel=1e-3)
+    m = tiny("llama")
+    msgs = []
+    spec = P.Spec(bits=2, min_numel=1024, recover=30, recover_lr=3e-3, recover_loss="token")
+    P.compress(m, batches, spec, log=msgs.append,
+               recover_fn=lambda *a, **k: msgs.append(recover_block(*a, **k)))
+    pairs = [t for t in msgs if isinstance(t, tuple)]
+    assert len(pairs) == 3 and all(last <= first for first, last in pairs)
+    assert any(last < 0.98 * first for first, last in pairs)
+
+
 # ------------------------------------------------------------------ MXFP4
 def test_mxfp4_round_trip_and_bits():
     torch.manual_seed(0)

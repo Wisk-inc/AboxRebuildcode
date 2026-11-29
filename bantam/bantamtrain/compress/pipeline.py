@@ -39,7 +39,9 @@ class Spec:
     """bits: code width (2, 3 or 4) for the linear layers inside the decoder blocks.
     rules: [(regex on the module's full name, bits or None)], first match wins (None keeps
     the layer in float). method: "gptq", "aware" (error-weighted scales, no feedback) or
-    "rtn". rank: low-rank correction rank (0 = off). recover: block distillation steps.
+    "rtn". rank: low-rank correction rank (0 = off). recover: block distillation steps;
+    recover_loss: "mse", or "token" (every position's squared error over its own squared
+    norm, see compress.recover).
     expert_stats: "full" (a Hessian per expert) or "shared" (one per MoE layer plus
     per-expert diagonals: far less memory for layers with hundreds of experts)."""
     bits: int = 4
@@ -52,6 +54,7 @@ class Spec:
     expert_stats: str = "full"
     recover: int = 0
     recover_lr: float = 1e-3
+    recover_loss: str = "mse"
     min_numel: int = 4096
     rules: list = field(default_factory=list)
 

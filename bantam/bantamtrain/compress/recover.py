@@ -50,12 +50,28 @@ class TunedLinear(nn.Module):
         return F.linear(x, self.weight(), self.bias)
 
 
+def output_error(out, ref, kind="mse", scale=1.0):
+    """The distillation loss of one batch of block outputs (.., positions, width).
+
+    "mse": mean squared error over `scale` (the mean square of the float outputs).
+    "token": every position counts the same, as its squared error over its own squared
+    norm. What reads a block's output reads it through a norm layer, so a position's
+    relative error is what the next block sees; and in many models a few positions carry
+    a residual a hundred times larger than the rest from some layer on ("massive
+    activations", Sun et al. 2024, https://arxiv.org/abs/2402.17762), which then make up
+    nearly all of a plain mean squared error."""
+    if kind == "token":
+        d = (out - ref).float().pow(2).sum(-1)
+        return (d / ref.float().pow(2).sum(-1).clamp_min(1e-20)).mean()
+    return F.mse_loss(out, ref) / scale
+
+
 def recover_block(block, layers, calls, fp_out, spec, log=None):
     """layers: {name: (float module holding the fake-quantized weight, state entry)}.
     Trains for spec.recover steps, one calibration batch per step in turn (`calls`: the
     quantized prefix's activations) against `fp_out`; writes the tuned scales / codebook /
     low-rank factors back into the entries and the float modules. Returns the block's
-    relative error on the whole calibration set (before, after)."""
+    loss (spec.recover_loss, see output_error) on the whole calibration set (before, after)."""
     # the block's own 1-D float parameters (norm gains, biases) are stored in float anyway:
     # training them too costs nothing in size
     extra = [p for p in block.parameters() if p.dim() <= 1 and p.is_floating_point()]
@@ -78,13 +94,15 @@ def recover_block(block, layers, calls, fp_out, spec, log=None):
     was_training = block.training
     block.train(False)
 
-    def block_error():                         # relative squared error over every call
+    kind = getattr(spec, "recover_loss", "mse")
+
+    def block_error():                         # the loss over every call
         with torch.no_grad():
             num = 0.0
             for (a, kw), f in zip(calls, fp_out):
                 o = block(*a, **kw)
-                num += float(F.mse_loss(o[0] if isinstance(o, (tuple, list)) else o, f))
-            return num / len(calls) / scale
+                num += float(output_error(o[0] if isinstance(o, (tuple, list)) else o, f, kind, scale))
+            return num / len(calls)
 
     first = block_error()
     start = {n: {k: v.detach().clone() for k, v in t.state_dict().items()} for n, t in tuned.items()}
@@ -93,7 +111,7 @@ def recover_block(block, layers, calls, fp_out, spec, log=None):
             a, kw = calls[step % len(calls)]
             out = block(*a, **kw)
             out = out[0] if isinstance(out, (tuple, list)) else out
-            loss = F.mse_loss(out, fp_out[step % len(calls)]) / scale
+            loss = output_error(out, fp_out[step % len(calls)], kind, scale)
             opt.zero_grad(set_to_none=True)
             loss.backward()
             opt.step()

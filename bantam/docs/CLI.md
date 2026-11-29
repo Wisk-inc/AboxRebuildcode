@@ -286,7 +286,7 @@ data source, or a model or dataset that cannot be loaded fails before `--out` is
 
 | flag | default | meaning |
 |---|---|---|
-| `--model` | required | Hugging Face model id, local directory, or a `bantam quantize` directory (LoRA then trains over the frozen low-bit base; `--quant` does not apply) |
+| `--model` | required | Hugging Face model id, a catalog short name (`bantam models`), local directory, or a `bantam quantize` directory (LoRA then trains over the frozen low-bit base; `--quant` does not apply) |
 | `--dataset ID` | `''` | Hugging Face dataset id |
 | `--config`, `--split` | `''`, `train` | dataset config and split |
 | `--jsonl FILE` | `''` | a local JSONL file instead of `--dataset` |
@@ -716,7 +716,7 @@ tokenizer and chat template when there is one). Needs
 
 | flag | default | meaning |
 |---|---|---|
-| `--model` | required | base model: a Hugging Face id, a local dir, or a `bantam quantize` directory (then `--quant` does not apply) |
+| `--model` | required | base model: a Hugging Face id, a catalog short name (`bantam models`), a local dir, or a `bantam quantize` directory (then `--quant` does not apply) |
 | `--adapter` | `''` | a `bantam finetune` output dir, an `adapter.pt`, or a PEFT adapter dir |
 | `--quant` | as in training | quantize the base: `0`, `8`, `4`, `nf4`. Default: the adapter's training run (`adapter_meta.json` or `log.json`), else `0` |
 | `--embed_quant` | as in training | embeddings and output head with `--quant`: `8`, `same`, `none`. Default: the training run's, else `8` |
@@ -763,7 +763,7 @@ class.
 
 | flag | default | meaning |
 |---|---|---|
-| `--model` | required | hub id or local directory with `.safetensors` weights (MXFP4-packed weights are read too) |
+| `--model` | required | hub id, catalog short name, or local directory with `.safetensors` weights (the release formats listed under `bantam models` are decoded as they are read) |
 | `--out` | required | output directory (refused if it already holds a compressed model) |
 | `--bits` | 4 | code width of the linear layers in the decoder blocks: 2, 3 or 4 (2.125, 3.125, 4.125 bits per weight with the scales) |
 | `--rules` | `''` | per-layer widths, `REGEX=2|3|4|fp,...` on the module name, first match wins: `experts=2,self_attn=4`, `lm_head=fp` |
@@ -772,6 +772,7 @@ class.
 | `--block` | 128 | weights per scale |
 | `--rank` | 0 | rank of the low-rank correction stored with each layer (0 = off) |
 | `--recover` | 0 | block-wise distillation steps after each block (0 = off); `--recover_lr` 1e-3 |
+| `--recover_loss` | `mse` | what `--recover` minimizes on a block's output: `mse`, or `token` (every position's squared error over its own squared norm, so a few positions with a very large residual do not make up the whole loss) |
 | `--fit_codebook` | 1 | fit the 2^bits levels to each tensor (0: Gaussian Lloyd-Max levels) |
 | `--expert_stats` | `full` | mixture-of-experts calibration: `full` (a Hessian per expert) or `shared` (one per layer plus per-expert diagonals: far less memory). Experts read one at a time always use `full` |
 | `--lazy_experts` | `auto` | mixture-of-experts: read, quantize and write a block's routed experts one expert at a time, so the peak is one expert instead of one block. `auto`: when a block's experts exceed 1 GiB as floats; `on`; `off`. Not with `--recover` |
@@ -813,7 +814,7 @@ multi-terabyte model is counted in a minute or two. Needs `huggingface_hub` for 
 
 | flag | default | meaning |
 |---|---|---|
-| `--model` | required | hub id, local directory, or a file saved with `--describe_out` |
+| `--model` | required | hub id, catalog short name, local directory, or a file saved with `--describe_out` |
 | `--vram_gb`, `--ram_gb` | 96, 64 | GPU and system memory in GiB |
 | `--bits` | none | one width (bits per weight) for the whole model |
 | `--trunk_bits`, `--expert_bits` | 4.25, 4.25 | bits per weight in memory for everything but the routed experts, and for the routed experts |
@@ -924,7 +925,7 @@ cross-entropy over every position but the first of each window.
 
 | flag | default | meaning |
 |---|---|---|
-| `--model` | required | one or more hub ids, local model dirs or `bantam quantize` directories |
+| `--model` | required | one or more hub ids, catalog short names, local model dirs or `bantam quantize` directories |
 | `--data` | `wikitext` | `wikitext` (WikiText-2, `--split test`), a `.txt` or a `.jsonl` file (`text` field) |
 | `--seq`, `--windows`, `--batch` | 512, 40, 4 | window length, number of windows scored, batch |
 | `--quant`, `--embed_quant` | none | quantize a float model on load, as in `bantam chat` |

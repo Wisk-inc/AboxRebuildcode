@@ -68,6 +68,9 @@ def main(argv=None):
     ap.add_argument("--recover", type=int, default=0,
                     help="block-wise distillation steps after each block (0 = off)")
     ap.add_argument("--recover_lr", type=float, default=1e-3)
+    ap.add_argument("--recover_loss", default="mse", choices=["mse", "token"],
+                    help="what --recover minimizes on a block's output: the mean squared error, or "
+                         "every position's squared error over its own squared norm (token)")
     ap.add_argument("--percdamp", type=float, default=0.01)
     ap.add_argument("--fit_codebook", type=int, default=1, help="1: fit the 2^bits levels to each tensor")
     ap.add_argument("--expert_stats", default="full", choices=["full", "shared"],
@@ -113,7 +116,7 @@ def main(argv=None):
     spec = Spec(bits=args.bits, block=args.block, method=args.method, percdamp=args.percdamp,
                 fit_cb=bool(args.fit_codebook), rank=args.rank, order=args.order,
                 expert_stats=args.expert_stats, recover=args.recover, recover_lr=args.recover_lr,
-                min_numel=args.min_numel, rules=rules)
+                recover_loss=args.recover_loss, min_numel=args.min_numel, rules=rules)
     t0 = time.time()
     print(f"[quantize] {args.model} -> {args.out}: {args.bits}-bit {args.method}"
           + (f", rules {args.rules}" if rules else "")
