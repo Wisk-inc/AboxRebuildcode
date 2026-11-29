@@ -1012,6 +1012,86 @@ Pa) does not fit at all. GridPack instead:
 The error bound `|x̂ − x| ≤ err_frac · diff_std` is checked on every value, in
 float64, when the pack is written. Constant channels round-trip exactly.
 
+### 9.4 GridPack v2: predictive coding (opt-in)
+
+`bantam pack-era5 --format 2` (`gridpack.write(..., version=2)`,
+`bantamtrain/data/gridpack2.py`) writes GridPack v2. v1 stays the default and v1 packs
+still load; the reader detects the format. v2 keeps v1's quantizer, so at the same
+`err_frac` it stores the same integers and decodes to bit-identical floats: the error
+bound and every error statistic are v1's. Only the lossless coding of the integers
+changes. Working in the integer domain is what keeps the bound exact: the prediction
+residuals are coded losslessly, so nothing accumulates (the "prequantization" of
+[cuSZ](https://arxiv.org/abs/2007.09625)).
+
+1. **Prediction.** The first step of each chunk uses the 2-D Lorenzo predictor
+   (Ibarria et al. 2003, as in [SZ](https://arxiv.org/abs/2111.02925)). Each later step
+   is predicted from the previous five by an integer linear predictor with 11 features:
+   the last 6-hour change and its four neighbours, centred gradients and Laplacians of the
+   previous field (a linearised advection), and the changes one and three steps earlier
+   (the diurnal cycle). The weights are a least-squares fit per channel and latitude row
+   on up to 32 chunks, stored in the header in 2.14 fixed point. Encoder and decoder
+   compute the prediction in exact int64 arithmetic, so it is the same on any machine.
+   The residual is then differenced along longitude, and the weights are fitted for
+   that target. `--predictor delta` keeps v1's previous-step prediction instead.
+2. **Zigzag.** v1 stores two's-complement deltas, whose high byte (0x00 or 0xFF)
+   repeats the sign that the low byte already carries. Zigzag puts the sign in the low
+   bit, so small residuals of either sign have a zero high byte.
+3. **Context split.** Each residual goes to one of 15 streams per channel, chosen from
+   values the decoder already has: the chunk's first step, its second step, or one of
+   13 classes of the summed `|residual|` over the 3x3 neighbourhood one step earlier
+   (how volatile that place is right now). Each stream is byte-shuffled and compressed
+   alone with zstd (`min_match 7`, because short matches in near-random residual bytes
+   cost more than literals), so its entropy stage fits one residual distribution.
+4. **Range.** The integers may reach ±2²⁴ (the float32 integer limit) instead of
+   int16, so `--err_frac` can go below v1's limit (about 8e-4 on ERA5).
+
+Random access still decodes one chunk. Measured on ERA5 2010-2018 (13,148 steps, six
+channels, 646 MB float32; `experiments/gridpack2_bench.py`,
+`results/upgrades04/gridpack2.md`):
+
+| `--err_frac` | v1 | v2 (`lpc`) | v2 / v1 |
+|---|---|---|---|
+| 0.001 | 217.4 MB (2.97x vs float32) | 202.1 MB (3.20x) | 0.93 |
+| 0.01 | 171.3 MB (3.77x) | 127.4 MB (5.07x) | 0.74 |
+| 0.02 | 153.0 MB (4.22x) | 106.8 MB (6.05x) | 0.70 |
+| **0.05** (default) | 123.4 MB (5.24x, 6.11 bits/value) | **81.1 MB (7.97x, 4.02 bits/value)** | **0.66** |
+| 0.1 | 103.1 MB (6.27x) | 63.9 MB (10.12x) | 0.62 |
+| 0.2 | 85.2 MB (7.58x) | 49.6 MB (13.02x) | 0.58 |
+| 0.0001 | not possible (int16) | 269.9 MB (2.39x) | |
+
+v1 is at its default zstd level 10 here. At the same level the ratio is about the same: v1
+at level 19 is 119.2 MB (0.68 for v2 at 19, and v1's write takes 150 s), and v2 at level
+10 is 82.7 MB (0.67 of v1 at 10). At 0.05, `--predictor delta` (zigzag, context split and
+the Lorenzo first step, without the fitted predictor) gives 100.5 MB (6.43x): of the 42 MB
+saved, 23 MB come from the coding and 19 MB from the fitted predictor. Every v2 pack
+decodes to exactly v1's floats, and the bound held on every value. The gain shrinks at
+tight bounds, where most of each residual is noise below what a predictor can know.
+
+What it costs: decoding loops over the time steps of a chunk in numpy (each step needs
+the previous one), so reading all 646 MB takes 10.1 s instead of v1's 3.0 s (`delta`:
+5.1 s; one thread, two runs each, spread under 0.3 s). A review rerun measured 10.5 to 11.1 s
+against 2.5 to 2.7 s (4.0x), and 4.3x and 4.7x at err_frac 0.2 and 0.001
+(`results/upgrades04/gridpack2_review.json`). Peak memory of that read is the
+same (742 vs 778 MiB, of which 616 MiB is the output array). Writing takes 37 s at the
+default zstd level 19 (24 s at level 3, 0.9% larger) against 10 to 28 s for v1. Every
+chunk length from 1 to 256 steps is smaller in v2 on this grid
+(`results/upgrades04/gridpack2_chunks.json`). A 6-hour forecaster trained for
+5e12 FLOPs from a v1 pack and from a v2 pack of the same data gets the same losses, to
+the last bit (final validation loss 0.4636 in both, every periodic evaluation and
+training loss equal), as it must, since it reads the same floats; the v2 run's process
+took 8.7 s longer (169 vs 160 s, one run each), about the extra decode time.
+
+Prior art for error-bounded and information-preserving climate compression:
+[SZ3](https://arxiv.org/abs/2111.02925) (Lorenzo, regression and interpolation
+predictors, linear quantization, Huffman + zstd), [ZFP](https://computing.llnl.gov/projects/zfp)
+(block transform), [CliZ](https://par.nsf.gov/servlets/purl/10524971) (climate-specific
+predictors and multi-Huffman coding), and
+[Klöwer et al. 2021](https://www.ncbi.nlm.nih.gov/pmc/articles/PMC10766530/) (bit rounding
+to the real information content, then lossless zstd; a relative, not absolute, error).
+GridPack v2 is a small numpy-only variant of the predictive approach, tuned for a fixed
+per-channel absolute bound and time-chunked random access; it has not been compared with
+those tools on the same data.
+
 ---
 
 ## 10. Weather model: ZoomViT and low-resolution warm-up
@@ -1287,6 +1367,7 @@ A run whose loss becomes non-finite stops at once, writes its log with status
 | Fine-tuning: data, packing, masks, training loop | `bantamtrain/finetune.py` |
 | Pretraining and weather training loops | `bantamtrain/cli/pretrain.py`, `bantamtrain/cli/weather.py` |
 | TokPack, dedup, GridPack | `bantamtrain/data/tokpack.py` (v3 transform: `bantamtrain/data/ctx_codec.py`), `bantamtrain/data/dedup.py`, `bantamtrain/data/gridpack.py` |
+| TokPack, dedup, GridPack | `bantamtrain/data/tokpack.py`, `bantamtrain/data/dedup.py`, `bantamtrain/data/gridpack.py`, `bantamtrain/data/gridpack2.py` (v2 coding) |
 | Runtime (FTZ, precision, batch finder, duty cycle) | `bantamtrain/device.py` |
 | Memory scoreboard | `bantamtrain/memory.py` |
 | Weight files (WeightPack) | `bantamtrain/weightpack.py` |

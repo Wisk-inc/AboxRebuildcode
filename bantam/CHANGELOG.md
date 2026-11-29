@@ -29,6 +29,14 @@ PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
   only the segments they cover: 16 random 260-token windows take 2.8 ms (v2, which still
   decodes whole chunks: ~10 ms). `bantam pretrain` reads its batches through it; the
   tokens are identical for every source.
+- GridPack v2 for weather fields (`bantam pack-era5 --format 2`, `gridpack.write(...,
+  version=2)`; opt-in, v1 stays the default and v1 packs still load). Same quantizer as v1,
+  so the decoded values are bit-identical at the same `--err_frac`; the integers are coded
+  with a fitted linear predictor, a longitude difference, zigzag and context-split zstd
+  streams. ERA5 2010-2018 at `--err_frac 0.05`: 81.1 MB instead of 123.4 MB (7.97x instead
+  of 5.24x vs float32; 0.68x of v1 at the same zstd level 19), decoding 3.4x to 4.7x slower
+  (10-12 s instead of 2.5-3 s for the whole dataset). Integers may exceed int16, so `--err_frac`
+  can go below v1's limit. See docs/METHOD.md §9.4 and results/upgrades04/gridpack2.md.
 
 ## [0.3.0] - 2026-11-26
 

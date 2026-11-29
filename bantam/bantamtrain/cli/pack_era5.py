@@ -1,11 +1,12 @@
 """Pack ERA5 fields.npy into an error-bounded GridPack and report compression.
 
-    bantam pack-era5 --data DIR [--err_frac 0.05]
+    bantam pack-era5 --data DIR [--err_frac 0.05] [--format 2]
 
 Also reports, per channel, the quantization error next to the one-step
 change std and the float16 error, so the bound can be judged against what a
 6 h forecast model can resolve. The pack records the prep_id of DIR/meta.json,
-so a later prepare-era5 into DIR invalidates it.
+so a later prepare-era5 into DIR invalidates it. --format 2 writes GridPack v2: the
+same quantization (bit-identical values) in about 2/3 of the bytes, slower to decode.
 """
 import argparse
 import json
@@ -22,8 +23,18 @@ def main(argv=None):
     ap.add_argument("--data", required=True)
     ap.add_argument("--err_frac", type=float, default=0.05)
     ap.add_argument("--chunk", type=int, default=64)
-    ap.add_argument("--level", type=int, default=10)
+    ap.add_argument("--level", type=int, default=None,
+                    help="zstd level (default 10 for --format 1, 19 for --format 2)")
+    ap.add_argument("--format", type=int, default=1, choices=(1, 2),
+                    help="GridPack format: 1 (default) or 2 (predictive coding, smaller)")
+    ap.add_argument("--predictor", default=None, choices=gridpack.gridpack2.PREDICTORS,
+                    help="format 2 only: lpc (default; fitted linear predictor) or delta (v1's)")
     args = ap.parse_args(argv)
+    if args.predictor is not None and args.format != 2:
+        ap.error("--predictor needs --format 2")
+    args.predictor = args.predictor or "lpc"
+    if args.level is None:
+        args.level = 10 if args.format == 1 else 19
     meta = json.load(open(os.path.join(args.data, "meta.json")))
     x = np.load(os.path.join(args.data, "fields.npy"), mmap_mode="r")
     if "n_total" in meta and x.shape[0] != meta["n_total"]:
@@ -34,10 +45,14 @@ def main(argv=None):
     path = os.path.join(args.data, "fields.gridpack")
     t0 = time.time()
     nbytes, max_err = gridpack.write(path, x, dstd, args.err_frac, args.chunk, args.level,
-                                     extra={"source": {"prep_id": meta.get("prep_id")}})
+                                     extra={"source": {"prep_id": meta.get("prep_id")}},
+                                     version=args.format, predictor=args.predictor)
     wdt = time.time() - t0
     t0 = time.time()
-    y = gridpack.GridPack(path).read_all()
+    gp = gridpack.GridPack(path)
+    y = np.empty_like(x)                  # chunk by chunk: no second copy from concatenate
+    for i in range(gp.h["n_chunks"]):
+        y[i * gp.chunk:(i + 1) * gp.chunk] = gp.read_chunk(i)
     rdt = time.time() - t0
     per = {}
     for i, c in enumerate(meta["channels"]):
@@ -56,6 +71,8 @@ def main(argv=None):
              "write_seconds": wdt, "read_all_seconds": rdt,
              "read_MB_per_s": x.nbytes / 1e6 / max(rdt, 1e-9), "per_channel": per,
              "prep_id": meta.get("prep_id")}
+    if args.format == 2:
+        stats.update({"format": 2, "predictor": args.predictor, "zstd_level": args.level})
     with open(os.path.join(args.data, "pack_stats.json"), "w") as f:
         json.dump(stats, f, indent=1)
     print(json.dumps(stats, indent=1))
