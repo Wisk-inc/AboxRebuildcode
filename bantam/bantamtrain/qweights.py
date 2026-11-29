@@ -353,6 +353,18 @@ def is_conv1d(m):
                for c in type(m).__mro__)
 
 
+def plain_forward(m):
+    """True when the module computes x @ W^T + b exactly as nn.Linear / Conv1D do. A
+    subclass with a forward of its own (DeepSeek-V4's grouped output projection, ...) is
+    quantized in place by _quantize_subclass and keeps that forward: wrappers that assume
+    the plain product (LoRA, the recovery step) must leave it alone."""
+    if is_conv1d(m):
+        return type(m).forward is next(c for c in type(m).__mro__ if c.__name__ == "Conv1D").forward
+    if isinstance(m, QLinear):
+        return True
+    return isinstance(m, nn.Linear) and type(m).forward is nn.Linear.forward
+
+
 class QBase:
     """Quantized weight storage (buffers q, s; codebook cb for 4-bit) shared by QLinear,
     QEmbedding and quantized nn.Linear/nn.Embedding subclasses. `dtype` is the compute
@@ -707,6 +719,8 @@ _ST_DTYPES = {"F64": torch.float64, "F32": torch.float32, "F16": torch.float16,
               "BF16": torch.bfloat16, "I64": torch.int64, "I32": torch.int32, "I16": torch.int16,
               "I8": torch.int8, "U8": torch.uint8, "BOOL": torch.bool,
               "F8_E4M3": torch.float8_e4m3fn, "F8_E5M2": torch.float8_e5m2}
+if hasattr(torch, "float8_e8m0fnu"):               # unsigned power-of-two scales (PyTorch >= 2.7)
+    _ST_DTYPES["F8_E8M0"] = torch.float8_e8m0fnu
 
 
 def iter_safetensors(path):

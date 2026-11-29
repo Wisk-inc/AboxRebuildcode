@@ -7,7 +7,10 @@
 The model is processed one decoder block at a time (the float model is never built):
 each block's linear layers are quantized with GPTQ against calibration text and the
 next block is calibrated on the quantized prefix's outputs. Peak memory is about one
-float block plus the calibration activations. The output directory holds the packed
+float block plus the calibration activations; for a mixture-of-experts model whose
+blocks are themselves too large, the routed experts are streamed one expert at a time
+(--lazy_experts), and --remote 1 reads a hub model by ranged requests without
+downloading it. The output directory holds the packed
 codes (2, 3 or 4 bits per weight plus one scale per 128 weights), the tokenizer and a
 manifest; see docs/METHOD.md, "Compressing large models".
 
@@ -29,15 +32,8 @@ import torch
 
 def read_calibration(tok, source, n, seq, batch, seed):
     """n windows of seq tokens as (batch, seq) id tensors, drawn at random from the text."""
-    if source == "wikitext":
-        from datasets import load_dataset
-        text = "\n\n".join(load_dataset("Salesforce/wikitext", "wikitext-2-raw-v1", split="train")["text"])
-    elif source.endswith(".jsonl"):
-        rows = [json.loads(line) for line in open(source) if line.strip()]
-        text = "\n\n".join(str(r.get("text") or " ".join(str(v) for v in r.values())) for r in rows)
-    else:
-        text = open(source, encoding="utf-8").read()
-    ids = tok(text, return_tensors="pt").input_ids[0]
+    from .eval import read_text
+    ids = tok(read_text(source, "train"), return_tensors="pt").input_ids[0]
     if len(ids) <= seq + 1:
         raise SystemExit(f"bantam quantize: error: the calibration text has only {len(ids)} tokens; "
                          f"--seq {seq} needs more")
@@ -76,6 +72,12 @@ def main(argv=None):
     ap.add_argument("--fit_codebook", type=int, default=1, help="1: fit the 2^bits levels to each tensor")
     ap.add_argument("--expert_stats", default="full", choices=["full", "shared"],
                     help="MoE calibration: a Hessian per expert, or one per layer + diagonals (less memory)")
+    ap.add_argument("--lazy_experts", default="auto", choices=["auto", "on", "off"],
+                    help="MoE: read, quantize and write a block's routed experts one at a time, so the "
+                         "peak is one expert instead of one block (auto: above 1 GiB of experts per block)")
+    ap.add_argument("--remote", type=int, default=0,
+                    help="1: read a hub model's weights with ranged requests instead of downloading it "
+                         "(only the tensors of the block being quantized are ever on this machine)")
     ap.add_argument("--embed_bits", default="8", choices=["8", "c4", "none"],
                     help="embedding table / untied head format (none: float)")
     ap.add_argument("--calib", default="wikitext", help="'wikitext' (WikiText-2 train), a .txt or a .jsonl file")
@@ -113,7 +115,8 @@ def main(argv=None):
           + f", {args.nsamples} x {args.seq} calibration tokens", flush=True)
     man = stream_compress(args.model, args.out, spec, batches,
                           embed_bits={"8": 8, "c4": "c4", "none": None}[args.embed_bits],
-                          recover_fn=recover_block)
+                          recover_fn=recover_block, remote=bool(args.remote),
+                          lazy_experts={"auto": "auto", "on": True, "off": False}[args.lazy_experts])
     tok.save_pretrained(args.out)
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024 ** 2
     man.update(seconds=time.time() - t0, peak_rss_gb=peak, calibration={
@@ -121,7 +124,11 @@ def main(argv=None):
     json.dump(man, open(os.path.join(args.out, "bantam_compress.json"), "w"), indent=1)
     print(f"[quantize] done in {man['seconds']:.0f}s: {man['quantized_weights'] / 1e6:.1f}M weights at "
           f"{man['bits_per_weight']:.3f} bits each, {man['bytes'] / 1e6:.1f} MB on disk, "
-          f"peak RSS {peak:.2f} GiB", flush=True)
+          f"peak RSS {peak:.2f} GiB"
+          + (f", {man['lazy_expert_modules']} expert layers streamed one expert at a time"
+             if man.get("lazy_expert_modules") else "")
+          + (f", {man['remote']['bytes_read'] / 1e9:.2f} GB read from the hub in "
+             f"{man['remote']['requests']} requests" if man.get("remote") else ""), flush=True)
     return 0
 
 

@@ -21,9 +21,11 @@ import re
 
 GIB = 1 << 30
 _DTYPE_BYTES = {"F64": 8, "F32": 4, "F16": 2, "BF16": 2, "I64": 8, "I32": 4, "I16": 2, "I8": 1,
-                "U8": 1, "BOOL": 1, "F8_E4M3": 1, "F8_E5M2": 1}
+                "U8": 1, "BOOL": 1, "F8_E4M3": 1, "F8_E5M2": 1, "F8_E8M0": 1}
+_BUFFER_DTYPES = {"I64", "I32", "I16", "BOOL"}      # index tables and masks, not weights
 _EXPERT = re.compile(r"\.experts\.(?:items\.)?(\d+)\.")
-_LAYER = re.compile(r"\.(?:layers|h|blocks)\.(\d+)\.")
+_LAYER = re.compile(r"(?:^|\.)(layers|h|blocks|mtp)\.(\d+)\.")
+_SIDE = ("weight_scale", "weight_scale_inv", "weight_zero_point", "weight_global_scale", "weight_shape")
 
 
 def _numel(shape):
@@ -33,38 +35,64 @@ def _numel(shape):
     return n
 
 
+def tensor_params(key, dt, shape, shapes, bantam_modules=None):
+    """How many model weights the stored tensor `key` stands for (0 for the scales and
+    other side tensors of a packed weight, and for integer buffers).
+
+    Layouts understood: plain float tensors; block-scaled FP8 (`weight` F8_E4M3 next to
+    `weight_scale_inv`, or next to `scale` in E8M0: DeepSeek-V3 / V4); MXFP4 as
+    `weight_packed` + `weight_scale` (compressed-tensors, Kimi K3), as stacked `*_blocks` +
+    `*_scales` (gpt-oss) and as an int8 `weight` + E8M0 `scale` (DeepSeek-V4's FP4 experts):
+    two 4-bit codes per byte; and Bantam's own directories (one scale per block)."""
+    n = _numel(shape)
+    mod, _, leaf = key.rpartition(".")
+    if key.endswith(_SIDE) or (key.endswith("_scales") and dt == "U8"):
+        return 0
+    if leaf == "scale" and (dt == "F8_E8M0" or shapes.get(mod + ".weight", ("",))[0] in ("I8", "F8_E4M3")):
+        return 0
+    if key.endswith("weight_packed") or (key.endswith("_blocks") and dt == "U8"):
+        return 2 * n
+    if leaf == "weight" and dt in ("I8", "U8") and mod + ".scale" in shapes:
+        return 2 * n
+    bm = bantam_modules or {}
+    if mod in bm:                                  # Bantam layout: one scale per block of weights
+        return n * bm[mod]["block"] if leaf == "s" else 0
+    if dt in _BUFFER_DTYPES:
+        return 0
+    return n
+
+
 def describe_shapes(shapes, config=None, name="", bantam_modules=None):
     """shapes: {tensor name: (safetensors dtype, shape)}. Returns the description dict.
     bantam_modules: the "modules" of a bantam_compress.json manifest, for a directory
-    written by `bantam quantize` (its codes are counted as the weights they encode)."""
-    trunk = routed = stored = routed_stored = 0
+    written by `bantam quantize` (its codes are counted as the weights they encode).
+
+    trunk_params: used by every token. routed_params: the routed experts of a
+    mixture-of-experts model. aux_params: modules a decoder does not run (multi-token
+    prediction heads, `mtp.N.`: training-time extras that ship with DeepSeek's
+    checkpoints); they are counted in `params` and left out of everything else."""
+    trunk = routed = aux = stored = routed_stored = aux_stored = 0
     experts = {}                                   # (layer, expert) -> params
-    bm = bantam_modules or {}
     for key, (dt, shape) in shapes.items():
         n = _numel(shape)
         nbytes = n * _DTYPE_BYTES.get(dt, 4)
         stored += nbytes
-        mod, _, leaf = key.rpartition(".")
-        if key.endswith(("weight_scale", "weight_scale_inv", "weight_zero_point", "weight_global_scale",
-                         "weight_shape")) \
-                or (key.endswith("_scales") and dt == "U8"):
-            params = 0                             # side tensors of a packed weight
-        elif key.endswith("weight_packed") or (key.endswith("_blocks") and dt == "U8"):
-            params = 2 * n                         # two 4-bit codes per byte (MXFP4 layouts)
-        elif mod in bm:                            # Bantam layout: one scale per block of weights
-            params = n * bm[mod]["block"] if leaf == "s" else 0
-        else:
-            params = n
+        params = tensor_params(key, dt, shape, shapes, bantam_modules)
         lay = _LAYER.search(key)
+        if lay and lay.group(1) == "mtp":
+            aux += params
+            aux_stored += nbytes
+            continue
         ex = _EXPERT.search(key)
         if ex and lay:
-            experts[(int(lay.group(1)), int(ex.group(1)))] = experts.get(
-                (int(lay.group(1)), int(ex.group(1))), 0) + params
+            k = (int(lay.group(2)), int(ex.group(1)))
+            experts[k] = experts.get(k, 0) + params
             routed += params
             routed_stored += nbytes
         elif ".experts." in key and len(shape) >= 2 and lay:      # stacked (E, ...) layout
             for e in range(shape[0]):
-                experts[(int(lay.group(1)), e)] = experts.get((int(lay.group(1)), e), 0) + params // shape[0]
+                k = (int(lay.group(2)), e)
+                experts[k] = experts.get(k, 0) + params // shape[0]
             routed += params
             routed_stored += nbytes
         else:
@@ -75,13 +103,14 @@ def describe_shapes(shapes, config=None, name="", bantam_modules=None):
                                     "num_experts_per_topk", "moe_topk") if text.get(k)), 0)
     layers = sorted({k[0] for k in experts})
     per_layer = max((sum(1 for k in experts if k[0] == lay) for lay in layers), default=0)
-    return {"name": name, "params": trunk + routed, "trunk_params": trunk, "routed_params": routed,
+    return {"name": name, "params": trunk + routed + aux, "trunk_params": trunk, "routed_params": routed,
+            "aux_params": aux,
             "moe_layers": len(layers), "experts_per_layer": per_layer,
             "expert_params": (routed / len(experts)) if experts else 0, "top_k": int(top_k),
             "active_params": trunk + (routed / len(experts) * top_k * len(layers) if experts else 0),
             "stored_bytes": stored,
             "routed_stored_bits": 8 * routed_stored / routed if routed else None,
-            "trunk_stored_bits": 8 * (stored - routed_stored) / trunk if trunk else None,
+            "trunk_stored_bits": 8 * (stored - routed_stored - aux_stored) / trunk if trunk else None,
             "tensors": len(shapes)}
 
 
@@ -132,11 +161,12 @@ def plan(desc, vram_gb=96.0, ram_gb=64.0, trunk_bits=4.25, expert_bits=4.25, dis
     trunk = desc["trunk_params"] * trunk_bits / 8 / GIB
     out = {"name": desc["name"], "vram_gb": vram_gb, "ram_gb": ram_gb, "trunk_bits": trunk_bits,
            "expert_bits": expert_bits, "trunk_gb": trunk, "reserve_gb": reserve_gb,
-           "params": desc["params"], "active_params": desc["active_params"]}
+           "params": desc["params"], "active_params": desc["active_params"],
+           "aux_params": desc.get("aux_params", 0)}
     budget = vram_gb - reserve_gb
     if not desc["routed_params"]:
         out.update(kind="dense", total_gb=trunk, fits=trunk <= budget,
-                   max_bits=8 * budget * GIB / max(desc["params"], 1))
+                   max_bits=8 * budget * GIB / max(desc["trunk_params"], 1))
         return out
     n = desc["moe_layers"] * desc["experts_per_layer"]
     expert_gb = desc["expert_params"] * expert_bits / 8 / GIB
@@ -176,6 +206,9 @@ def format_plan(p):
     g = lambda x: f"{x:,.1f} GiB"                               # noqa: E731
     lines = [f"{p['name']}: {p['params'] / 1e9:,.1f}B parameters, {p['active_params'] / 1e9:,.1f}B used per token",
              f"  GPU {p['vram_gb']:g} GiB, {p['reserve_gb']:g} GiB kept for the KV cache, activations and CUDA"]
+    if p.get("aux_params"):
+        lines.insert(1, f"  ({p['aux_params'] / 1e9:,.1f}B of them in multi-token-prediction modules a decoder "
+                        "does not run: not placed)")
     if p["kind"] == "dense":
         lines.append(f"  whole model at {p['trunk_bits']:g} bits/weight: {g(p['total_gb'])} -> "
                      + ("fits" if p["fits"] else "does NOT fit")

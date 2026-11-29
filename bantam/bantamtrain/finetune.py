@@ -974,6 +974,9 @@ def main(argv=None):
                     help="quantize the frozen base: 8, 4 (linear int4) or nf4 (QLoRA codebook)")
     ap.add_argument("--embed_quant", default="8", choices=["same", "8", "none"],
                     help="embeddings / output head: int8 (default), same as --quant, or float")
+    ap.add_argument("--expert_budget_gb", type=float, default=None,
+                    help="--model is a compressed mixture-of-experts directory: keep at most this many "
+                         "GiB of routed experts in memory and page the others in (bantam quantize)")
     ap.add_argument("--low_ram", type=int, default=0,
                     help="with --quant: load and quantize tensor by tensor (qweights.load_quantized)")
     ap.add_argument("--eval_only", type=int, default=0, help="evaluate the held-out loss and exit")
@@ -1083,7 +1086,9 @@ def main(argv=None):
     if is_compressed(args.model):                 # a `bantam quantize` directory: already low-bit
         if quant and is_main:
             print("[finetune] note: --model is a compressed directory; --quant is ignored", flush=True)
-        model = load_compressed(args.model, dtype=dtype)
+        budget = None if args.expert_budget_gb is None else int(args.expert_budget_gb * 2 ** 30)
+        model = load_compressed(args.model, dtype=dtype, expert_budget=budget,
+                                device=rt.device if budget is not None else None)
         man = model.compress_manifest
         quant = "compressed"
         report["quant"] = {"compressed": True, "bits_per_weight": man["bits_per_weight"],
@@ -1115,6 +1120,10 @@ def main(argv=None):
     rslora = (args.lora >= 64) if args.rslora < 0 else bool(args.rslora)
     if args.lora:
         report["lora"] = _apply_lora(model, args, rslora)
+        if any(p.is_meta for p in model.parameters() if p.requires_grad):
+            raise SystemExit("[finetune] --lora_targets names routed experts that are paged "
+                             "(--expert_budget_gb): adapters need the expert in memory. Leave the "
+                             "experts out of the targets (the default does) or drop --expert_budget_gb")
         if not report["lora"]["wrapped"]:
             raise SystemExit("[finetune] no LoRA target matched; check --lora_targets (GPT-2 style "
                              "Conv1D layers need a bantamtrain.lora with Conv1D support)")
@@ -1129,7 +1138,12 @@ def main(argv=None):
         if not report["mlp_chunk"]["mlps"] and is_main:
             print(f"[finetune] note: {type(model).__name__} has no `.mlp` submodules; --mlp_chunk "
                   "is ignored", flush=True)
-    model.to(rt.device)
+    if getattr(model, "expert_pager", None) is None:
+        model.to(rt.device)
+    else:               # paged experts: the trunk is placed already, an expert moves when it is read
+        for p in model.parameters():
+            if p.requires_grad and not p.is_meta:
+                p.data = p.data.to(rt.device)
     model.train()
     act = None if args.eval_only else _actmem.from_args(model, args)   # --act_bits / --act_offload
     trainable = sum(p.numel() for p in model.parameters() if p.requires_grad)

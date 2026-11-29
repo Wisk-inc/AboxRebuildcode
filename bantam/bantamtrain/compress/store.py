@@ -51,9 +51,13 @@ class LocalCheckpoint:
                     a, b = v["data_offsets"]
                     self.where[name] = (fn, v["dtype"], tuple(v["shape"]), 8 + n + a, 8 + n + b)
 
-    def tensor(self, name, raw=False):
-        """raw=True returns the tensor's bytes as uint8 in its shape (for 1-byte formats)."""
+    def tensor(self, name, raw=False, index=None):
+        """raw=True returns the tensor's bytes as uint8 in its shape (for 1-byte formats).
+        index=i reads only slice i along the first dimension."""
         fn, dt, shape, a, b = self.where[name]
+        if index is not None:
+            step = (b - a) // shape[0]
+            a, b, shape = a + index * step, a + (index + 1) * step, shape[1:]
         with open(os.path.join(self.path, fn), "rb") as f:
             f.seek(a)
             buf = bytearray(b - a)
@@ -61,6 +65,17 @@ class LocalCheckpoint:
         dtype = torch.uint8 if raw else Q._ST_DTYPES[dt]
         t = torch.frombuffer(buf, dtype=dtype) if b > a else torch.empty(0, dtype=dtype)
         return t.reshape(shape)
+
+
+def _stacked_mxfp4(blocks, scales):
+    """gpt-oss's packed experts -> float weights in the layout its module applies (x @ W):
+    blocks (..., out, G, 16) uint8 with two FP4 codes per byte, scales (..., out, G) ->
+    (..., in, out) with in = 32 G. The same values as transformers' own
+    convert_moe_packed_tensors."""
+    from .mxfp4 import decode
+    *pre, G, B = blocks.shape
+    w = decode(blocks.reshape(-1, G * B), scales.reshape(-1, G), group=2 * B)
+    return w.view(*pre, 2 * G * B).transpose(-2, -1).contiguous()
 
 
 class _Source:
@@ -73,7 +88,8 @@ class _Source:
         self.model, self.ck, self.dtype = model, ck, dtype
         self.prefix = getattr(model, "base_model_prefix", "")
         meta = model.state_dict()
-        self.mapping, self.target = [], {}
+        self.shapes = {k: tuple(v.shape) for k, v in meta.items()}
+        self.mapping, self.target, self.ren, self.conv = [], {}, [], []
         # MXFP4-packed weights (compressed-tensors "mxfp4-pack-quantized", e.g. Kimi K3's
         # routed experts) are read as the float weights they encode
         self.packed = {k[:-len("_packed")]: (k, k[:-len("_packed")] + "_scale") for k in ck.where
@@ -83,7 +99,18 @@ class _Source:
         self.fp8 = {k: k + "_scale_inv" for k, v in ck.where.items()
                     if v[1] == "F8_E4M3" and k + "_scale_inv" in ck.where}
         side |= set(self.fp8.values())
-        keys = [k for k in ck.where if k not in side] + list(self.packed)
+        # DeepSeek-V4: `X.weight` (F8_E4M3, or int8 holding two FP4 codes per byte) next to
+        # `X.scale` (E8M0 exponents, one per 128 x 128 block or per 32 weights)
+        self.scaled = {k: k[:-len("weight")] + "scale" for k, v in ck.where.items()
+                       if k.endswith(".weight") and v[1] in ("F8_E4M3", "I8")
+                       and k[:-len("weight")] + "scale" in ck.where}
+        side |= set(self.scaled.values())
+        # gpt-oss: all experts of a layer in one tensor, as MXFP4 blocks (E, out, in/32, 16)
+        # and scales (E, out, in/32)
+        self.stacked = {k[:-len("_blocks")]: (k, k[:-len("_blocks")] + "_scales") for k, v in ck.where.items()
+                        if k.endswith("_blocks") and v[1] == "U8" and k[:-len("_blocks")] + "_scales" in ck.where}
+        side |= {x for pair in self.stacked.values() for x in pair}
+        keys = [k for k in ck.where if k not in side] + list(self.packed) + list(self.stacked)
         try:
             from transformers.conversion_mapping import get_checkpoint_conversion_mapping
             from transformers.core_model_loading import (WeightConverter, WeightRenaming,
@@ -91,6 +118,7 @@ class _Source:
             self.mapping = get_checkpoint_conversion_mapping(model.config.model_type) or []
             ren = [m for m in self.mapping if isinstance(m, WeightRenaming)]
             conv = [m for m in self.mapping if isinstance(m, WeightConverter)]
+            self.ren, self.conv = ren, conv
             for k in keys:
                 rk, _ = rename_source_key(k, ren, conv, self.prefix, meta)
                 if rk not in meta and k in meta:
@@ -104,20 +132,107 @@ class _Source:
                 self.target[k] = k if k in meta else alt
 
     def _read(self, key):
+        from .fp8 import decode as fp8_decode
+        from .mxfp4 import decode
         if key in self.fp8:
-            from .fp8 import decode as fp8_decode
             return fp8_decode(self.ck.tensor(key, raw=True), self.ck.tensor(self.fp8[key]))
+        if key in self.scaled:
+            w, scale = self.ck.tensor(key, raw=True), self.ck.tensor(self.scaled[key], raw=True)
+            if self.ck.where[key][1] == "I8":
+                return decode(w, scale, group=2 * w.shape[1] // scale.shape[1])
+            return fp8_decode(w, scale)
+        if key in self.stacked:
+            return _stacked_mxfp4(*(self.ck.tensor(k) for k in self.stacked[key]))
         if key not in self.packed:
             return self.ck.tensor(key)
-        from .mxfp4 import decode
         packed, scale = (self.ck.tensor(k) for k in self.packed[key])
         return decode(packed, scale, group=2 * packed.shape[1] // scale.shape[1])
+
+    def _stored(self, key):
+        """The checkpoint tensors behind one (possibly virtual) source key."""
+        if key in self.fp8:
+            return (key, self.fp8[key])
+        if key in self.scaled:
+            return (key, self.scaled[key])
+        if key in self.stacked:
+            return self.stacked[key]
+        return self.packed.get(key, (key,))
+
+    def _prefetch(self, keys):
+        pre = getattr(self.ck, "prefetch", None)       # remote sources: few large requests
+        if pre is not None:
+            pre([n for k in keys for n in self._stored(k)])
+
+    def expert_fetcher(self, ename):
+        """fetch(e) -> (gate_up (2I, H), down (H, I)) of one routed expert of the Experts
+        module `ename`, read from the source without touching the other experts. Raises
+        NotImplementedError when the checkpoint's layout does not allow that."""
+        plans = [self._expert_plan(f"{ename}.{leaf}") for leaf in ("gate_up_proj", "down_proj")]
+
+        def fetch(e):
+            self._prefetch([k for _, keys in plans for k in keys(e)])
+            return tuple(read(e) for read, _ in plans)
+        return fetch
+
+    def _expert_plan(self, tname):
+        """(read(e), keys(e)) for one 3-D expert parameter (E, ...)."""
+        keys = [k for k, t in self.target.items() if t == tname]
+        shape = self.shapes[tname]
+        if not keys:
+            raise NotImplementedError(f"{tname}: not in the checkpoint")
+        conv, pats = None, {}
+        if self.hf:
+            from transformers.core_model_loading import apply_renamings
+            for k in keys:
+                rk = apply_renamings(k, self.ren)
+                for c in self.conv:
+                    pat = c.rename_source_key(rk)[1]
+                    if pat is not None:
+                        conv, pats[k] = c, pat
+                        break
+        if conv is None:                               # stored stacked, in the target layout
+            key = keys[0]
+            if len(keys) == 1 and key in self.stacked:
+                b, sc = self.stacked[key]
+                if self.ck.where[b][2][0] != shape[0]:
+                    raise NotImplementedError(f"{tname}: {self.ck.where[b][2][0]} stored experts for {shape[0]}")
+                return (lambda e: _stacked_mxfp4(self.ck.tensor(b, index=e), self.ck.tensor(sc, index=e))
+                        .to(self.dtype)), (lambda e: ())
+            if len(keys) != 1 or tuple(self.ck.where[key][2]) != shape or self._stored(key) != (key,):
+                raise NotImplementedError(f"{tname}: stacked experts in a packed format")
+            return (lambda e: self.ck.tensor(key, index=e).to(self.dtype)), (lambda e: ())
+        by_pat = {}
+        for k in keys:
+            by_pat.setdefault(pats[k], []).append(k)
+        index = {}
+        for pat, ks in by_pat.items():                 # one tensor per expert and pattern
+            parts = [k.split(".") for k in ks]
+            pos = [i for i in range(len(parts[0])) if len({q[i] for q in parts}) > 1]
+            if len(ks) != shape[0] or len({len(q) for q in parts}) != 1 or len(pos) > 1:
+                raise NotImplementedError(f"{tname}: {len(ks)} source tensors for {shape[0]} experts")
+            for q, k in zip(parts, ks):
+                index[(pat, int(q[pos[0]]) if pos else 0)] = k
+        order = [q for q in conv.source_patterns if q in by_pat]
+
+        def read(e):
+            d = {pat: [self._read(index[(pat, e)])] for pat in order}
+            for op in conv.operations:                 # the family's own merge rules, on one expert
+                d = op.convert(d, source_patterns=conv.source_patterns, target_patterns=conv.target_patterns,
+                               full_layer_name=tname, model=self.model, config=self.model.config,
+                               missing_keys=None)
+            (t,) = d.values()
+            if t.shape[0] != 1 or tuple(t.shape[1:]) != shape[1:]:
+                raise RuntimeError(f"{tname}: expert {e} converts to {tuple(t.shape)}, expected (1, "
+                                   f"{', '.join(map(str, shape[1:]))})")
+            return t[0].to(self.dtype)
+        return read, (lambda e: [index[(pat, e)] for pat in order])
 
     def load(self, want):
         """Materialize every parameter whose name satisfies want(name)."""
         keys = [k for k, t in self.target.items() if want(t)]
         if not keys:
             return
+        self._prefetch(keys)
         sd = {k: self._read(k) for k in keys}
         if self.hf:
             from transformers.core_model_loading import convert_and_load_state_dict_in_model
@@ -200,16 +315,45 @@ def _copy_side_files(src, out_dir):
             shutil.copyfile(os.path.join(src, fn), os.path.join(out_dir, fn))
 
 
+LAZY_BYTES = 1 << 30            # "auto": stream a block's experts one at a time above this
+EXPERT_SHARD_BYTES = 1 << 30    # size of the shards the streamed experts are written in
+_SIDE_FILES = ["*.json", "*.model", "*.txt", "*.jinja", "tokenizer*"]
+
+
+def _open_source(src, remote, hub_kw):
+    """(directory with the config and tokenizer files, checkpoint reader). remote: read the
+    weights of a hub repository with ranged requests instead of downloading its shards."""
+    if not isinstance(remote, bool):                   # a ready checkpoint reader (tests, other stores)
+        return Q._resolve(src, hub_kw) if os.path.isdir(src) else _side_files(src, hub_kw), remote
+    if not remote or os.path.isdir(src):
+        path = Q._resolve(src, hub_kw)
+        return path, LocalCheckpoint(path)
+    from .remote import RemoteCheckpoint
+    return _side_files(src, hub_kw), RemoteCheckpoint(src, revision=hub_kw.get("revision"),
+                                                      token=hub_kw.get("token"))
+
+
+def _side_files(src, hub_kw):
+    from huggingface_hub import snapshot_download
+    return snapshot_download(src, revision=hub_kw.get("revision"), token=hub_kw.get("token"),
+                             cache_dir=hub_kw.get("cache_dir"), allow_patterns=_SIDE_FILES)
+
+
 def stream_compress(src, out_dir, spec, batches, dtype=torch.float32, embed_bits=8, log=say,
-                    recover_fn=None, **hub_kw):
+                    recover_fn=None, lazy_experts="auto", remote=False, **hub_kw):
     """Quantize the model at `src` (a hub id or a local directory with .safetensors
     weights) into out_dir, holding one decoder block in memory at a time. embed_bits:
     format of the embedding table and an untied head (8, "c4", ... or None for float).
-    Returns the manifest."""
+
+    lazy_experts: True / False / "auto". A mixture-of-experts block's routed experts are
+    read, quantized and written one expert at a time instead of with the block ("auto":
+    when they exceed LAZY_BYTES as floats), so the peak is one expert, not one block.
+    remote: read a hub repository's weights with ranged requests (no download; the
+    shards are never on this machine's disk). Returns the manifest."""
     from transformers import AutoConfig, AutoModelForCausalLM
-    path = Q._resolve(src, hub_kw)
+    from .moe import LazyExperts, find_experts
+    path, ck = _open_source(src, remote, hub_kw)
     os.makedirs(out_dir, exist_ok=True)
-    ck = LocalCheckpoint(path)
     config = AutoConfig.from_pretrained(path)
     with Q._params_on_meta():
         model = AutoModelForCausalLM.from_config(config, dtype=dtype)
@@ -221,14 +365,62 @@ def stream_compress(src, out_dir, spec, batches, dtype=torch.float32, embed_bits
     if hasattr(model, "tie_weights"):
         model.tie_weights()
     shards, state_meta, bits_n = [], {}, [0, 0]
+    pending, lazy_count = {"tensors": {}, "bytes": 0, "block": -1, "part": 0}, [0]
+
+    def flush_experts():
+        if pending["tensors"]:
+            fn = f"block_{pending['block']:05d}.x{pending['part']:04d}.safetensors"
+            _save(pending["tensors"], os.path.join(out_dir, fn))
+            shards.append(fn)
+            pending.update(tensors={}, bytes=0, part=pending["part"] + 1)
+
+    def expert_sink(i, entries):
+        """Write one streamed expert's codes; keep only what the manifest needs."""
+        if pending["block"] != i:
+            flush_experts()
+            pending.update(block=i, part=0)
+        kept = {}
+        for name, e in entries.items():
+            for key in ("q", "s", "cb", "lr_a", "lr_b"):
+                if e.get(key) is not None:
+                    pending["tensors"][f"{name}.{key}"] = e[key]
+                    pending["bytes"] += e[key].numel() * e[key].element_size()
+            kept[name] = {k: v for k, v in e.items() if k not in ("q", "s", "cb", "lr_a", "lr_b")}
+            kept[name]["stored"] = state_bits({name: e})
+        if pending["bytes"] >= EXPERT_SHARD_BYTES:
+            flush_experts()
+        return kept
 
     def load_block(i, blk):
-        source.load(lambda name: name.startswith(f"{bname}.{i}."))
+        prefix = f"{bname}.{i}"
+        lazy = {}
+        if lazy_experts:
+            for ename, mod in find_experts(blk, prefix).items():
+                nbytes = (mod.gate_up_proj.numel() + mod.down_proj.numel()) * torch.empty(0, dtype=dtype).element_size()
+                if spec.bits_for(ename) is None or (lazy_experts == "auto" and nbytes <= LAZY_BYTES):
+                    continue
+                try:
+                    lazy[ename] = source.expert_fetcher(ename)
+                except NotImplementedError as e:
+                    if lazy_experts is True:
+                        raise
+                    if log:
+                        log(f"  {ename}: loaded whole ({e})")
+        held = tuple(f"{n}.{leaf}" for n in lazy for leaf in ("gate_up_proj", "down_proj"))
+        source.load(lambda name: name.startswith(prefix + ".") and name not in held)
+        for ename, fetch in lazy.items():
+            parent, attr = blk, ename[len(prefix) + 1:]
+            while "." in attr:
+                head, attr = attr.split(".", 1)
+                parent = getattr(parent, head)
+            setattr(parent, attr, LazyExperts(getattr(parent, attr), fetch))
+        lazy_count[0] += len(lazy)
         left = [n for n, p in blk.named_parameters() if p.is_meta]
         if left:
             raise KeyError(f"{bname}.{i}: not in the checkpoint: {left[:4]}")
 
     def drop_block(i, blk, entries):
+        flush_experts()
         fn = f"block_{i:05d}.safetensors"
         _save(_block_tensors(f"{bname}.{i}", blk, entries), os.path.join(out_dir, fn))
         shards.append(fn)
@@ -249,7 +441,7 @@ def stream_compress(src, out_dir, spec, batches, dtype=torch.float32, embed_bits
                 bits_for=lambda name, kind, w: None if (w.is_meta or kind != "embedding") else embed_bits))
 
     compress(model, batches, spec, log=log, load_block=load_block, drop_block=drop_block,
-             recover_fn=recover_fn, after_capture=quantize_rest)
+             recover_fn=recover_fn, after_capture=quantize_rest, expert_sink=expert_sink)
     state_meta.update(_rest_modules(model, bname))
     rest = {}
     for name, t in model.state_dict().items():
@@ -269,7 +461,10 @@ def stream_compress(src, out_dir, spec, batches, dtype=torch.float32, embed_bits
                 "blocks": bname, "shards": shards + ["rest.safetensors"], "modules": state_meta,
                 "bits_per_weight": bits_n[0] / max(bits_n[1], 1), "quantized_weights": bits_n[1],
                 "bytes": sum(os.path.getsize(os.path.join(out_dir, f)) for f in shards + ["rest.safetensors"]),
-                "tied_head": bool(rest_report and rest_report.get("tied_head"))}
+                "tied_head": bool(rest_report and rest_report.get("tied_head")),
+                "lazy_expert_modules": lazy_count[0]}
+    if getattr(ck, "requests", None) is not None:      # a remote source: what it cost to read
+        manifest["remote"] = {"requests": ck.requests, "bytes_read": ck.bytes_read}
     json.dump(manifest, open(os.path.join(out_dir, MANIFEST), "w"), indent=1)
     return manifest
 

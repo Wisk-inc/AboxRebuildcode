@@ -1,0 +1,478 @@
+"""Compressing a mixture-of-experts model one expert at a time (moe.LazyExperts), from a
+source that is read by ranged requests (compress.remote), and the DeepSeek-V4 release
+layout (FP8 with E8M0 scales, routed experts as packed FP4)."""
+import json
+import os
+
+import pytest
+import torch
+
+T = pytest.importorskip("transformers")
+from bantamtrain import qweights as Q  # noqa: E402
+from bantamtrain.cli import main as bantam  # noqa: E402
+from bantamtrain.compress import fp8, moe, mxfp4, plan, pipeline as P, store as S  # noqa: E402
+from bantamtrain.compress.remote import RemoteCheckpoint  # noqa: E402
+from test_compress_families import FAMILIES, V, build  # noqa: E402
+
+MOE_FAMILIES = sorted(f for f, v in FAMILIES.items() if v[3])
+
+
+@pytest.fixture(scope="module")
+def batches():
+    g = torch.Generator().manual_seed(1)
+    return [torch.randint(3, V, (4, 24), generator=g) for _ in range(4)]
+
+
+def skeleton(path, dtype=torch.float32):
+    cfg = T.AutoConfig.from_pretrained(path)
+    with Q._params_on_meta():
+        model = T.AutoModelForCausalLM.from_config(cfg, dtype=dtype)
+    return model.eval()
+
+
+@pytest.mark.parametrize("family", MOE_FAMILIES)
+def test_one_expert_read_equals_the_loaded_parameter(family, tmp_path):
+    """fetch(e) applies the family's own merge rules to one expert's source tensors and
+    gives exactly the slice from_pretrained would put in the 3-D parameter."""
+    m, _ = build(family)
+    m.save_pretrained(tmp_path / "src")
+    sk = skeleton(str(tmp_path / "src"))
+    src = S._Source(sk, S.LocalCheckpoint(str(tmp_path / "src")), torch.float32)
+    experts = moe.find_experts(m)
+    assert experts
+    for ename, mod in experts.items():
+        fetch = src.expert_fetcher(ename)
+        for e in (0, mod.num_experts - 1, mod.num_experts // 2):
+            gate_up, down = fetch(e)
+            assert torch.equal(gate_up, mod.gate_up_proj.data[e]) and torch.equal(down, mod.down_proj.data[e])
+
+
+@pytest.fixture(scope="module")
+def mixtral_dirs(tmp_path_factory, batches):
+    d = tmp_path_factory.mktemp("lazy")
+    m, _ = build("mixtral")
+    m.save_pretrained(d / "src")
+    spec = P.Spec(bits=4, min_numel=1024, order="act")
+    mans = {}
+    for name, lazy in (("eager", False), ("lazy", True)):
+        mans[name] = S.stream_compress(str(d / "src"), str(d / name), spec, batches, log=None, embed_bits=8,
+                                       lazy_experts=lazy)
+    return d, mans
+
+
+def test_lazy_experts_give_the_eager_result(mixtral_dirs):
+    d, mans = mixtral_dirs
+    assert mans["eager"]["lazy_expert_modules"] == 0 and mans["lazy"]["lazy_expert_modules"] == 2
+    assert mans["lazy"]["quantized_weights"] == mans["eager"]["quantized_weights"]
+    assert abs(mans["lazy"]["bits_per_weight"] - mans["eager"]["bits_per_weight"]) < 1e-9
+    a, b = S.LocalCheckpoint(str(d / "eager")), S.LocalCheckpoint(str(d / "lazy"))
+    assert set(a.where) == set(b.where)
+    # the first block sees the same inputs both ways: identical codes for every expert
+    first = [k for k in a.where if k.startswith("model.layers.0.") and ".items." in k]
+    assert len(first) >= 6 * 2 * 3
+    for k in first:
+        assert torch.equal(a.tensor(k), b.tensor(k)), k
+    # the experts were written to their own shards, not with the block
+    assert any(".x0000." in v[0] for k, v in b.where.items() if ".items." in k)
+    assert not any(".x" in v[0] for v in a.where.values())
+    x = torch.randint(3, V, (2, 16), generator=torch.Generator().manual_seed(2))
+    ya = S.load_compressed(str(d / "eager"))(input_ids=x).logits
+    yb = S.load_compressed(str(d / "lazy"))(input_ids=x).logits
+    assert float((ya - yb).norm() / ya.norm()) < 0.02
+    for k in a.where:                                  # later blocks: same layout, close errors
+        assert a.where[k][1:3] == b.where[k][1:3]
+    ea = [m["err"] for n, m in mans["eager"]["modules"].items() if ".items." in n and m["err"] is not None]
+    eb = [m["err"] for n, m in mans["lazy"]["modules"].items() if ".items." in n and m["err"] is not None]
+    assert len(ea) == len(eb) and abs(sum(ea) - sum(eb)) < 0.05 * sum(ea)
+
+
+def test_lazy_directory_pages_like_any_other(mixtral_dirs):
+    d, _ = mixtral_dirs
+    x = torch.randint(3, V, (2, 16), generator=torch.Generator().manual_seed(3))
+    full = S.load_compressed(str(d / "lazy"))
+    total = sum(ex.nbytes() for m in full.modules() if isinstance(m, moe.QExperts) for ex in m.items)
+    paged = S.load_compressed(str(d / "lazy"), expert_budget=total // 3)
+    assert torch.equal(paged(input_ids=x).logits, full(input_ids=x).logits)
+    assert paged.expert_pager.summary()["evictions"] > 0
+
+
+def test_streamed_experts_are_split_into_shards(tmp_path, batches, monkeypatch):
+    m, _ = build("mixtral")
+    m.save_pretrained(tmp_path / "src")
+    monkeypatch.setattr(S, "EXPERT_SHARD_BYTES", 20_000)
+    man = S.stream_compress(str(tmp_path / "src"), str(tmp_path / "out"), P.Spec(bits=3, min_numel=1024),
+                            batches, log=None, lazy_experts=True)
+    parts = [f for f in man["shards"] if ".x" in f]
+    assert len(parts) > 2 and all(os.path.exists(tmp_path / "out" / f) for f in parts)
+    assert man["bytes"] == sum(os.path.getsize(tmp_path / "out" / f) for f in man["shards"])
+    x = torch.randint(3, V, (1, 12), generator=torch.Generator().manual_seed(4))
+    assert torch.isfinite(S.load_compressed(str(tmp_path / "out"))(input_ids=x).logits).all()
+
+
+def test_auto_keeps_small_expert_layers_whole(tmp_path, batches):
+    m, _ = build("mixtral")
+    m.save_pretrained(tmp_path / "src")
+    man = S.stream_compress(str(tmp_path / "src"), str(tmp_path / "out"), P.Spec(bits=4, min_numel=1024),
+                            batches, log=None)
+    assert man["lazy_expert_modules"] == 0
+
+
+def test_recovery_and_lazy_experts_do_not_mix(tmp_path, batches):
+    from bantamtrain.compress.recover import recover_block
+    m, _ = build("mixtral")
+    m.save_pretrained(tmp_path / "src")
+    with pytest.raises(ValueError, match="recover"):
+        S.stream_compress(str(tmp_path / "src"), str(tmp_path / "out"),
+                          P.Spec(bits=4, min_numel=1024, recover=2), batches, log=None, lazy_experts=True,
+                          recover_fn=recover_block)
+
+
+def test_remote_source_gives_the_local_result(tmp_path, batches):
+    """A source read by ranged requests (here: fsspec's local filesystem standing in for
+    the hub) compresses to the same directory as the local files, with few requests."""
+    import fsspec
+    m, _ = build("deepseek_v3")
+    m.save_pretrained(tmp_path / "src")
+    spec = P.Spec(bits=4, min_numel=1024)
+    S.stream_compress(str(tmp_path / "src"), str(tmp_path / "local"), spec, batches, log=None, lazy_experts=True)
+    ck = RemoteCheckpoint(str(tmp_path / "src"), fs=fsspec.filesystem("file"))
+    man = S.stream_compress(str(tmp_path / "src"), str(tmp_path / "remote"), spec, batches, log=None,
+                            lazy_experts=True, remote=ck)
+    a, b = S.LocalCheckpoint(str(tmp_path / "local")), S.LocalCheckpoint(str(tmp_path / "remote"))
+    assert set(a.where) == set(b.where)
+    for k in a.where:
+        assert torch.equal(a.tensor(k), b.tensor(k)), k
+    n_tensors = len(ck.where)
+    assert man["remote"]["bytes_read"] > 0 and 0 < man["remote"]["requests"] < n_tensors
+    assert ck._cache == {}                             # everything prefetched was consumed
+
+
+def test_prefetch_merges_neighbouring_ranges(tmp_path):
+    import fsspec
+    from safetensors.torch import save_file
+    t = {f"w{i}": torch.arange(64, dtype=torch.float32) + i for i in range(10)}
+    os.makedirs(tmp_path / "r")
+    save_file(t, tmp_path / "r" / "model.safetensors")
+    ck = RemoteCheckpoint(str(tmp_path / "r"), fs=fsspec.filesystem("file"))
+    ck.prefetch(list(t))
+    assert ck.requests == 1
+    assert all(torch.equal(ck.tensor(k), v) for k, v in t.items()) and ck.requests == 1
+    ck.prefetch(["w3"], gap=0)
+    ck.prefetch(["w3", "w9"], gap=0)                   # w3 is cached, w9 alone
+    assert ck.requests == 3
+    big = {"e": torch.arange(24, dtype=torch.float32).view(4, 3, 2)}
+    os.makedirs(tmp_path / "s")
+    save_file(big, tmp_path / "s" / "model.safetensors")
+    for reader in (RemoteCheckpoint(str(tmp_path / "s"), fs=fsspec.filesystem("file")),
+                   S.LocalCheckpoint(str(tmp_path / "s"))):
+        assert torch.equal(reader.tensor("e", index=2), big["e"][2])
+
+
+# ---------------------------------------------------------------- DeepSeek-V4 layout
+def v4_tiny():
+    if not hasattr(T, "DeepseekV4ForCausalLM"):
+        pytest.skip("this transformers has no DeepseekV4ForCausalLM")
+    m, _ = build("deepseek_v4")
+    return m
+
+
+def to_v4_release_layout(sd):
+    """Re-encode a float state dict (original DeepSeek-V4 key names) the way the release
+    stores it: FP8 E4M3 + one E8M0 scale per 128 x 128 block for the attention and
+    shared-expert projections, packed FP4 + one E8M0 scale per 32 weights for the routed
+    experts. Returns (stored tensors, the float tensors they decode to)."""
+    table = fp8.e4m3_table()
+    finite = torch.isfinite(table)
+    codes_of = torch.arange(256)[finite]
+    stored, floats = {}, {}
+    for k, t in sd.items():
+        mod = k[:-len(".weight")] if k.endswith(".weight") else None
+        if mod and ".experts." in k and ".shared_experts." not in k and t.dim() == 2:
+            packed, scale = mxfp4.encode(t.float())
+            stored[k] = packed.view(torch.int8)
+            stored[mod + ".scale"] = scale.view(torch.float8_e8m0fnu)
+            floats[k] = mxfp4.decode(packed, scale)
+        elif mod and t.dim() == 2 and mod.rpartition(".")[2] in ("wkv", "wo_a", "wo_b", "wq_a", "wq_b", "w1", "w2", "w3"):
+            M, N = t.shape
+            grid = (-(-M // 128), -(-N // 128))
+            e = torch.ceil(torch.log2(t.float().abs().max() / 448.0)).clamp(-127, 127)
+            scale = torch.full(grid, float(e) + 127).to(torch.uint8)
+            idx = (t.float() / 2.0 ** float(e))[..., None].sub(table[finite]).abs().argmin(-1)
+            raw = codes_of[idx].to(torch.uint8)
+            stored[k] = raw.view(torch.float8_e4m3fn)
+            stored[mod + ".scale"] = scale.view(torch.float8_e8m0fnu)
+            floats[k] = fp8.decode(raw, scale)
+            assert float((floats[k] - t.float()).abs().max()) < 0.07 * float(t.abs().max())
+        else:
+            stored[k] = floats[k] = t
+    return stored, floats
+
+
+def test_deepseek_v4_release_layout_is_read_as_its_weights(tmp_path, batches):
+    """FP8 + E8M0 scales and packed-FP4 experts compress exactly like the float checkpoint
+    of the same values, lazily and eagerly, and the planner counts them as weights."""
+    from safetensors.torch import load_file, save_file
+    m = v4_tiny()
+    m.save_pretrained(tmp_path / "a")
+    stored, floats = to_v4_release_layout(load_file(tmp_path / "a" / "model.safetensors"))
+    assert any(v.dtype == torch.int8 for v in stored.values())
+    assert any(v.dtype == torch.float8_e4m3fn for v in stored.values())
+    x = torch.randint(3, V, (2, 16), generator=torch.Generator().manual_seed(5))
+    outs = {}
+    for name, d, lazy in (("v4", stored, False), ("float", floats, False), ("v4_lazy", stored, True)):
+        os.makedirs(tmp_path / name)
+        save_file(d, tmp_path / name / "model.safetensors", metadata={"format": "pt"})
+        m.config.save_pretrained(tmp_path / name)
+        S.stream_compress(str(tmp_path / name), str(tmp_path / (name + "_q")), P.Spec(bits=4, min_numel=1024),
+                          batches, log=None, embed_bits=None, lazy_experts=lazy)
+        outs[name] = S.load_compressed(str(tmp_path / (name + "_q")))(input_ids=x).logits
+    assert torch.equal(outs["v4"], outs["float"])
+    assert float((outs["v4_lazy"] - outs["v4"]).norm() / outs["v4"].norm()) < 0.02
+    d = plan.describe(str(tmp_path / "v4"))
+    # scales and integer index tables are not weights; float buffers (the routers' score
+    # correction biases) are stored tensors and are counted
+    assert d["params"] == sum(t.numel() for t in m.state_dict().values() if t.is_floating_point())
+    assert d["params"] - sum(p.numel() for p in m.parameters()) == 3 * 8
+    assert d["experts_per_layer"] == 8 and d["moe_layers"] == 4 and d["top_k"] == 2
+    assert 4.0 < d["routed_stored_bits"] <= 4.25 + 1e-9
+
+
+def test_planner_counts_the_deepseek_v4_layout():
+    """Real key names and dtypes of deepseek-ai/DeepSeek-V4-Flash (two layers of them)."""
+    shapes = {"embed.weight": ("BF16", (1000, 64)), "head.weight": ("BF16", (1000, 64)),
+              "norm.weight": ("BF16", (64,))}
+    for lay in range(2):
+        p = f"layers.{lay}."
+        shapes[p + "attn.wkv.weight"] = ("F8_E4M3", (128, 256))
+        shapes[p + "attn.wkv.scale"] = ("F8_E8M0", (1, 2))
+        shapes[p + "ffn.gate.weight"] = ("BF16", (4, 64))
+        shapes[p + "ffn.gate.tid2eid"] = ("I64", (1000, 6))
+        shapes[p + "hc_attn_scale"] = ("F32", (3,))
+        for e in range(4):
+            for w, shape, sc in (("w1", (32, 32), (32, 2)), ("w2", (64, 16), (64, 1)), ("w3", (32, 32), (32, 2))):
+                shapes[p + f"ffn.experts.{e}.{w}.weight"] = ("I8", shape)
+                shapes[p + f"ffn.experts.{e}.{w}.scale"] = ("F8_E8M0", sc)
+    for e in range(4):                                  # the multi-token-prediction module
+        shapes[f"mtp.0.ffn.experts.{e}.w1.weight"] = ("I8", (32, 32))
+        shapes[f"mtp.0.ffn.experts.{e}.w1.scale"] = ("F8_E8M0", (32, 2))
+    shapes["mtp.0.e_proj.weight"] = ("F8_E4M3", (64, 64))
+    shapes["mtp.0.e_proj.scale"] = ("F8_E8M0", (1, 1))
+    d = plan.describe_shapes(shapes, {"num_experts_per_tok": 2}, "v4")
+    per_expert = 2 * (32 * 32 + 64 * 16 + 32 * 32)      # two FP4 weights per stored byte
+    assert d["expert_params"] == per_expert and d["experts_per_layer"] == 4 and d["moe_layers"] == 2
+    assert d["routed_params"] == 2 * 4 * per_expert
+    assert d["trunk_params"] == 2 * 1000 * 64 + 64 + 2 * (128 * 256 + 4 * 64 + 3)
+    assert d["aux_params"] == 4 * 2 * 32 * 32 + 64 * 64
+    assert d["params"] == d["trunk_params"] + d["routed_params"] + d["aux_params"]
+    assert d["active_params"] == d["trunk_params"] + 2 * 2 * per_expert
+    assert abs(d["routed_stored_bits"] - 4.25) < 1e-9
+    p = plan.plan(d, vram_gb=96, ram_gb=64)
+    assert p["aux_params"] == d["aux_params"] and "multi-token-prediction" in plan.format_plan(p)
+
+
+def test_fp8_decode_with_power_of_two_scales():
+    raw = torch.tensor([[0x38, 0xB8, 0x40, 0x00]], dtype=torch.uint8).repeat(2, 1)   # 1, -1, 2, 0
+    scale = torch.tensor([[126, 128]], dtype=torch.uint8)                            # 2^-1, 2^1 per 2 columns
+    w = fp8.decode(raw, scale)
+    assert torch.equal(w, torch.tensor([[0.5, -0.5, 4.0, 0.0]]).repeat(2, 1))
+    assert torch.equal(fp8.decode(raw, torch.tensor([[0.5, 2.0]])), w)               # float scales: same thing
+
+
+def test_quantize_command_streams_experts(tmp_path, capsys):
+    m, _ = build("qwen3_moe")
+    src = tmp_path / "src"
+    m.save_pretrained(src)
+    text = tmp_path / "calib.txt"
+    text.write_text(" ".join(str(i % 97) for i in range(4000)))
+    from tokenizers import Tokenizer, models, pre_tokenizers
+    tok = Tokenizer(models.WordLevel({str(i): i for i in range(V)}, unk_token="0"))
+    tok.pre_tokenizer = pre_tokenizers.Whitespace()
+    T.PreTrainedTokenizerFast(tokenizer_object=tok, unk_token="0").save_pretrained(src)
+    out = tmp_path / "q"
+    assert bantam(["quantize", "--model", str(src), "--out", str(out), "--bits", "3", "--nsamples", "8",
+                   "--seq", "16", "--batch", "4", "--min_numel", "1024", "--lazy_experts", "on"]) == 0
+    assert "streamed one expert at a time" in capsys.readouterr().out
+    man = json.load(open(out / "bantam_compress.json"))
+    assert man["lazy_expert_modules"] == 2 and man["peak_rss_gb"] > 0
+
+
+# ---------------------------------------------------------------- linears with their own forward
+class Grouped(torch.nn.Linear):
+    """Block-diagonal linear, as DeepSeek-V4's grouped output projection."""
+
+    def __init__(self, d_in, d_out, groups):
+        super().__init__(d_in, d_out * groups, bias=False)
+        self.n_groups = groups
+
+    def forward(self, x):
+        w = self.weight.view(self.n_groups, -1, x.shape[-1]).transpose(1, 2)
+        y = torch.bmm(x.reshape(-1, self.n_groups, x.shape[-1]).transpose(0, 1), w).transpose(0, 1)
+        return y.reshape(*x.shape[:-2], self.n_groups, -1)
+
+
+class Wrap(torch.nn.Module):
+    def __init__(self, groups=3, d=64, r=48):
+        super().__init__()
+        self.proj = Grouped(d, r, groups)
+
+    def forward(self, x):
+        return self.proj(x)
+
+
+def test_grouped_linear_is_calibrated_per_group_and_keeps_its_forward():
+    torch.manual_seed(0)
+    blk = Wrap()
+    scale = torch.tensor([0.05, 1.0, 20.0])            # the groups see very different inputs
+    mix = [torch.randn(64, 64) for _ in range(3)]
+    calls = []
+    for _ in range(6):
+        x = torch.stack([torch.randn(40, 64) @ mix[g] * scale[g] for g in range(3)], dim=1)
+        calls.append(((x,), {}))
+    spec = P.Spec(bits=3, min_numel=16)
+    targets = P.block_targets(blk, "b", spec)
+    assert list(targets) == ["b.proj"] and not Q.plain_forward(blk.proj)
+    hess = P.collect_hessians(blk, calls, targets)["b.proj"]
+    assert isinstance(hess, P.GroupedHessian) and len(hess.groups) == 3 and hess.n == 3 * 6 * 40
+    ref = [blk(c[0][0]) for c in calls]
+    W = blk.proj.weight.data.clone()
+
+    def err(h):
+        blk.proj.weight.data.copy_(W)
+        e = P.quantize_layer(blk.proj, h, 3, spec)
+        out = [blk(c[0][0]) for c in calls]
+        # every group counts the same: relative error per group, averaged
+        num = torch.stack([sum(((o - r)[:, g] ** 2).sum() for o, r in zip(out, ref)) for g in range(3)])
+        den = torch.stack([sum((r[:, g] ** 2).sum() for r in ref) for g in range(3)])
+        return float((num / den).mean()), e
+
+    pooled, _ = err(hess.H)                            # one Hessian for all rows: the large group dominates
+    per_group, entry = err(hess)
+    assert per_group < 0.8 * pooled
+    assert entry["q"].shape[0] == 3 * 48 and 0 < entry["err"] < 0.2
+    # realized: still the subclass, same outputs as the fake-quantized float module
+    fake = blk(calls[0][0][0])
+    P.realize(blk, {"proj": entry})
+    assert isinstance(blk.proj, Grouped) and isinstance(blk.proj, Q.QBase)
+    real = blk(calls[0][0][0])
+    assert float((real - fake).norm() / fake.norm()) < 1e-5
+
+
+def test_lora_leaves_linears_with_their_own_forward_alone():
+    from bantamtrain import lora
+    m = torch.nn.Sequential(torch.nn.Linear(64, 64), Wrap(groups=2, d=32, r=32))
+    rep = lora.apply_lora(m, 4, 8.0, 0.0, "all-linear")
+    assert rep["wrapped"] == 1 and isinstance(m[1].proj, Grouped)
+    x = torch.randn(5, 2, 32)
+    assert m[1](x).shape == (5, 2, 32)
+
+
+def test_deepseek_v4_grouped_projection_is_quantized(tmp_path, batches):
+    m = v4_tiny()
+    m.save_pretrained(tmp_path / "src")
+    man = S.stream_compress(str(tmp_path / "src"), str(tmp_path / "out"), P.Spec(bits=4, min_numel=1024),
+                            batches, log=None)
+    names = [n for n in man["modules"] if n.endswith("o_a_proj")]
+    assert len(names) == 4
+    q = S.load_compressed(str(tmp_path / "out"))
+    mod = dict(q.named_modules())[names[0]]
+    assert isinstance(mod, Q.QBase) and type(mod).__name__ == "QDeepseekV4GroupedLinear"
+    assert all(man["modules"][n]["err"] is not None and man["modules"][n]["err"] < 0.1 for n in names)
+
+
+# ---------------------------------------------------------------- eval, paged fine-tuning
+@pytest.fixture(scope="module")
+def moe_cli_dirs(tmp_path_factory):
+    """A tiny Qwen3-MoE with a real tokenizer, its text, and its 4- and 3-bit directories."""
+    from test_finetune_fixtures import make_tokenizer
+    d = tmp_path_factory.mktemp("cli")
+    tok = make_tokenizer("bpe")
+    torch.manual_seed(0)
+    cfg = T.Qwen3MoeConfig(vocab_size=len(tok), hidden_size=64, num_hidden_layers=2, num_attention_heads=4,
+                           num_key_value_heads=2, head_dim=16, intermediate_size=96, num_experts=6,
+                           num_experts_per_tok=2, moe_intermediate_size=48, decoder_sparse_step=1,
+                           max_position_embeddings=256, bos_token_id=0, eos_token_id=0)
+    T.Qwen3MoeForCausalLM(cfg).save_pretrained(d / "src")
+    tok.save_pretrained(d / "src")
+    text = d / "text.txt"
+    text.write_text(" ".join(f"the cat sat on a mat and the dog ran {i} fast." for i in range(600)))
+    for bits in (4, 3):
+        assert bantam(["quantize", "--model", str(d / "src"), "--out", str(d / f"q{bits}"), "--bits", str(bits),
+                       "--calib", str(text), "--nsamples", "8", "--seq", "32", "--min_numel", "1024",
+                       "--threads", "1", "--lazy_experts", "on" if bits == 3 else "off"]) == 0
+    return d, str(text)
+
+
+def test_eval_command_compares_models(moe_cli_dirs, capsys, tmp_path):
+    d, text = moe_cli_dirs
+    out = tmp_path / "eval.json"
+    capsys.readouterr()
+    assert bantam(["eval", "--model", str(d / "src"), str(d / "q4"), str(d / "q3"), "--data", text,
+                   "--seq", "32", "--windows", "6", "--threads", "1", "--json", str(out)]) == 0
+    shown = capsys.readouterr().out
+    assert "vs first" in shown and shown.count("perplexity") >= 4
+    rows = json.load(open(out))["rows"]
+    assert [r["format"] for r in rows][0] == "float" and "bits/weight" in rows[1]["format"]
+    assert all(r["tokens"] == 6 * 31 and r["perplexity"] > 1 for r in rows)
+    assert rows[1]["weight_bytes"] < rows[0]["weight_bytes"] and rows[2]["weight_bytes"] < rows[1]["weight_bytes"]
+    # the same numbers as the library call
+    from bantamtrain.cli.eval import perplexity, read_text
+    tok = T.AutoTokenizer.from_pretrained(str(d / "src"))
+    ids = tok(read_text(text), return_tensors="pt").input_ids[0]
+    ppl, _, n = perplexity(S.load_compressed(str(d / "q4")), ids, 32, 6)
+    assert n == rows[1]["tokens"] and abs(ppl - rows[1]["perplexity"]) < 1e-3 * ppl
+
+
+def test_eval_with_expert_paging_gives_the_same_perplexity(moe_cli_dirs, capsys, tmp_path):
+    d, text = moe_cli_dirs
+    a, b = tmp_path / "a.json", tmp_path / "b.json"
+    common = ["eval", "--model", str(d / "q3"), "--data", text, "--seq", "32", "--windows", "4",
+              "--threads", "1", "--dense_cache", "0"]
+    assert bantam(common + ["--json", str(a)]) == 0
+    assert bantam(common + ["--json", str(b), "--expert_budget_gb", "0.00002"]) == 0
+    ra, rb = json.load(open(a))["rows"][0], json.load(open(b))["rows"][0]
+    assert ra["perplexity"] == rb["perplexity"]                       # paging never changes the outputs
+    assert "paging" in rb and rb["paging"]["evictions"] > 0 and "paging" not in ra
+    assert "expert hit rate" in capsys.readouterr().out
+
+
+def test_eval_rejects_text_shorter_than_a_window(moe_cli_dirs, tmp_path):
+    d, _ = moe_cli_dirs
+    short = tmp_path / "s.txt"
+    short.write_text("the cat sat")
+    assert bantam(["eval", "--model", str(d / "q4"), "--data", str(short), "--seq", "64"]) == 2
+
+
+def test_finetune_on_a_paged_compressed_moe(moe_cli_dirs, tmp_path):
+    """LoRA on a compressed mixture-of-experts base whose experts do not all fit: the
+    adapters train while experts are read and evicted."""
+    from test_finetune_fixtures import rows, run_args, write_jsonl
+    from bantamtrain import finetune as ft
+    d, _ = moe_cli_dirs
+    data = write_jsonl(tmp_path / "d.jsonl", rows(24))
+    out = tmp_path / "run"
+    ft.main(run_args(str(d / "q4"), data, out, "--max_steps", "3", "--lr", "1e-2",
+                     "--expert_budget_gb", "0.00002"))
+    log = json.load(open(out / "log.json"))
+    assert log["report"]["quant"]["compressed"] and log["trainable_params"] > 0
+    assert log["evals"][-1]["eval_loss"] == log["evals"][-1]["eval_loss"]      # finite
+    assert os.path.exists(out / "adapter.pt")
+
+
+def test_all_linear_lora_leaves_routed_experts_to_explicit_targets(moe_cli_dirs, tmp_path):
+    from bantamtrain import lora
+    from test_finetune_fixtures import rows, run_args, write_jsonl
+    from bantamtrain import finetune as ft
+    d, _ = moe_cli_dirs
+    q = S.load_compressed(str(d / "q4"))
+    rep = lora.apply_lora(q, 4, 8.0, 0.0, "all-linear")
+    names = lora.lora_module_names(q) if hasattr(lora, "lora_module_names") else [
+        n for n, m in q.named_modules() if isinstance(m, lora.LoRALinear)]
+    assert rep["wrapped"] > 0 and not any(".items." in n for n in names)       # as on the float model
+    q = S.load_compressed(str(d / "q4"))
+    rep = lora.apply_lora(q, 4, 8.0, 0.0, ("gate_up", "down"))
+    assert rep["wrapped"] == 2 * 6 * 2                                         # 2 layers x 6 experts x 2
+    # asked for by name on a paged model: a clear refusal instead of adapters on missing weights
+    data = write_jsonl(tmp_path / "d.jsonl", rows(12))
+    with pytest.raises(SystemExit, match="paged"):
+        ft.main(run_args(str(d / "q4"), data, tmp_path / "run", "--max_steps", "1", "--lora_targets", "gate_up,down",
+                         "--expert_budget_gb", "0.00002"))

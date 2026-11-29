@@ -25,9 +25,11 @@ from dataclasses import dataclass, field
 import torch
 import torch.nn as nn
 
-from ..qweights import CB_BITS, QBase, QLinear, is_conv1d, quantize_codebook, dequantize_rows, _pick_block
+from ..qweights import (CB_BITS, QBase, QLinear, _pick_block, _quantize_subclass, dequantize_rows,
+                        gauss_codebook, is_conv1d, plain_forward, quantize_codebook)
 from .gptq import Hessian, fit_codebook, gptq, lowrank_correction, out_error
-from .moe import QExperts, collect_expert_stats, find_experts, quantize_experts
+from .moe import (LazyExperts, QExperts, collect_expert_stats, find_experts, quantize_experts,
+                  quantize_lazy_experts)
 
 KNAME = {2: "c2", 3: "c3", 4: "c4"}
 
@@ -141,25 +143,60 @@ def block_targets(block, prefix, spec):
     return out
 
 
+class GroupedHessian:
+    """One Hessian per row group of a grouped linear (DeepSeek-V4's o_a_proj: rows
+    [g * R / G, (g + 1) * R / G) of the weight only ever see x[..., g, :])."""
+
+    def __init__(self, d, groups):
+        self.groups = [Hessian(d) for _ in range(groups)]
+
+    def add(self, x):
+        for g, h in enumerate(self.groups):
+            h.add(x[..., g, :])
+
+    @property
+    def n(self):
+        return sum(h.n for h in self.groups)
+
+    @property
+    def H(self):
+        return sum(h.H for h in self.groups)
+
+
+def _in_dim(m):
+    return m.weight.shape[0] if is_conv1d(m) else m.weight.shape[1]
+
+
 @torch.no_grad()
 def collect_hessians(block, calls, targets):
     """One pass of the calls through the block -> {name: Hessian}. Layers fed the same
-    tensor (q/k/v projections, gate/up) share one accumulator."""
-    hess, alias, live = {}, {}, {}
+    tensor (q/k/v projections, gate/up) share one accumulator. A linear subclass with its
+    own forward gets statistics only when they are well defined: per row group for a
+    grouped linear, none (it is then rounded with fitted scales) when its input is not a
+    stack of in_features-wide vectors."""
+    hess, alias, live, skip = {}, {}, {}, set()
 
     def hook(name):
         def fn(mod, inp, out):
             x = inp[0]
             key = id(x)
-            if name in alias:
+            if name in alias or name in skip:
                 return
             if name not in hess:                      # first batch: find shared inputs
-                if key in live:
+                plain = plain_forward(mod)
+                if x.shape[-1] != _in_dim(mod):
+                    skip.add(name)
+                    return
+                g = 0 if plain else int(getattr(mod, "n_groups", 0) or 0)
+                if g > 1 and x.dim() >= 2 and x.shape[-2] == g and mod.weight.shape[0] % g == 0:
+                    hess[name] = GroupedHessian(x.shape[-1], g)
+                elif key in live and plain:
                     alias[name] = live[key][0]
                     return
-                hess[name] = Hessian(x.shape[-1])
-            if key not in live:
-                live[key] = (name, x)                 # holding x keeps its id unique
+                else:
+                    hess[name] = Hessian(x.shape[-1])
+                if plain and key not in live:
+                    live[key] = (name, x)             # holding x keeps its id unique
             hess[name].add(x)
         return fn
 
@@ -182,12 +219,36 @@ def _set_weight(m, w):
     m.weight.data.copy_((w.t() if is_conv1d(m) else w).to(m.weight.dtype))
 
 
+def _grouped_gptq(W, groups, k, block, spec):
+    """GPTQ of a grouped linear: each row group against its own Hessian, one codebook."""
+    rg = W.shape[0] // len(groups)
+    hd = sum(torch.diagonal(h.H) / max(h.n, 1) for h in groups).float().clamp_min(0)
+    cb = fit_codebook(W, k, block, weight=hd) if spec.fit_cb else gauss_codebook(k, W.device)
+    parts, num, den = [], 0.0, 0.0
+    for g, h in enumerate(groups):
+        Wg, Hg = W[g * rg:(g + 1) * rg], h.H / max(h.n, 1)
+        r = gptq(Wg, Hg, k, block, cb=cb, percdamp=spec.percdamp, compensate=spec.method == "gptq",
+                 order=spec.order)
+        E = (Wg - r["wq"]).double()
+        num += float(((E @ Hg) * E).sum())
+        den += float(((Wg.double() @ Hg) * Wg.double()).sum())
+        parts.append(r)
+    return {"q": torch.cat([r["q"] for r in parts]), "s": torch.cat([r["s"] for r in parts]), "cb": cb,
+            "pad": parts[0]["pad"], "wq": torch.cat([r["wq"] for r in parts]), "err": num / max(den, 1e-300)}
+
+
 @torch.no_grad()
 def quantize_layer(m, H, k, spec):
-    """Quantize one layer in place (fake quantization) and return its state entry."""
+    """Quantize one layer in place (fake quantization) and return its state entry.
+    H: the layer's input second moments (a matrix), a GroupedHessian, or None."""
     W = _weight(m).float()
     block = _pick_block(W.shape[1], spec.block, KNAME[k])
-    if spec.method == "rtn" or H is None:
+    groups = getattr(H, "groups", None)
+    if groups is not None and spec.method != "rtn":
+        res = _grouped_gptq(W, groups, k, block, spec)
+    elif spec.method == "rtn" or H is None:
+        if groups is not None:
+            H = None
         cb = fit_codebook(W, k, block) if spec.fit_cb else None
         q, s, pad, cb = quantize_codebook(W, k, block, cb=cb)
         wq = dequantize_rows(q, s, pad, KNAME[k], block, cb=cb)
@@ -200,7 +261,7 @@ def quantize_layer(m, H, k, spec):
                    compensate=spec.method == "gptq", order=spec.order)
     res.update(bits=KNAME[k], block=block, lr_a=None, lr_b=None)
     wq = res.pop("wq")
-    if spec.rank and H is not None:
+    if spec.rank and H is not None and groups is None and plain_forward(m):
         A, B = lowrank_correction(W, wq, H, spec.rank, spec.percdamp)
         res["lr_a"], res["lr_b"] = A.half(), B.half()
         wq = wq + res["lr_a"].float() @ res["lr_b"].float()
@@ -214,13 +275,17 @@ def say(msg):
 
 
 def compress(model, batches, spec, log=say, load_block=None, drop_block=None, recover_fn=None,
-             after_capture=None):
+             after_capture=None, expert_sink=None):
     """Quantize every decoder block of `model` in place against the calibration batches
     (a list of (B, T) input-id tensors). Returns the state dict described in the module
     docstring. load_block(i, block) / drop_block(i, block, entries) let a caller keep one
     block in memory; after_capture() runs once the first block's inputs are recorded (the
     embeddings are not needed after that); recover_fn(block, entries, q_calls, fp_out,
-    spec) is the optional distillation step (bantamtrain.compress.recover.recover_block)."""
+    spec) is the optional distillation step (bantamtrain.compress.recover.recover_block).
+
+    A block may hold moe.LazyExperts modules (installed by load_block) in place of its
+    routed experts: those are quantized one expert at a time and expert_sink(i, entries)
+    receives each expert's codes as they are produced (and returns what to keep)."""
     bname, blocks = find_blocks(model)
     was_training = model.training
     model.eval()
@@ -237,12 +302,16 @@ def compress(model, batches, spec, log=say, load_block=None, drop_block=None, re
             load_block(i, blk)
         prefix = f"{bname}.{i}"
         targets = block_targets(blk, prefix, spec)
+        lazy = {f"{prefix}.{n}": m for n, m in blk.named_modules() if isinstance(m, LazyExperts)}
+        if lazy and need_fp:
+            raise ValueError("block-wise recovery (--recover) needs a block's float output and cannot be "
+                             "combined with experts streamed one at a time (--lazy_experts off, or --recover 0)")
         fp_out = run_block(blk, fp_calls) if need_fp else None      # the float teacher
         hess = collect_hessians(blk, calls, targets) if spec.method != "rtn" else {}
         entries = {}
         for name, m in targets.items():
             h = hess.get(name)
-            entries[name] = quantize_layer(m, h.H if h is not None else None,
+            entries[name] = quantize_layer(m, h if (h is None or hasattr(h, "groups")) else h.H,
                                            spec.bits_for(name), spec)
             entries[name]["conv1d"] = is_conv1d(m)
         del hess
@@ -254,8 +323,17 @@ def compress(model, batches, spec, log=say, load_block=None, drop_block=None, re
             for name, m in experts.items():
                 entries.update(quantize_experts(m, name, stats[name], spec.bits_for(name), spec))
             del stats
+        if lazy:                                   # same order: after the block's own linears
+            for m in lazy.values():
+                m.record()
+            run_block(blk, calls)
+            for name, m in lazy.items():
+                entries.update(quantize_lazy_experts(
+                    m, name, spec.bits_for(name), spec,
+                    sink=None if expert_sink is None else (lambda ent, i=i: expert_sink(i, ent))))
         if spec.recover and recover_fn is not None:
-            recover_fn(blk, {n: (targets[n], entries[n]) for n in targets}, calls, fp_out, spec)
+            recover_fn(blk, {n: (targets[n], entries[n]) for n in targets if plain_forward(targets[n])},
+                       calls, fp_out, spec)
         out = run_block(blk, calls)
         if need_fp:
             err = sum(float(((o - f) ** 2).sum()) for o, f in zip(out, fp_out)) / max(
@@ -264,6 +342,8 @@ def compress(model, batches, spec, log=say, load_block=None, drop_block=None, re
         else:
             err = None
         calls = with_hidden(calls, out)
+        for m in lazy.values():
+            m.clear()
         state.update(entries)
         errs = [e["err"] for e in entries.values() if e["err"] is not None]
         if log:
@@ -322,8 +402,14 @@ def realize(model, state):
         m = getattr(parent, attr)
         if isinstance(m, QBase):
             continue
-        q = QLinear(_Shell(m), e["bits"], e["block"])
-        q._from_conv1d = bool(e.get("conv1d"))
+        if plain_forward(m):
+            q = QLinear(_Shell(m), e["bits"], e["block"])
+            q._from_conv1d = bool(e.get("conv1d"))
+        else:                                          # a linear with its own forward keeps it
+            w = m._parameters["weight"]
+            m._parameters["weight"] = nn.Parameter(torch.empty(w.shape, dtype=w.dtype, device="meta"),
+                                                   requires_grad=False)
+            q = _quantize_subclass(m, "linear", e["bits"], e["block"])
         q.set_codes(e["q"], e["s"], e["cb"])
         if e.get("lr_a") is not None:
             q.set_lowrank(e["lr_a"], e["lr_b"])
@@ -336,6 +422,10 @@ def state_bits(state):
     low-rank factors."""
     bits = n = 0
     for e in state.values():
+        if "stored" in e:                          # written out already: (bits, weights)
+            bits += e["stored"][0]
+            n += e["stored"][1]
+            continue
         for key in ("q", "s", "cb", "lr_a", "lr_b"):
             t = e.get(key)
             if t is not None:

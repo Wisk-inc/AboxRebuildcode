@@ -13,6 +13,7 @@
     bantam quantize      calibrated 2/3/4-bit quantization, one block in memory at a time
     bantam fit           what a model needs on one GPU, from its checkpoint headers
     bantam models        choose a model: which released models fit your GPU, and how
+    bantam eval          perplexity of one or several models (float, quantized, compressed)
     bantam doctor        environment report for bug reports (--json)
 
 `bantam <command> --help` lists a command's options.
@@ -36,6 +37,7 @@ COMMANDS = {
     "quantize": "bantamtrain.cli.quantize",
     "fit": "bantamtrain.cli.fit",
     "models": "bantamtrain.cli.models",
+    "eval": "bantamtrain.cli.eval",
     "doctor": "bantamtrain.cli.doctor",
 }
 # optional dependency (top-level module) -> the pip extra that installs it (None: pip install it)

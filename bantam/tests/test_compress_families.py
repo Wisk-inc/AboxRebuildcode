@@ -40,6 +40,16 @@ FAMILIES = {   # model_type -> (config class, model class, kwargs, is MoE)
         intermediate_size=96, moe_intermediate_size=48, n_shared_experts=1, n_routed_experts=8,
         num_experts_per_tok=2, n_group=2, topk_group=1, first_k_dense_replace=0, kv_lora_rank=16,
         q_lora_rank=32, qk_rope_head_dim=8, v_head_dim=16, qk_nope_head_dim=8, num_key_value_heads=4), True),
+    "deepseek_v4": ("DeepseekV4Config", "DeepseekV4ForCausalLM", dict(
+        num_hidden_layers=4, moe_intermediate_size=64, num_key_value_heads=1, head_dim=16, q_lora_rank=32,
+        num_experts_per_tok=2, n_routed_experts=8, n_shared_experts=1, max_position_embeddings=256,
+        sliding_window=8, o_groups=2, o_lora_rank=48, index_n_heads=4, index_head_dim=8, index_topk=8,
+        num_nextn_predict_layers=0,
+        layer_types=["sliding_attention", "compressed_sparse_attention", "heavily_compressed_attention",
+                     "sliding_attention"],
+        mlp_layer_types=["hash_moe", "moe", "moe", "moe"]), True),
+    "gpt_oss": ("GptOssConfig", "GptOssForCausalLM", dict(
+        intermediate_size=64, num_local_experts=6, num_experts_per_tok=2, head_dim=16, sliding_window=8, **G), True),
     "granitemoe": ("GraniteMoeConfig", "GraniteMoeForCausalLM", dict(
         intermediate_size=48, num_local_experts=6, num_experts_per_tok=2, **G), True),
     "olmoe": ("OlmoeConfig", "OlmoeForCausalLM", dict(

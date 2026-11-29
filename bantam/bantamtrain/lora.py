@@ -33,13 +33,15 @@ import torch
 import torch.nn as nn
 import torch.nn.functional as F
 
-from .qweights import CHUNK, QBase, QLinear, dequantize_rows, is_conv1d
+from .qweights import CHUNK, QBase, QLinear, dequantize_rows, is_conv1d, plain_forward
 
 ADAPTER_PARAMS = ("lora_A", "lora_B", "lora_magnitude_vector")
 
 
 def _linear_like(m):
-    return isinstance(m, (nn.Linear, QLinear)) or is_conv1d(m)
+    """A layer LoRA can wrap: y = x @ W^T + b. Linear subclasses with their own forward
+    (grouped projections) are not: the adapter's plain low-rank path would not match."""
+    return (isinstance(m, (nn.Linear, QLinear)) or is_conv1d(m)) and plain_forward(m)
 
 
 def _dims(m):
@@ -164,7 +166,7 @@ def _selector(model, targets, exclude):
             head = fn() if callable(fn) else None
         except (NotImplementedError, AttributeError):
             head = None
-        return lambda n, m: not exc(n) and m is not head and \
+        return lambda n, m: not exc(n) and m is not head and not getattr(m, "routed_expert", False) and \
             (head is not None or n.split(".")[-1] not in ("lm_head", "output"))
     if isinstance(targets, str):
         return lambda n, m: not exc(n) and re.fullmatch(targets, n) is not None
@@ -197,6 +199,9 @@ def _report(model, wrapped, r, alpha, dora):
 def apply_lora(model, r=8, alpha=16, dropout=0.0, targets=("q_proj", "k_proj", "v_proj", "o_proj"),
                rslora=False, min_numel=0, freeze_rest=True, dora=False, exclude=None):
     """Wrap every targeted Linear / Conv1D / QLinear in LoRALinear; freeze everything else.
+    "all-linear" skips the output head, linear subclasses with a forward of their own, and
+    the routed experts of a compressed mixture-of-experts model (targets ("gate_up", "down")
+    adapt those).
     targets: module names (leaf or dotted suffix), a regex matched against the full name,
     or "all-linear" (all of them except the output head). exclude: names or a regex.
 

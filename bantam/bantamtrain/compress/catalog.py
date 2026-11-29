@@ -11,8 +11,9 @@ whether the model fits in VRAM and at how many bits, whether its routed experts 
 paged, and how Bantam supports it:
 
     full        the architecture is one of transformers' own classes and the weight format
-                is one Bantam reads (float, block-scaled FP8, MXFP4): bantam quantize,
-                chat and finetune apply. "tested" marks families with a tiny-model test.
+                is one Bantam reads (float, block-scaled FP8 with float or E8M0 scales,
+                MXFP4 / FP4): bantam quantize, chat and finetune apply. "tested" marks
+                families with a tiny-model test.
     plan only   custom (remote-code) architecture or a weight format Bantam does not
                 read yet: bantam fit / models count and plan it, nothing more.
 
@@ -27,8 +28,9 @@ from . import plan as P
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "catalog.json")
 # model families with a tiny-model test of quantize -> load -> page / fine-tune
 TESTED = {"llama", "qwen2", "qwen3", "mistral", "gemma2", "gemma3_text", "phi3", "gpt2", "mixtral", "qwen2_moe",
-          "qwen3_moe", "deepseek_v2", "deepseek_v3", "granitemoe", "olmoe", "glm4_moe"}
-READABLE = {"float", "fp8-block", "mxfp4"}
+          "qwen3_moe", "deepseek_v2", "deepseek_v3", "deepseek_v4", "gpt_oss", "granitemoe", "olmoe",
+          "glm4_moe"}
+READABLE = {"float", "fp8-block", "fp8+fp4", "mxfp4"}
 
 
 def load():
@@ -46,7 +48,8 @@ def weight_format(config, desc):
     if "nvfp4" in fmt:
         return "nvfp4"
     if fmt == "fp8" and qc.get("weight_block_size"):
-        return "fp8-block"
+        # DeepSeek-V4: FP8 trunk, routed experts as packed FP4 (config.expert_dtype)
+        return "fp8+fp4" if str(text.get("expert_dtype", "")).lower() == "fp4" else "fp8-block"
     if fmt:
         return fmt
     bits = desc.get("routed_stored_bits") or desc.get("trunk_stored_bits") or 16
@@ -95,7 +98,8 @@ def rows(entries, vram_gb=96.0, ram_gb=64.0, bits=4.125, family=""):
         if d:
             budget = vram_gb - 6.0
             r.update(params=d["params"], active=d["active_params"], moe=bool(d["routed_params"]),
-                     format=e.get("format"), max_bits=8 * budget * P.GIB / d["params"])
+                     format=e.get("format"),
+                     max_bits=8 * budget * P.GIB / max(d["trunk_params"] + d["routed_params"], 1))
             fit = next((b for b in (8.125, 4.125, 3.125, 2.125)
                         if P.plan(d, vram_gb=vram_gb, ram_gb=ram_gb, bits=b)["fits"]), None)
             r["fits_at"] = fit

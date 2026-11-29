@@ -1,0 +1,99 @@
+{
+ "meta": {
+  "model": "HuggingFaceTB/SmolLM2-135M",
+  "nsamples": 64,
+  "calib_seq": 512,
+  "seq": 512,
+  "eval_windows": 80,
+  "seed": 0,
+  "torch": "2.15.0+cpu",
+  "eval_tokens": 40880
+ },
+ "runs": {
+  "fp": {
+   "params": 134515008,
+   "ppl": 20.492039223253315,
+   "nll": 3.0200364801515107,
+   "wall_s": 45.86266255378723
+  },
+  "nf4": {
+   "params": 134515008,
+   "bits_per_weight": 4.25,
+   "quantized_weights": 106168320,
+   "ppl": 25.432649114791953,
+   "nll": 3.236033746827605,
+   "wall_s": 40.59997010231018
+  },
+  "int8": {
+   "params": 134515008,
+   "bits_per_weight": 8.15625,
+   "quantized_weights": 106168320,
+   "ppl": 20.58384553403494,
+   "nll": 3.0245065707749816,
+   "wall_s": 40.28565311431885
+  },
+  "gptq4_act": {
+   "params": 134515008,
+   "bits_per_weight": 4.157262731481482,
+   "quantized_weights": 106168320,
+   "spec": {
+    "bits": 4,
+    "order": "act"
+   },
+   "mean_layer_err": 0.002733907631922834,
+   "quantize_s": 276.46319675445557,
+   "calib": {
+    "nsamples": 64,
+    "seq": 512,
+    "seed": 0
+   },
+   "ppl": 22.0419573169998,
+   "nll": 3.0929477878279417,
+   "wall_s": 325.3295772075653,
+   "packed_max_logit_diff": 0.0,
+   "packed_bytes": 55157760
+  },
+  "gptq3_act": {
+   "params": 134515008,
+   "bits_per_weight": 3.156756365740741,
+   "quantized_weights": 106168320,
+   "spec": {
+    "bits": 3,
+    "order": "act"
+   },
+   "mean_layer_err": 0.010943564017813616,
+   "quantize_s": 206.48873901367188,
+   "calib": {
+    "nsamples": 64,
+    "seq": 512,
+    "seed": 0
+   },
+   "ppl": 28.08358021301314,
+   "nll": 3.335185071493548,
+   "wall_s": 264.0823640823364,
+   "packed_max_logit_diff": 0.0,
+   "packed_bytes": 41886720
+  },
+  "gptq2_act": {
+   "params": 134515008,
+   "bits_per_weight": 2.1565031828703702,
+   "quantized_weights": 106168320,
+   "spec": {
+    "bits": 2,
+    "order": "act"
+   },
+   "mean_layer_err": 0.032366938228569564,
+   "quantize_s": 322.09186697006226,
+   "calib": {
+    "nsamples": 64,
+    "seq": 512,
+    "seed": 0
+   },
+   "ppl": 117.39891493706428,
+   "nll": 4.765577664907198,
+   "wall_s": 460.1731722354889,
+   "packed_max_logit_diff": 0.0,
+   "packed_bytes": 28615680
+  }
+ }
+}
