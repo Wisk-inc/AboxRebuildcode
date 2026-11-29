@@ -92,9 +92,22 @@ class _Source:
         self.mapping, self.target, self.ren, self.conv = [], {}, [], []
         # MXFP4-packed weights (compressed-tensors "mxfp4-pack-quantized", e.g. Kimi K3's
         # routed experts) are read as the float weights they encode
-        self.packed = {k[:-len("_packed")]: (k, k[:-len("_packed")] + "_scale") for k in ck.where
-                       if k.endswith(".weight_packed") and k[:-len("_packed")] + "_scale" in ck.where}
+        self.packed = {k[:-len("_packed")]: (k, k[:-len("_packed")] + "_scale") for k, v in ck.where.items()
+                       if k.endswith(".weight_packed") and v[1] != "I32"
+                       and k[:-len("_packed")] + "_scale" in ck.where}
         side = {x for pair in self.packed.values() for x in pair}
+        # compressed-tensors integer formats (llm-compressor W4A16 ..., Kimi-K2-Thinking):
+        # int32 words of packed codes, or plain int8 codes, with scales (and zero points)
+        from .packq import config_bits
+        self.pack_bits = config_bits(model.config)
+        self.intq = {}
+        for k, v in ck.where.items():
+            base = k[:-len("_packed")] if k.endswith(".weight_packed") and v[1] == "I32" else \
+                (k if k.endswith(".weight") and v[1] == "I8" else None)
+            if base is not None and base + "_scale" in ck.where:
+                self.intq[base] = tuple(x for x in (k, base + "_scale", base + "_zero_point", base + "_shape")
+                                        if x in ck.where)
+        side |= {x for group in self.intq.values() for x in group}
         # block-scaled FP8 (DeepSeek-V3): an F8_E4M3 weight next to its weight_scale_inv
         self.fp8 = {k: k + "_scale_inv" for k, v in ck.where.items()
                     if v[1] == "F8_E4M3" and k + "_scale_inv" in ck.where}
@@ -110,7 +123,7 @@ class _Source:
         self.stacked = {k[:-len("_blocks")]: (k, k[:-len("_blocks")] + "_scales") for k, v in ck.where.items()
                         if k.endswith("_blocks") and v[1] == "U8" and k[:-len("_blocks")] + "_scales" in ck.where}
         side |= {x for pair in self.stacked.values() for x in pair}
-        keys = [k for k in ck.where if k not in side] + list(self.packed) + list(self.stacked)
+        keys = [k for k in ck.where if k not in side] + list(self.packed) + list(self.stacked) + list(self.intq)
         try:
             from transformers.core_model_loading import (WeightConverter, WeightRenaming,
                                                          rename_source_key)
@@ -147,6 +160,16 @@ class _Source:
             return fp8_decode(w, scale)
         if key in self.stacked:
             return _stacked_mxfp4(*(self.ck.tensor(k) for k in self.stacked[key]))
+        if key in self.intq:
+            from . import packq
+            group = {k.rsplit("_", 1)[1] if not k.endswith((".weight", "_packed")) else "w": k
+                     for k in self.intq[key]}
+            zp = self.ck.tensor(group["point"]) if "point" in group else None
+            scale = self.ck.tensor(group["scale"])
+            if group["w"].endswith("_packed"):
+                cols = int(self.ck.tensor(group["shape"])[-1]) if "shape" in group else None
+                return packq.decode(self.ck.tensor(group["w"]), scale, self.pack_bits, cols, zp)
+            return packq.dequantize(self.ck.tensor(group["w"]), scale, zp)
         if key not in self.packed:
             return self.ck.tensor(key)
         packed, scale = (self.ck.tensor(k) for k in self.packed[key])
@@ -160,6 +183,8 @@ class _Source:
             return (key, self.scaled[key])
         if key in self.stacked:
             return self.stacked[key]
+        if key in self.intq:
+            return self.intq[key]
         return self.packed.get(key, (key,))
 
     def _prefetch(self, keys):
@@ -370,9 +395,10 @@ def check_source(src, dtype=torch.float32, **hub_kw):
     def stored(key):                                   # elements the tensor(s) behind a key decode to
         if key in source.stacked:                      # blocks: two codes per byte
             return 2 * _numel(where[source.stacked[key][0]][2])
-        if where[key][1] in _BUFFER_DTYPES and source._stored(key) == (key,):
+        if key in where and where[key][1] in _BUFFER_DTYPES and source._stored(key) == (key,):
             return _numel(where[key][2])               # integer tables are not weights, but must fit
-        return sum(tensor_params(k, where[k][1], where[k][2], shapes) for k in source._stored(key))
+        return sum(tensor_params(k, where[k][1], where[k][2], shapes, None, source.pack_bits)
+                   for k in source._stored(key))
 
     got = {}
     for key, target in source.target.items():
@@ -396,8 +422,8 @@ def check_source(src, dtype=torch.float32, **hub_kw):
             mismatched.append((names[0], want, have[0]))
     known = {n for names in groups.values() for n in names}
     unused = [k for k, t in source.target.items() if t not in known]
-    unused_params = sum(tensor_params(k, where[k][1], where[k][2], shapes) for key in unused
-                        for k in source._stored(key))
+    unused_params = sum(tensor_params(k, where[k][1], where[k][2], shapes, None, source.pack_bits)
+                        for key in unused for k in source._stored(key))
     del stored
     bname, blocks = find_blocks(model)
     experts = find_experts(model)

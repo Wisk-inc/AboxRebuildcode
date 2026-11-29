@@ -633,3 +633,122 @@ def test_layers_past_the_model_depth_are_auxiliary():
     assert d["trunk_params"] == 100 * 16 + 2 * 16 * 16 and d["routed_params"] == 2 * 4 * 8 * 16
     assert d["active_params"] == d["trunk_params"] + 2 * 2 * 8 * 16
     assert plan.describe_shapes(shapes, {"num_experts_per_tok": 2}, "v3")["aux_params"] == 0   # depth unknown
+
+
+# ---------------------------------------------------------------- compressed-tensors integer formats
+def test_pack_quantized_bit_layout():
+    """Element i of a row sits at bit i * bits of its int32 words, offset to unsigned."""
+    from bantamtrain.compress import packq
+    codes4 = torch.arange(8, dtype=torch.int8)[None] - 8                 # unsigned 0..7
+    assert packq.pack(codes4, 4).tolist() == [[0x76543210]]
+    codes2 = (torch.tensor([0, 1, 2, 3] * 4, dtype=torch.int8) - 2)[None]
+    assert packq.pack(codes2, 2).view(torch.uint8).tolist() == [[0xE4] * 4]
+    codes8 = (torch.tensor([1, 2, 3, 4], dtype=torch.int16) - 128).to(torch.int8)[None]
+    assert packq.pack(codes8, 8).tolist() == [[0x04030201]]
+    g = torch.Generator().manual_seed(0)
+    for bits in (2, 4, 8):
+        lo = -(1 << (bits - 1))
+        for cols in (64, 61, 5):
+            codes = torch.randint(lo, -lo, (7, cols), generator=g).to(torch.int8)
+            packed = packq.pack(codes, bits)
+            assert packed.dtype == torch.int32 and packed.shape == (7, -(-cols * bits // 32))
+            assert torch.equal(packq.unpack(packed, bits, cols), codes)
+    with pytest.raises(NotImplementedError):
+        packq.unpack(torch.zeros(1, 3, dtype=torch.int32), 3, 8)
+    with pytest.raises(ValueError):
+        packq.unpack(torch.zeros(1, 1, dtype=torch.int32), 4, 9)
+
+
+def test_pack_quantized_decode_scales_and_zero_points():
+    from bantamtrain.compress import packq
+    codes = torch.tensor([[-8, -1, 0, 7, 3, 3, -4, 2]], dtype=torch.int8)
+    packed = packq.pack(codes, 4)
+    group = torch.tensor([[0.5, 2.0]])                                    # two groups of four columns
+    w = packq.decode(packed, group, 4, 8)
+    assert torch.equal(w, torch.tensor([[-4.0, -0.5, 0.0, 3.5, 6.0, 6.0, -8.0, 4.0]]))
+    assert torch.equal(packq.decode(packed, torch.tensor([[0.25]]), 4, 8), codes.float() * 0.25)   # per channel
+    assert torch.equal(packq.decode(packed, torch.tensor([0.25]), 4, 8), codes.float() * 0.25)     # per tensor
+    zp = torch.tensor([[1, -2]], dtype=torch.int8)
+    assert torch.equal(packq.decode(packed, group, 4, 8, zero_point=zp),
+                       (codes.float() - torch.tensor([[1.0] * 4 + [-2.0] * 4])) * torch.tensor([[0.5] * 4 + [2.0] * 4]))
+    assert packq.config_bits({"quantization_config": {"config_groups": {"g": {"weights": {"num_bits": 2}}}}}) == 2
+    assert packq.config_bits({}) == 4 and packq.config_bits(T.LlamaConfig()) == 4
+
+
+def k2_thinking_layout(sd, group=32):
+    """Routed experts as int4 pack-quantized with one scale per `group` columns, the way
+    Kimi-K2-Thinking's are released. Returns (stored tensors, the floats they decode to)."""
+    from bantamtrain.compress import packq
+    stored, floats = {}, {}
+    for k, t in sd.items():
+        if ".experts." in k and ".shared_experts." not in k and k.endswith(".weight") and t.dim() == 2:
+            R, C = t.shape
+            g = group if C % group == 0 else C
+            scale = (t.float().view(R, -1, g).abs().amax(-1) / 7).clamp_min(1e-8)
+            codes = (t.float().view(R, -1, g) / scale[..., None]).round().clamp(-8, 7).view(R, C).to(torch.int8)
+            stored[k + "_packed"] = packq.pack(codes, 4)
+            stored[k + "_scale"] = scale.to(torch.bfloat16)
+            stored[k + "_shape"] = torch.tensor([R, C], dtype=torch.int32)
+            floats[k] = packq.dequantize(codes, scale.to(torch.bfloat16))
+        else:
+            stored[k] = floats[k] = t
+    return stored, floats
+
+
+def test_pack_quantized_experts_are_read_as_their_weights(tmp_path, batches):
+    """Kimi-K2-Thinking's layout on a tiny DeepSeek-V3: int4 experts next to float trunk."""
+    from safetensors.torch import load_file, save_file
+    m, _ = build("deepseek_v3")
+    m.save_pretrained(tmp_path / "a")
+    stored, floats = k2_thinking_layout(load_file(tmp_path / "a" / "model.safetensors"))
+    assert sum(k.endswith("weight_packed") for k in stored) == 2 * 8 * 3
+    cfg = json.load(open(tmp_path / "a" / "config.json"))
+    cfg["quantization_config"] = {"format": "pack-quantized", "quant_method": "compressed-tensors",
+                                  "config_groups": {"group_0": {"weights": {"num_bits": 4, "group_size": 32}}}}
+    x = torch.randint(3, V, (2, 16), generator=torch.Generator().manual_seed(5))
+    outs = {}
+    for name, d, lazy in (("int4", stored, False), ("float", floats, False), ("int4_lazy", stored, True)):
+        os.makedirs(tmp_path / name)
+        save_file(d, tmp_path / name / "model.safetensors", metadata={"format": "pt"})
+        json.dump(cfg if name != "float" else {k: v for k, v in cfg.items() if k != "quantization_config"},
+                  open(tmp_path / name / "config.json", "w"))
+        S.stream_compress(str(tmp_path / name), str(tmp_path / (name + "_q")), P.Spec(bits=3, min_numel=1024),
+                          batches, log=None, embed_bits=None, lazy_experts=lazy)
+        outs[name] = S.load_compressed(str(tmp_path / (name + "_q")))(input_ids=x).logits
+    assert torch.equal(outs["int4"], outs["float"])
+    assert float((outs["int4_lazy"] - outs["int4"]).norm() / outs["int4"].norm()) < 0.02
+    r = S.check_source(str(tmp_path / "int4"))
+    assert r["ok"] and r["lazy"] and r["experts"] == 16
+    d = plan.describe(str(tmp_path / "int4"))
+    assert d["params"] == sum(t.numel() for t in m.state_dict().values() if t.is_floating_point())
+    from bantamtrain.compress import catalog
+    assert catalog.weight_format(cfg, d) == "pack-quantized" and "pack-quantized" in catalog.READABLE
+
+
+def test_int_quantized_linears_are_read_as_their_weights(tmp_path, batches):
+    """compressed-tensors "int-quantized": int8 `weight` + `weight_scale` (W8A8 models)."""
+    from safetensors.torch import load_file, save_file
+    m, _ = build("llama")
+    m.save_pretrained(tmp_path / "a")
+    stored, floats = {}, {}
+    for k, t in load_file(tmp_path / "a" / "model.safetensors").items():
+        if k.endswith("proj.weight"):
+            scale = (t.float().abs().amax(1, keepdim=True) / 127).clamp_min(1e-8)       # per channel
+            codes = (t.float() / scale).round().clamp(-128, 127).to(torch.int8)
+            stored[k], stored[k + "_scale"] = codes, scale
+            stored[k + "_zero_point"] = torch.zeros(t.shape[0], 1, dtype=torch.int8)
+            floats[k] = codes.float() * scale
+        else:
+            stored[k] = floats[k] = t
+    x = torch.randint(3, V, (2, 16), generator=torch.Generator().manual_seed(5))
+    outs = {}
+    for name, d in (("int8", stored), ("float", floats)):
+        os.makedirs(tmp_path / name)
+        save_file(d, tmp_path / name / "model.safetensors", metadata={"format": "pt"})
+        m.config.save_pretrained(tmp_path / name)
+        S.stream_compress(str(tmp_path / name), str(tmp_path / (name + "_q")), P.Spec(bits=4, min_numel=1024),
+                          batches, log=None, embed_bits=None)
+        outs[name] = S.load_compressed(str(tmp_path / (name + "_q")))(input_ids=x).logits
+    assert torch.equal(outs["int8"], outs["float"])
+    assert S.check_source(str(tmp_path / "int8"))["ok"]
+    assert plan.describe(str(tmp_path / "int8"))["params"] == sum(p.numel() for p in m.parameters())

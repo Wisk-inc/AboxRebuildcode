@@ -35,7 +35,7 @@ def _numel(shape):
     return n
 
 
-def tensor_params(key, dt, shape, shapes, bantam_modules=None):
+def tensor_params(key, dt, shape, shapes, bantam_modules=None, pack_bits=4):
     """How many model weights the stored tensor `key` stands for (0 for the scales and
     other side tensors of a packed weight, and for integer buffers).
 
@@ -43,13 +43,17 @@ def tensor_params(key, dt, shape, shapes, bantam_modules=None):
     `weight_scale_inv`, or next to `scale` in E8M0: DeepSeek-V3 / V4); MXFP4 as
     `weight_packed` + `weight_scale` (compressed-tensors, Kimi K3), as stacked `*_blocks` +
     `*_scales` (gpt-oss) and as an int8 `weight` + E8M0 `scale` (DeepSeek-V4's FP4 experts):
-    two 4-bit codes per byte; and Bantam's own directories (one scale per block)."""
+    two 4-bit codes per byte; compressed-tensors' integer "pack-quantized" (`weight_packed`
+    as int32 words of pack_bits-bit codes: llm-compressor models, Kimi-K2-Thinking); and
+    Bantam's own directories (one scale per block)."""
     n = _numel(shape)
     mod, _, leaf = key.rpartition(".")
     if key.endswith(_SIDE) or (key.endswith("_scales") and dt == "U8"):
         return 0
     if leaf == "scale" and (dt == "F8_E8M0" or shapes.get(mod + ".weight", ("",))[0] in ("I8", "F8_E4M3")):
         return 0
+    if key.endswith("weight_packed") and dt == "I32":
+        return n * 32 // pack_bits                 # exact when the width is a multiple of 32 / pack_bits
     if key.endswith("weight_packed") or (key.endswith("_blocks") and dt == "U8"):
         return 2 * n
     if leaf == "weight" and dt in ("I8", "U8") and mod + ".scale" in shapes:
@@ -73,13 +77,17 @@ def describe_shapes(shapes, config=None, name="", bantam_modules=None):
     checkpoints); they are counted in `params` and left out of everything else."""
     trunk = routed = aux = stored = routed_stored = aux_stored = 0
     experts = {}                                   # (layer, expert) -> params
+    from .packq import config_bits
     cfg0 = config or {}
     depth = cfg0.get("text_config", cfg0).get("num_hidden_layers")
+    pack_bits = config_bits(cfg0.get("text_config", cfg0)) if cfg0 else 4
+    if cfg0.get("quantization_config"):
+        pack_bits = config_bits(cfg0)
     for key, (dt, shape) in shapes.items():
         n = _numel(shape)
         nbytes = n * _DTYPE_BYTES.get(dt, 4)
         stored += nbytes
-        params = tensor_params(key, dt, shape, shapes, bantam_modules)
+        params = tensor_params(key, dt, shape, shapes, bantam_modules, pack_bits)
         lay = _LAYER.search(key)
         # multi-token-prediction modules: `mtp.N.` (DeepSeek-V4), or stored as layers past
         # the model's depth (DeepSeek-V3 keeps its one as model.layers.61 of a 61-layer model)

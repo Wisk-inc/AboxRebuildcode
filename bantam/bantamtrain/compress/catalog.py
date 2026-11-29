@@ -33,7 +33,7 @@ PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "catalog.json")
 TESTED = {"llama", "qwen2", "qwen3", "mistral", "gemma2", "gemma3_text", "phi3", "gpt2", "mixtral", "qwen2_moe",
           "qwen3_moe", "deepseek_v2", "deepseek_v3", "deepseek_v4", "gpt_oss", "granitemoe", "olmoe",
           "glm4_moe"}
-READABLE = {"float", "fp8-block", "fp8+fp4", "mxfp4"}
+READABLE = {"float", "fp8-block", "fp8+fp4", "mxfp4", "pack-quantized", "int-quantized"}
 
 
 def load():
