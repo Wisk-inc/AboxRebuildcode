@@ -1,0 +1,117 @@
+{
+ "command": "python3 experiments/actmem_eval.py heap",
+ "versions": {
+  "torch": "2.15.0+cpu",
+  "transformers": "5.24.0",
+  "python": "3.13.18",
+  "threads": 1,
+  "machine": "x86_64"
+ },
+ "what": "heap bytes (glibc mallinfo2) a forward leaves alive for backward, after a warm-up step: an independent check of the hook count in actmem_bytes.json; finetune_chunked_loss = finetune.lm_loss_sum, which calls the decoder directly; grad_ckpt = ZoomGPT's --grad_ckpt",
+ "rows": [
+  {
+   "setup": "zoomgpt_d256_L6_fp32_16x256",
+   "path": "model_forward",
+   "mode": "exact",
+   "heap_bytes": 583961392,
+   "shared": null,
+   "forwards": null
+  },
+  {
+   "setup": "zoomgpt_d256_L6_fp32_16x256",
+   "path": "model_forward",
+   "mode": "bits8",
+   "heap_bytes": 399154304,
+   "shared": 12,
+   "forwards": 2
+  },
+  {
+   "setup": "zoomgpt_d256_L6_fp32_16x256",
+   "path": "model_forward",
+   "mode": "bits4",
+   "heap_bytes": 367696816,
+   "shared": 12,
+   "forwards": 2
+  },
+  {
+   "setup": "zoomgpt_d256_L6_fp32_16x256",
+   "path": "model_forward",
+   "mode": "bits8_block",
+   "heap_bytes": 325254992,
+   "shared": 12,
+   "forwards": 2
+  },
+  {
+   "setup": "zoomgpt_d256_L6_fp32_16x256",
+   "path": "model_forward",
+   "mode": "grad_ckpt",
+   "heap_bytes": 105199936,
+   "shared": null,
+   "forwards": null
+  },
+  {
+   "setup": "smollm2_135m_lora_bf16_1x512",
+   "path": "model_forward",
+   "mode": "exact",
+   "heap_bytes": 460783520,
+   "shared": null,
+   "forwards": null
+  },
+  {
+   "setup": "smollm2_135m_lora_bf16_1x512",
+   "path": "model_forward",
+   "mode": "bits8",
+   "heap_bytes": 354205600,
+   "shared": 60,
+   "forwards": 2
+  },
+  {
+   "setup": "smollm2_135m_lora_bf16_1x512",
+   "path": "model_forward",
+   "mode": "bits4",
+   "heap_bytes": 297307760,
+   "shared": 60,
+   "forwards": 2
+  },
+  {
+   "setup": "smollm2_135m_lora_bf16_1x512",
+   "path": "model_forward",
+   "mode": "bits8_block",
+   "heap_bytes": 303172800,
+   "shared": 60,
+   "forwards": 2
+  },
+  {
+   "setup": "smollm2_135m_lora_bf16_1x512",
+   "path": "finetune_chunked_loss",
+   "mode": "exact",
+   "heap_bytes": 360714976,
+   "shared": null,
+   "forwards": null
+  },
+  {
+   "setup": "smollm2_135m_lora_bf16_1x512",
+   "path": "finetune_chunked_loss",
+   "mode": "bits8",
+   "heap_bytes": 254134816,
+   "shared": 60,
+   "forwards": 2
+  },
+  {
+   "setup": "smollm2_135m_lora_bf16_1x512",
+   "path": "finetune_chunked_loss",
+   "mode": "bits4",
+   "heap_bytes": 197238016,
+   "shared": 60,
+   "forwards": 2
+  },
+  {
+   "setup": "smollm2_135m_lora_bf16_1x512",
+   "path": "finetune_chunked_loss",
+   "mode": "bits8_block",
+   "heap_bytes": 203103504,
+   "shared": 60,
+   "forwards": 2
+  }
+ ]
+}

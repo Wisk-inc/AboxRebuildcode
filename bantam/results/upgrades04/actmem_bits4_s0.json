@@ -1,0 +1,376 @@
+{
+ "args": {
+  "data": "/home/user/data/tinystories/tok4k",
+  "data_format": "auto",
+  "recipe": "none",
+  "zoom": "1",
+  "budget": 68000000000000.0,
+  "flops_mode": "model",
+  "optim": "muon",
+  "state_bits": 32,
+  "param_dtype": "fp32",
+  "grad_ckpt": 0,
+  "ce_chunk": 0,
+  "act_bits": 4,
+  "act_offload": 0,
+  "act_scope": "mlp_attn",
+  "accum": 1,
+  "auto_batch": false,
+  "d": 256,
+  "layers": 6,
+  "heads": 4,
+  "seq": 256,
+  "batch": 16,
+  "batch_scale_k": 0,
+  "batch_scale": 0.0,
+  "lr": 0.016,
+  "warmup": 0.05,
+  "sched": "cosine",
+  "decay_frac": 0.45,
+  "lr_restart": 0,
+  "mix_fine": 0.0,
+  "wd": 0.1,
+  "gated": 1,
+  "merge_mode": "",
+  "out_mode": "slot",
+  "rope_pos": "token",
+  "qk_norm": 0,
+  "mlp": "gelu",
+  "softcap": 0.0,
+  "zero_init_proj": 0,
+  "ns": "quintic",
+  "evals": 10,
+  "eval_seqs": 256,
+  "final_eval_seqs": 2048,
+  "seed": 0,
+  "device": "auto",
+  "precision": "auto",
+  "compile": false,
+  "threads": 1,
+  "duty": 1.0,
+  "name": "actmem_bits4_s0",
+  "out": "/home/user/wt6/actmem/bantam/results/upgrades04",
+  "save": "",
+  "save_every_eval": 0,
+  "ckpt_every": 0,
+  "ckpt": "/home/user/wt6/actmem/bantam/results/upgrades04/actmem_bits4_s0.ckpt",
+  "resume": "",
+  "allow_arg_change": false,
+  "stop_step": 0,
+  "recipe_applied": []
+ },
+ "schedule": "1:1",
+ "params": 5770496,
+ "evals": [
+  {
+   "frac": 0.0,
+   "flops": 0.0,
+   "tokens": 0,
+   "step": 0,
+   "train_time": 0.0,
+   "val_loss": 8.351752996444702,
+   "opt_flops": 0.0,
+   "total_flops": 0.0,
+   "model_flops_exact": 0.0
+  },
+  {
+   "frac": 0.1001895863717647,
+   "flops": 6812891873280.0,
+   "tokens": 184320,
+   "step": 45,
+   "train_time": 131.4512231910012,
+   "val_loss": 4.026074111461639,
+   "opt_flops": 1365467950080.0,
+   "total_flops": 8178359823360.0,
+   "model_flops_exact": 7392712458240.0
+  },
+  {
+   "frac": 0.2003791727435294,
+   "flops": 13625783746560.0,
+   "tokens": 368640,
+   "step": 90,
+   "train_time": 261.6418275060023,
+   "val_loss": 3.4347952008247375,
+   "opt_flops": 2730935900160.0,
+   "total_flops": 16356719646720.0,
+   "model_flops_exact": 14785424916480.0
+  },
+  {
+   "frac": 0.3005687591152941,
+   "flops": 20438675619840.0,
+   "tokens": 552960,
+   "step": 135,
+   "train_time": 393.7558557580087,
+   "val_loss": 3.208682954311371,
+   "opt_flops": 4096403850240.0,
+   "total_flops": 24535079470080.0,
+   "model_flops_exact": 22178137374720.0
+  },
+  {
+   "frac": 0.4007583454870588,
+   "flops": 27251567493120.0,
+   "tokens": 737280,
+   "step": 180,
+   "train_time": 530.900934955016,
+   "val_loss": 3.0420533418655396,
+   "opt_flops": 5461871800320.0,
+   "total_flops": 32713439293440.0,
+   "model_flops_exact": 29570849832960.0
+  },
+  {
+   "frac": 0.5009479318588236,
+   "flops": 34064459366400.0,
+   "tokens": 921600,
+   "step": 225,
+   "train_time": 662.6757447800246,
+   "val_loss": 2.903070092201233,
+   "opt_flops": 6827339750400.0,
+   "total_flops": 40891799116800.0,
+   "model_flops_exact": 36963562291200.0
+  },
+  {
+   "frac": 0.6011375182305883,
+   "flops": 40877351239680.0,
+   "tokens": 1105920,
+   "step": 270,
+   "train_time": 797.6688977110298,
+   "val_loss": 2.7875449657440186,
+   "opt_flops": 8192807700480.0,
+   "total_flops": 49070158940160.0,
+   "model_flops_exact": 44356274749440.0
+  },
+  {
+   "frac": 0.7013271046023529,
+   "flops": 47690243112960.0,
+   "tokens": 1290240,
+   "step": 315,
+   "train_time": 935.7120713330296,
+   "val_loss": 2.6636710166931152,
+   "opt_flops": 9558275650560.0,
+   "total_flops": 57248518763520.0,
+   "model_flops_exact": 51748987207680.0
+  },
+  {
+   "frac": 0.8015166909741176,
+   "flops": 54503134986240.0,
+   "tokens": 1474560,
+   "step": 360,
+   "train_time": 1068.317586641031,
+   "val_loss": 2.5665308237075806,
+   "opt_flops": 10923743600640.0,
+   "total_flops": 65426878586880.0,
+   "model_flops_exact": 59141699665920.0
+  },
+  {
+   "frac": 0.9017062773458824,
+   "flops": 61316026859520.0,
+   "tokens": 1658880,
+   "step": 405,
+   "train_time": 1204.636554069013,
+   "val_loss": 2.4983601570129395,
+   "opt_flops": 12289211550720.0,
+   "total_flops": 73605238410240.0,
+   "model_flops_exact": 66534412124160.0
+  },
+  {
+   "frac": 1.0018958637176472,
+   "flops": 68128918732800.0,
+   "tokens": 1843200,
+   "step": 450,
+   "train_time": 1342.774679854003,
+   "val_loss": 2.451907455921173,
+   "opt_flops": 13654679500800.0,
+   "total_flops": 81783598233600.0,
+   "model_flops_exact": 73927124582400.0
+  }
+ ],
+ "train": [
+  {
+   "step": 25,
+   "frac": 0.053434446064941174,
+   "k": 1,
+   "loss": 4.7583909034729,
+   "train_time": 73.29346302300473
+  },
+  {
+   "step": 50,
+   "frac": 0.10909532738258823,
+   "k": 1,
+   "loss": 4.186290740966797,
+   "train_time": 145.8867738320041
+  },
+  {
+   "step": 75,
+   "frac": 0.1647562087002353,
+   "k": 1,
+   "loss": 3.847949743270874,
+   "train_time": 218.18125531400437
+  },
+  {
+   "step": 100,
+   "frac": 0.22041709001788234,
+   "k": 1,
+   "loss": 3.881389617919922,
+   "train_time": 290.7896490150015
+  },
+  {
+   "step": 125,
+   "frac": 0.2760779713355294,
+   "k": 1,
+   "loss": 3.6143484115600586,
+   "train_time": 364.4699729770091
+  },
+  {
+   "step": 150,
+   "frac": 0.3317388526531765,
+   "k": 1,
+   "loss": 3.2581424713134766,
+   "train_time": 440.1399689330083
+  },
+  {
+   "step": 175,
+   "frac": 0.38739973397082356,
+   "k": 1,
+   "loss": 3.4533488750457764,
+   "train_time": 515.8287393100145
+  },
+  {
+   "step": 200,
+   "frac": 0.44306061528847057,
+   "k": 1,
+   "loss": 3.264892101287842,
+   "train_time": 589.5979498450197
+  },
+  {
+   "step": 225,
+   "frac": 0.49872149660611764,
+   "k": 1,
+   "loss": 3.0419158935546875,
+   "train_time": 662.6757447800246
+  },
+  {
+   "step": 250,
+   "frac": 0.5543823779237647,
+   "k": 1,
+   "loss": 3.1783804893493652,
+   "train_time": 738.5497170180297
+  },
+  {
+   "step": 275,
+   "frac": 0.6100432592414118,
+   "k": 1,
+   "loss": 3.061978578567505,
+   "train_time": 812.4889198620313
+  },
+  {
+   "step": 300,
+   "frac": 0.6657041405590588,
+   "k": 1,
+   "loss": 2.997243642807007,
+   "train_time": 889.9493770010304
+  },
+  {
+   "step": 325,
+   "frac": 0.7213650218767059,
+   "k": 1,
+   "loss": 2.850325345993042,
+   "train_time": 965.1295010140384
+  },
+  {
+   "step": 350,
+   "frac": 0.7770259031943529,
+   "k": 1,
+   "loss": 2.594749689102173,
+   "train_time": 1039.3704867670313
+  },
+  {
+   "step": 375,
+   "frac": 0.832686784512,
+   "k": 1,
+   "loss": 2.82887601852417,
+   "train_time": 1112.9563589420213
+  },
+  {
+   "step": 400,
+   "frac": 0.8883476658296471,
+   "k": 1,
+   "loss": 2.5691802501678467,
+   "train_time": 1188.6853605120123
+  },
+  {
+   "step": 425,
+   "frac": 0.9440085471472941,
+   "k": 1,
+   "loss": 2.718126058578491,
+   "train_time": 1266.1946452869997
+  },
+  {
+   "step": 450,
+   "frac": 0.9996694284649412,
+   "k": 1,
+   "loss": 2.7649030685424805,
+   "train_time": 1342.774679854003
+  }
+ ],
+ "runtime": "device=cpu amp=None compile=False threads=1 pid=23696",
+ "world_size": 1,
+ "data_source": {
+  "train": {
+   "format": "tokpack",
+   "file": "/home/user/data/tinystories/tok4k/train.tokpack",
+   "tokens": 116765743
+  },
+  "val": {
+   "format": "tokpack",
+   "file": "/home/user/data/tinystories/tok4k/val.tokpack",
+   "tokens": 4884029
+  },
+  "dedup_params": {
+   "ngram": 8,
+   "num_perm": 64,
+   "bands": 8,
+   "threshold": 0.8
+  }
+ },
+ "flops_mode": "model",
+ "opt_flops_per_step": 30343732224.0,
+ "eval_subset": {
+  "periodic_first_seqs": 256,
+  "final_first_seqs": 2048,
+  "seq": 256
+ },
+ "train_time": 1342.774679854003,
+ "tokens": 1843200,
+ "steps": 450,
+ "data_epochs": 0.015785492693728555,
+ "model_flops": 68128918732800.0,
+ "opt_flops": 13654679500800.0,
+ "total_flops": 81783598233600.0,
+ "model_flops_exact": 73927124582400.0,
+ "status": "finished",
+ "final_val_loss": 2.738478384912014,
+ "final_val_loss_eval_seqs": 2.451907455921173,
+ "optimizer_state_bytes": 27289656,
+ "param_bytes": 23081984,
+ "act_mem": {
+  "bits": 4,
+  "block": 64,
+  "offload": false,
+  "scope": "mlp_attn",
+  "stochastic": true,
+  "min_numel": 1024,
+  "regions": 18,
+  "stats": {
+   "forwards": 450,
+   "packed": 13500,
+   "dedup": 0,
+   "raw_bytes": 124570828800,
+   "packed_bytes": 15925248000,
+   "kept": 0,
+   "kept_bytes": 0,
+   "shared": 2700
+  },
+  "packed_bytes_per_forward": 35389440.0,
+  "raw_bytes_per_forward": 276824064.0
+ }
+}

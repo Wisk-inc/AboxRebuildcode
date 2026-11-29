@@ -1579,6 +1579,8 @@ next to it, and between its checkpoints the delta saved 0-9 %.
   SmolLM2-135M, one run per arm ([RESULTS.md §15](../RESULTS.md),
   [COMPARISON.md §4](COMPARISON.md)).
 - `--examples_per_step`, which was added after the race.
+- Compressed saved activations (§16) on a GPU (memory, speed, `--act_offload`), in
+  fine-tuning runs, and `--act_scope block` in a training run.
 
 ---
 
@@ -1728,3 +1730,182 @@ Measured on the sandbox (CPU, 1 thread per process); details and commands in
 In short: no loss or speed change, and a 15-35 % lower peak when gradients, not activations,
 set the peak (micro-batch 1, activation checkpointing, full fine-tuning of a model that is
 large next to its batch); nothing at the small-model protocol settings.
+| Compressed saved activations (`--act_bits`) | `bantamtrain/actmem.py` |
+
+---
+
+## 16. Compressed saved activations (`--act_bits`)
+
+Besides weights, gradients and optimizer state, training memory holds the tensors
+autograd saves for backward. They grow with batch × sequence length and dominate at long
+sequences. `bantamtrain/actmem.py` stores part of them in 8 or 4 bits (activation
+compressed training: ActNN, [Chen et al. 2021](https://arxiv.org/abs/2104.14129); GACT,
+[Liu et al. 2022](https://arxiv.org/abs/2206.11357)):
+
+```
+forward:  op saves tensor t inside a region -> pack(t): uint8 codes + bf16 min/step per block
+backward: unpack -> a dequantized copy, used by that one backward op, then freed
+```
+
+It is built on `torch.autograd.graph.saved_tensors_hooks`. A forward pre-hook on a region's
+first module pushes the hooks and a forward hook on its last module pops them, so no model
+code changes. The forward pass computes with the exact tensors: the loss and every
+forward output are bit-identical. Only backward reads rounded values, so the gradient is
+approximate.
+
+**Regions.** With the default `--act_scope mlp_attn`, a region is the MLP of a block (its
+input, the pre-activation and the activation output) or the input of an attention
+projection (ZoomGPT `qkv`/`proj`; Hugging Face `q/k/v/o_proj` or GPT-2 `c_attn`/`c_proj`,
+LoRA-wrapped or not). These are the inputs of matmuls whose error only reaches that
+layer's weight gradient, plus the elementwise MLP activation. Everything else stays exact:
+
+- norms, rotary embedding and the attention kernel's own q/k/v/output/logsumexp (errors
+  there feed the activation gradient of every earlier layer);
+- the residual stream, embeddings, the output head and the loss.
+
+Inside a region only token-major floating tensors are packed: those whose leading dims are
+the region input's (B, T), or (B·T, features) once flattened, with at least 1024
+elements. Parameters, buffers, weight casts (autocast, LoRA A/B), per-token scalars and
+masks are kept as they are. A 2-D tensor shaped like one of the region's weights (or its
+transpose) counts as a weight cast unless it is a view of a tensor with more than two dims,
+so a bf16 `W^T` stays exact even when B·T happens to equal the weight's input dim.
+
+`--act_scope block` (experimental) makes each whole block one region. The norms' saved
+inputs are then packed as well. The attention kernel's tensors are head-major
+(B, H, T, ·), fail the token-major test and stay exact.
+
+**Format.** Values are grouped in blocks of 64 consecutive elements (along the feature dim).
+Each block stores a bf16 minimum, rounded down, and a bf16 step, rounded up, so no value
+clips; the codes are `round((x − min) / step)`. That is 1.0625 B per element at 8 bits
+(3.8× less than fp32, 1.9× less than bf16) and 0.5625 B at 4 bits (two codes per byte).
+
+- 8 bits: round-to-nearest.
+- 4 bits: stochastic rounding (unbiased, as in ActNN), from a private generator, so
+  dropout and the global RNG stream are unchanged.
+
+**Two details that the byte count showed.**
+
+- *Dedup.* q/k/v (and gate/up) save the same input tensor. It is packed once, cached by
+  (storage, view, version) while the storage is alive.
+- *Shared storage.* On CPU the output projection's input is a view of the attention
+  kernel's output, which the kernel saves anyway (HF's `.transpose(1, 2).contiguous()`
+  is also a view). Packing it would add 1.06 B/element and save nothing. When the model's
+  forward returns, any pack whose original storage is still alive is held exactly
+  elsewhere, so it is swapped for a view of that storage (exact; `stats["shared"]`).
+  This took ZoomGPT at 8 bits from 51.8 to 50.7 B per token per layer per d_model.
+  The same hooks sit on the decoder of a Hugging Face model (`model.model`), which
+  `bantam finetune`'s chunked loss calls on its own; a nested call is counted once.
+
+`--act_offload 1` moves what the regions save (packed, or raw with `--act_bits 0`) to
+pinned CPU memory and back in backward, like `torch.autograd.graph.save_on_cpu`
+restricted to the regions. It does nothing on CPU and has not run on a GPU.
+
+**Measured** (CPU, 1 thread; [results/upgrades04/actmem.md](../results/upgrades04/actmem.md)
+and the `actmem_*.json` files; `experiments/actmem_eval.py`).
+
+Bytes saved for backward inside the blocks, per token per layer, divided by d_model. They
+are counted through the hooks: the distinct storages autograd keeps (parameters excluded)
+plus the packed codes and scales. ZoomGPT is d=256, 6 layers; SmolLM2-135M is at seq 512
+with LoRA r=16 on all linears.
+
+| model, dtype | exact | 8-bit | 4-bit | 8-bit, block | 4-bit, block |
+|---|---|---|---|---|---|
+| ZoomGPT fp32 (16×256 and 8×512) | 80.1 | 50.7 (1.58×) | 45.7 (1.75×) | 39.0 (2.05×) | 32.0 (2.50×) |
+| SmolLM2 LoRA fp32 | 70.1 | 32.3 (2.17×) | 25.9 (2.71×) | 26.5 (2.64×) | 19.1 (3.67×) |
+| SmolLM2 LoRA bf16 | 40.1 | 28.1 (1.43×) | 21.6 (1.86×) | 22.3 (1.80×) | 14.9 (2.70×) |
+| SmolLM2 full fine-tune bf16 | 42.8 | 30.9 (1.39×) | 24.5 (1.74×) | 23.1 (1.85×) | 14.8 (2.89×) |
+
+Embedding, head and loss add 12.7 (ZoomGPT) and 11.5–11.7 (SmolLM2) B per token per layer
+per d_model, unchanged. In the default scope the exact remainder is the norms and the attention
+core: 40 B/d of ZoomGPT's 80 in fp32.
+
+An independent recount, the heap in use after the forward minus before it (glibc
+`mallinfo2`; `actmem_eval.py heap`, `actmem_heap.json`), agrees within 0.1 % for ZoomGPT
+and 1 % for SmolLM2. Through `bantam finetune`'s chunked loss (no full logits) the SmolLM2
+LoRA bf16 forward at 1×512 keeps 344.0 MiB exact, 242.4 MiB at 8 bits (1.42×) and
+188.1 MiB at 4 bits (1.83×).
+
+Compared with activation checkpointing (`--grad_ckpt 1`, ZoomGPT fp32, same machine;
+`actmem_review.json`), checkpointing saves more:
+
+| | exact | `--act_bits 8` | `--grad_ckpt 1` |
+|---|---|---|---|
+| kept after the forward, 16×256 | 556.9 MiB | 380.7 MiB (1.46×) | 100.3 MiB (5.6×) |
+| peak RSS growth, 4×1024 | 0.74 GiB | 0.62 GiB (−16 %) | 0.41–0.43 GiB (−42 to −44 %) |
+| step time, 16×256 (one interleaved measurement) | 2.21 s | 2.38 s (+7 %) | 2.42 s (+9 %) |
+
+On this CPU the recomputation costs about as much time as the packing, and the two do not
+combine. `--act_bits` can only pay off where a second forward pass costs more than the
+packing (perhaps on a GPU), which has not been measured.
+
+Peak RSS growth during one fwd+bwd in a fresh process (`ru_maxrss`, 2 repeats, which
+agree within 0.01 GiB):
+
+| run | exact | 8-bit | 4-bit | 8-bit, block |
+|---|---|---|---|---|
+| ZoomGPT fp32, 4×1024 | 0.74 GiB | 0.62 GiB (−16 %) | 0.55 GiB (−25 %) | 0.55 GiB (−27 %) |
+| SmolLM2 LoRA bf16, 1×512 | 0.88 GiB | 0.75 GiB (−14 %) | 0.69 GiB (−22 %) | 0.71 GiB (−19 %) |
+
+Gradient error is the relative L2 error of the whole gradient against the exact gradient
+on the same batch, with the smallest per-parameter cosine in brackets. For scale, the
+exact gradients of two different batches differ by 50 % (ZoomGPT at init), 114 % (trained)
+and 134 % (SmolLM2).
+
+| model | 8-bit RTN | 8-bit SR | 4-bit RTN | 4-bit SR | 8-bit block |
+|---|---|---|---|---|---|
+| ZoomGPT, init | 0.12 % (0.99999) | 0.16 % | 2.1 % (0.995) | 2.6 % (0.9988) | 0.12 % |
+| ZoomGPT, trained (the 8-bit run's final weights) | 0.43 % (0.99997) | 0.59 % | 7.2 % (0.990) | 10.0 % (0.980) | 0.44 % |
+| SmolLM2-135M LoRA, fp32 | 0.91 % (0.99984) | 1.3 % | 17 % (0.947) | 25 % (0.884) | 0.98 % |
+
+Stochastic rounding is unbiased: averaging 8 draws cuts the 4-bit SR error on the trained
+ZoomGPT from 10.0 % to 4.1 % (√8 would give 3.5 %). Round-to-nearest keeps its 7.2 %
+bias. 4-bit with the block scope on SmolLM2 is clearly worse (smallest cosine 0.68). That
+scope also packs the norms' fp32 inputs, the residual stream; the cause was not
+investigated further.
+
+Pretraining loss (TinyStories tok4k, ZoomGPT d=256 with 6 layers, Muon at LR 1.6e-2,
+6.8e13 FLOPs, seed 0; final val loss on 2,048 windows):
+
+| run | final val loss |
+|---|---|
+| Muon baseline | 2.737 ± 0.012 (3 seeds); 2.7365 for the same seed and thread count |
+| `--act_bits 8` | 2.7351 |
+| `--act_bits 4` | 2.7385 |
+
+Both differences from the same-seed baseline are below the ~0.015 single-seed noise: −0.0014
+for 8 bits and +0.0020 for 4 bits. Neither run shows a measurable effect. The periodic eval
+curves stay within 0.012 (8-bit) and 0.010 (4-bit) of the baseline at every point.
+Training from scratch at this scale absorbs even the 7–10 % gradient error of 4 bits.
+The pretrained SmolLM2's 17–25 % suggests caution with 4 bits in fine-tuning, which has
+not been trained here.
+(`results/upgrades04/actmem_runs.json`)
+
+Step time for ZoomGPT, batch 16×256 with Muon, on the shared machine (median of 3
+interleaved repeats of 5 steps):
+
+- exact: 2.28 s;
+- 8-bit: 2.50 s (+10 %; repeat medians 2.35–2.78 s);
+- 4-bit: 3.03 s (+33 %; the stochastic-rounding draws).
+
+The full runs trained in 1,094 s (8-bit) and 1,343 s (4-bit), against 1,067 s for the
+same-seed baseline.
+
+**Limits.**
+
+- Nothing has run on a GPU: no GPU memory or speed numbers, and `--act_offload` is untested.
+- It does not combine with `--grad_ckpt` (checkpointing's own hooks would be overridden),
+  and `bantam pretrain` also refuses `--compile`.
+- Resumed 4-bit runs draw different rounding noise.
+- The savings cover only the saved activations. They are worth most when activations
+  dominate: long sequences, big batches, few parameters.
+- Peak RSS falls by less than the saved bytes: one dequantized tensor at a time exists in
+  backward, and the logits are unchanged.
+
+Prior art not implemented here:
+
+- FP8 activations and optimizer states (COAT, [Xi et al. 2024](https://arxiv.org/abs/2410.19313)).
+- INT8 data flow with per-block quantization (Jetfire, [Xi et al. 2024](https://arxiv.org/abs/2403.12422)).
+- Quantized activation-function derivatives (Few-bit backward,
+  [Novikov et al. 2023](https://arxiv.org/abs/2202.00441)).
+- PyTorch's [saved-tensor hooks tutorial](https://docs.pytorch.org/tutorials/intermediate/autograd_saved_tensors_hooks_tutorial.html),
+  which is the mechanism `--act_offload` follows.
