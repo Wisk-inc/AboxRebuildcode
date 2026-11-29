@@ -409,12 +409,13 @@ def check_source(src, dtype=torch.float32, **hub_kw):
     not load. For a hub repository only config.json and the safetensors headers are read.
 
     Returns {"ok", "parameters", "tensors", "missing", "mismatched", "unused",
-    "unused_params", "blocks", "expert_modules", "experts", "lazy"}: missing = parameters
-    no stored tensor maps to; mismatched = parameters whose stored tensors hold a different
-    number of weights; unused = stored tensors the architecture has no place for (DeepSeek's
-    multi-token-prediction modules, ...); lazy = every routed expert can be read on its
-    own (what --lazy_experts needs)."""
-    from .moe import find_experts
+    "unused_params", "blocks", "expert_modules", "experts", "lazy", "model_class"} and the
+    keys of expert_split: missing = parameters no stored tensor maps to; mismatched =
+    parameters whose stored tensors hold a different number of weights (element counts
+    are compared, not layouts); unused = stored tensors the architecture has no place for
+    (DeepSeek's multi-token-prediction modules, ...); lazy = every routed expert can be
+    read on its own (what --lazy_experts needs)."""
+    from .moe import find_experts, layout
     from .plan import _BUFFER_DTYPES, tensor_params
     ck = hub_kw.pop("ck", None)
     path, ck = _open_source(src, (not os.path.isdir(src)) if ck is None else ck, hub_kw)
@@ -464,9 +465,7 @@ def check_source(src, dtype=torch.float32, **hub_kw):
     unused = [k for k, t in source.target.items() if t not in known]
     unused_params = sum(tensor_params(k, where[k][1], where[k][2], shapes, None, source.pack_bits)
                         for key in unused for k in source._stored(key))
-    del stored
     bname, blocks = find_blocks(model)
-    from .moe import layout
     experts = find_experts(model)
     lays = {n: layout(m) for n, m in experts.items()}
     lazy = bool(experts)
