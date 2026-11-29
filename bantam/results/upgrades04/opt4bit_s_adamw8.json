@@ -1,0 +1,166 @@
+{
+ "args": {
+  "data": "/home/user/data/tinystories/tok4k",
+  "data_format": "auto",
+  "recipe": "none",
+  "zoom": "1",
+  "budget": 15000000000000.0,
+  "flops_mode": "model",
+  "optim": "adamw",
+  "state_bits": 8,
+  "param_dtype": "fp32",
+  "grad_ckpt": 0,
+  "ce_chunk": 0,
+  "accum": 1,
+  "auto_batch": false,
+  "d": 256,
+  "layers": 6,
+  "heads": 4,
+  "seq": 256,
+  "batch": 16,
+  "batch_scale_k": 0,
+  "batch_scale": 0.0,
+  "lr": 0.001,
+  "warmup": 0.05,
+  "sched": "cosine",
+  "decay_frac": 0.45,
+  "lr_restart": 0,
+  "mix_fine": 0.0,
+  "wd": 0.1,
+  "gated": 1,
+  "merge_mode": "",
+  "out_mode": "slot",
+  "rope_pos": "token",
+  "qk_norm": 0,
+  "mlp": "gelu",
+  "softcap": 0.0,
+  "zero_init_proj": 0,
+  "ns": "quintic",
+  "evals": 2,
+  "eval_seqs": 256,
+  "final_eval_seqs": 1024,
+  "seed": 0,
+  "device": "auto",
+  "precision": "auto",
+  "compile": false,
+  "threads": 1,
+  "duty": 1.0,
+  "name": "opt4bit_s_adamw8",
+  "out": "results/upgrades04",
+  "save": "",
+  "save_every_eval": 0,
+  "ckpt_every": 0,
+  "ckpt": "results/upgrades04/opt4bit_s_adamw8.ckpt",
+  "resume": "",
+  "allow_arg_change": false,
+  "stop_step": 0,
+  "recipe_applied": []
+ },
+ "schedule": "1:1",
+ "params": 5770496,
+ "evals": [
+  {
+   "frac": 0.0,
+   "flops": 0.0,
+   "tokens": 0,
+   "step": 0,
+   "train_time": 0.0,
+   "val_loss": 8.351752996444702,
+   "opt_flops": 0.0,
+   "total_flops": 0.0,
+   "model_flops_exact": 0.0
+  },
+  {
+   "frac": 0.50465865728,
+   "flops": 7569879859200.0,
+   "tokens": 204800,
+   "step": 50,
+   "train_time": 95.09818404499856,
+   "val_loss": 4.681980490684509,
+   "opt_flops": 3462297600.0,
+   "total_flops": 7573342156800.0,
+   "model_flops_exact": 8214124953600.0
+  },
+  {
+   "frac": 1.00931731456,
+   "flops": 15139759718400.0,
+   "tokens": 409600,
+   "step": 100,
+   "train_time": 189.60255169300035,
+   "val_loss": 4.299171686172485,
+   "opt_flops": 6924595200.0,
+   "total_flops": 15146684313600.0,
+   "model_flops_exact": 16428249907200.0
+  }
+ ],
+ "train": [
+  {
+   "step": 25,
+   "frac": 0.2422361554944,
+   "k": 1,
+   "loss": 5.596312999725342,
+   "train_time": 47.507748082000035
+  },
+  {
+   "step": 50,
+   "frac": 0.4945654841344,
+   "k": 1,
+   "loss": 4.869353771209717,
+   "train_time": 95.09818404499856
+  },
+  {
+   "step": 75,
+   "frac": 0.7468948127744,
+   "k": 1,
+   "loss": 4.625571250915527,
+   "train_time": 142.2676463939988
+  },
+  {
+   "step": 100,
+   "frac": 0.9992241414144,
+   "k": 1,
+   "loss": 4.662810325622559,
+   "train_time": 189.60255169300035
+  }
+ ],
+ "runtime": "device=cpu amp=None compile=False threads=1 pid=16270",
+ "world_size": 1,
+ "data_source": {
+  "train": {
+   "format": "tokpack",
+   "file": "/home/user/data/tinystories/tok4k/train.tokpack",
+   "tokens": 116765743
+  },
+  "val": {
+   "format": "tokpack",
+   "file": "/home/user/data/tinystories/tok4k/val.tokpack",
+   "tokens": 4884029
+  },
+  "dedup_params": {
+   "ngram": 8,
+   "num_perm": 64,
+   "bands": 8,
+   "threshold": 0.8
+  }
+ },
+ "flops_mode": "model",
+ "opt_flops_per_step": 69245952.0,
+ "eval_subset": {
+  "periodic_first_seqs": 256,
+  "final_first_seqs": 1024,
+  "seq": 256
+ },
+ "train_time": 189.60255169300035,
+ "tokens": 409600,
+ "steps": 100,
+ "data_epochs": 0.0035078872652730122,
+ "model_flops": 15139759718400.0,
+ "opt_flops": 6924595200.0,
+ "total_flops": 15146684313600.0,
+ "model_flops_exact": 16428249907200.0,
+ "status": "finished",
+ "final_val_loss": 4.482601284980774,
+ "final_val_loss_eval_seqs": 4.299171686172485,
+ "optimizer_state_bytes": 11811484,
+ "param_bytes": 23081984
+}

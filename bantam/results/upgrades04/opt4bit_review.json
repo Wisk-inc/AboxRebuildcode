@@ -1,0 +1,106 @@
+{
+ "what": "adversarial review of upgrade opt4bit (4-bit optimizer state): re-measurements, mutation tests, fixes",
+ "torch": "2.15.0+cpu",
+ "python": "3.13.18",
+ "conditions": "same machine (4-core CPU, shared), OMP_NUM_THREADS=1, --threads 1",
+ "full_budget_seed1": {
+  "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e13 --zoom 1 --optim muon --lr 1.6e-2 --threads 1 --state_bits 4 --seed 1 --name opt4bit_review_full_muon4_s1 --out <scratch> (JSON copied here)",
+  "final_val_loss": 2.768512398004532,
+  "steps": 450,
+  "model_flops": 68128918732800.0,
+  "train_time_s": 1014.1,
+  "baseline_32bit_same_seed": {
+   "up_base_s1": 2.725002720952034,
+   "main_muon_base_s1": 2.7272252291440964
+  },
+  "gap_vs_up_base_s1": 0.043509677052497864,
+  "periodic_gap_vs_up_base_s1": [
+   0.03,
+   0.0577,
+   0.0274,
+   0.0309,
+   0.0326,
+   0.0283,
+   0.0399,
+   0.0417,
+   0.0466,
+   0.0479
+  ],
+  "seed0_4bit": 2.7849128395318985,
+  "mean_4bit_2_seeds": 2.776712618768215,
+  "mean_32bit_paired_seeds_up_base": 2.7307426929473877,
+  "paired_gap_mean": 0.045969925820827484
+ },
+ "short_run_reproduction": {
+  "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 1.5e13 --zoom 1 --threads 1 --evals 2 --final_eval_seqs 1024 --out <scratch> --optim muon --lr 1.6e-2 --state_bits 4 --name review_s_muon4",
+  "final_val_loss": 3.638255536556244,
+  "engineer": 3.638255536556244,
+  "bit_identical_final_and_train_losses": true,
+  "note": "the engineer's run used the earlier (bucketize) encoder; the committed encoder reproduces it bit for bit"
+ },
+ "state_bytes_independent": {
+  "method": "sum of untyped_storage().nbytes() over every tensor of opt.state_dict() after one step, and a closed form per parameter (ceil(n/128)*68 B signed / block v, ceil(n/128)*64 + 4(R+C) rank-1 v, 8-bit ceil(n/256)*260 / *264 for tensors < 4096)",
+  "muon_bytes": {
+   "32": 27289656,
+   "8": 6945436,
+   "4": 3612316
+  },
+  "adamw_bytes": {
+   "32": 46164120,
+   "8": 11811484,
+   "4": 6069916
+  },
+  "closed_form_muon_4bit": 3612316,
+  "matches_engineer": true
+ },
+ "default_path_identity_after_review_fix": {
+  "command": "python3 experiments/u4_opt4bit_identity.py --base <git archive 93e1fcd>/bantam",
+  "all_identical": true
+ },
+ "cli_default_path_identity": "tiny bantam pretrain runs (d 64, 1 layer, zoom 2:0.5,1:0.5, mix_fine 0.3) muon 32/fp32, muon 8/bf16, adamw 8/fp32, adamw 32/bf16: train losses, final_val_loss and optimizer_state_bytes identical to 93e1fcd",
+ "four_bit_nearest_trajectories_unchanged_by_fix": "sha256 of params+state, 6 steps ZoomGPT(512,128,2), muon/adamw x fp32/bf16 at state_bits 4, and AdamW stochastic m with fp32 weights: identical before/after",
+ "step_time_ms_median": {
+  "muon_32": 256,
+  "muon_8": 305,
+  "muon_4": 399,
+  "adamw_32": 19,
+  "adamw_8": 110,
+  "adamw_4": 253
+ },
+ "step_time_command": "python3 experiments/u4_opt4bit_bytes.py --time (one repeat of the engineer's 5x5)",
+ "peak_rss_mb_d768": {
+  "muon_32": 905.0,
+  "muon_8": 810.9,
+  "muon_4": 792.4,
+  "adamw_32": 1046.6,
+  "adamw_8": 838.6,
+  "adamw_4": 819.7
+ },
+ "peak_rss_command": "python3 experiments/u4_opt4bit_bytes.py --rss --d 768",
+ "mutation_tests": {
+  "killed_before_review": [
+   "observe without column max",
+   "nibble order swapped in pack4 only",
+   "Muon momentum always stochastic",
+   "from_tensors drops rank-1",
+   "rng stream key always extended (8-bit seeds change)",
+   "rank-1 stats never committed",
+   "v map with zero",
+   "rank-1 never used",
+   "signed scale without abs",
+   "MIN_4BIT fallback removed",
+   "Muon momentum not stored",
+   "AdamW m not stored",
+   "rank-1 decode without per-element scale"
+  ],
+  "survived_before_review": [
+   "AdamW rank-1 pass 2 stores the old v (no EMA update): suite passed",
+   "AdamW stochastic m codes drawn without a seeded generator (global RNG): suite passed"
+  ],
+  "after_review": "both killed by the new tests (test_4bit_state_tracks_the_fp32_state, test_stochastic_state_codes_draw_from_their_own_seeded_stream)"
+ },
+ "fixes": [
+  "AdamWLowMem: with state_rounding='stochastic' and bf16 weights or stochastic v, the m codes' stream-2 reseed clobbered the stream-0 generator that v and the weight write then drew from (_rng reseeds one generator per device); the stream-0 generator is now seeded after m is stored. Default and nearest paths bit-identical.",
+  "QState4.get: the 256x2 decode table was copied to the buffer's device on every call (a blocking host-to-device copy per chunk on a GPU); now cached per device. Not measured (no GPU)."
+ ]
+}

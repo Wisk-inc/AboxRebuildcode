@@ -155,7 +155,7 @@ matched it (1 seed). Numbers and conditions are in [../RESULTS.md](../RESULTS.md
 | `--lr` | 1e-3 | peak learning rate. With `--optim muon` the AdamW part uses the same LR |
 | `--wd` | 0.1 | weight decay |
 | `--ns` | `quintic` | Muon orthogonalizer: `quintic` Newton-Schulz or `polar` (Polar Express) |
-| `--state_bits` | 32 | 8: blockwise 8-bit optimizer state |
+| `--state_bits` | 32 | 8: blockwise 8-bit optimizer state; 4: 4-bit state (experimental: ~half of 8-bit's bytes, costs loss with Muon, [METHOD §3.1](METHOD.md#31-4-bit-state---state_bits-4-experimental)) |
 | `--param_dtype` | `fp32` | `bf16`: weights stored in bf16, updates written with stochastic rounding (no fp32 master copy) |
 | `--warmup` | 0.05 | warmup fraction of the budget |
 | `--sched` | `cosine` | `cosine` or `wsd` (warmup-stable-decay) |
@@ -615,6 +615,7 @@ assumptions, not a measurement: nothing in it has been checked on a GPU. Two tab
 | `--ce_chunk` | 2048 | chunked cross-entropy chunk; 0 = unchunked (the full logits, as `bantam pretrain` without `--ce_chunk`), which also drops "+ chunked CE" from row 2 |
 | `--bits_per_token` | 5.97 | TokPack size for the storage lines (measured on TinyStories with a 4k vocab; a 32k-vocab web corpus needs roughly 7.3-9) |
 | `--markdown` | off | print a Markdown table |
+| `--opt4bit` | off | add row 6: row 5 with 4-bit optimizer state (`--state_bits 4`; its days assume row 5's loss, which was not reached at 5.8M params) |
 
 **Fine-tune table**
 

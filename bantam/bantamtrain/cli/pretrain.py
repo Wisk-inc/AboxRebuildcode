@@ -382,8 +382,8 @@ def build_parser():
                     help="what --budget counts: model fwd+bwd FLOPs, or those plus optimizer "
                          "FLOPs (opt_flops / total_flops are logged either way)")
     ap.add_argument("--optim", default="adamw", choices=["adamw", "muon"])
-    ap.add_argument("--state_bits", type=int, default=32, choices=[32, 8],
-                    help="8: blockwise 8-bit optimizer state")
+    ap.add_argument("--state_bits", type=int, default=32, choices=[32, 8, 4],
+                    help="8: blockwise 8-bit optimizer state; 4: 4-bit state (experimental)")
     ap.add_argument("--param_dtype", default="fp32", choices=["fp32", "bf16"],
                     help="bf16: weights in bf16, updates written with stochastic rounding")
     ap.add_argument("--grad_ckpt", type=int, default=0, help="activation checkpointing per block")
