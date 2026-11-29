@@ -1,0 +1,100 @@
+{
+ "command": "/usr/local/bin/python3 experiments/tokpack3_eval.py --src /tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/tp3/val.npy --v2 /home/user/data/tinystories/tok4k/val.tokpack --work /tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/tp3/work_val --out results/upgrades04/tokpack3_val.json --reps 3",
+ "tokens": 4884029,
+ "versions": {
+  "python": "3.13.18",
+  "numpy": "2.5.3",
+  "zstandard": "0.25.0",
+  "libzstd": "1.5.7"
+ },
+ "conditions": "4-core shared CPU sandbox, OMP_NUM_THREADS=1, single process; timings are wall clock, list = repeats",
+ "v3": {
+  "segment": 128,
+  "model_tokens": 33554432,
+  "model_opts": {
+   "min_ctx": 8,
+   "min_count2": 2
+  },
+  "payload_bytes": 3687328,
+  "file_bytes": 3698289,
+  "model_bytes": 540544,
+  "dict_bytes": 332477,
+  "model": {
+   "contexts": 48504,
+   "order2_entries": 329337,
+   "order1_entries": 140347,
+   "hash_bits": 19,
+   "sample_tokens": 4884029
+  },
+  "bits_per_token": 6.039813440911182,
+  "file_bits_per_token": 6.057767470258674,
+  "ratio_vs_uint16": 2.649088445616989,
+  "exact_round_trip": true,
+  "write_seconds": 48.68567109107971,
+  "verify_seconds": 0.3686830997467041,
+  "peak_rss_mb_after_write": 174.6875,
+  "speed": {
+   "single_chunk_Mtok_s": [
+    8.763697916578508,
+    7.7675039088143345,
+    8.641740479453906
+   ],
+   "long_read_Mtok_s": [
+    23.719990056200242,
+    23.52622043654299,
+    24.35341383789274
+   ],
+   "batch16x260_read_ms": [
+    24.410187343761436,
+    24.24056449999057,
+    24.369290750001937
+   ],
+   "batch16x260_read_many_ms": [
+    5.349897187500119,
+    5.390372718750314,
+    5.372054750012012
+   ],
+   "stream256_Mtok_s": [
+    17.606642712717473,
+    18.694474513707455,
+    17.575063260394277
+   ]
+  }
+ },
+ "v2": {
+  "file": "/home/user/data/tinystories/tok4k/val.tokpack",
+  "payload_bytes": 3981759,
+  "file_bytes": 3992551,
+  "bits_per_token": 6.522089037554855,
+  "file_bits_per_token": 6.539766246269218,
+  "speed": {
+   "single_chunk_Mtok_s": [
+    25.7755221180316,
+    26.792009604995854,
+    27.481468847426832
+   ],
+   "long_read_Mtok_s": [
+    25.872813759157733,
+    27.163049228111923,
+    26.894514986556675
+   ],
+   "batch16x260_read_ms": [
+    8.213924531247585,
+    7.808192625020638,
+    7.985644281234272
+   ],
+   "batch16x260_read_many_ms": [
+    9.50293603125374,
+    8.604749718756466,
+    7.916038437514317
+   ],
+   "stream256_Mtok_s": [
+    21.622665295896397,
+    21.554867589541747,
+    21.387677051785897
+   ]
+  }
+ },
+ "v3_vs_v2_size": 0.9260550425075953,
+ "peak_rss_mb": 174.6875
+}

@@ -1,0 +1,18 @@
+{
+ "command": "/usr/local/bin/python3 experiments/tokpack3_refs.py --src /tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/tp3/val.npy --out results/upgrades04/tokpack3_refs_val.json",
+ "tokens": 4884029,
+ "note": "H_k = empirical conditional entropy given the k previous tokens, counted on the stream itself: no model cost, so a lower bound only for a coder whose order-k statistics are free",
+ "H0": 8.661785982368926,
+ "distinct_1grams": 3860,
+ "H0_seconds": 0.026121854782104492,
+ "H1": 5.086659146596377,
+ "distinct_2grams": 259019,
+ "H1_seconds": 0.39725208282470703,
+ "H2": 3.438476079970697,
+ "distinct_3grams": 1123842,
+ "H2_seconds": 0.4779191017150879,
+ "H3": 2.1335146243999183,
+ "distinct_4grams": 2254582,
+ "H3_seconds": 0.5939373970031738,
+ "peak_rss_mb": 194.6796875
+}

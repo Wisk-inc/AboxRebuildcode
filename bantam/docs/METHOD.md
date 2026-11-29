@@ -887,6 +887,81 @@ longer written. The byte shuffle made the files larger (8.55 vs 7.86 bits/token
 for plain zstd on uint16), because it splits each symbol across two byte planes
 and breaks zstd's matches. The 0.2 METHOD.md still described v1.
 
+**Format v3 (opt-in, experimental): context-rank transform.** `bantam pack-text
+--format 3` (or `tokpack.write(..., version=3)`) replaces v2's first stage with
+a static context model (`bantamtrain/data/ctx_codec.py`). LEB128 and the zstd-19
+chunks with a shared dictionary stay the same.
+
+1. **Model.** It is built from the first `--model_tokens` tokens (default 2²⁵)
+   and stored in the file (2.0 MB for TinyStories). For every token b it keeps
+   the tokens seen after b at least twice, sorted by count (order 1). For every
+   context (a, b) seen at least 8 times it keeps the tokens seen after it at
+   least twice (order 2).
+2. **Codes.** A token x after (a, b) becomes its position in the order-2 list.
+   If x is not there, the code is that list's length plus x's position in the
+   order-1 list of b. If x is in neither list, the code is both lengths plus
+   x's global frequency rank. This nesting works like PPM's escapes
+   ([Cleary & Witten 1984](https://doi.org/10.1109/TCOM.1984.1096090)) and
+   keeps codes small. It beat a layout with fixed code ranges per level by
+   0.4 bits/token. zstd still finds repeated phrases, because a phrase maps
+   to the same codes after its first two tokens.
+3. **Segments.** The transform restarts every `--segment` tokens (default
+   128): a segment's first token is coded by global rank, its second with
+   order 1 only. A chunk therefore decodes as independent lanes, one numpy
+   step per position for all lanes at once. A segment longer than the chunk
+   is stored as the chunk length (the codes are the same). This is the
+   layout of CRAM 3.1's order-1 rANS codec
+   ([htscodecs](https://github.com/samtools/htscodecs)), which gives each
+   interleaved state ([Giesen 2014](https://arxiv.org/abs/1402.3392)) a
+   contiguous slice.
+   Order-2 lists sit in a hash table indexed by hash(a) XOR b. The writer
+   keeps the most frequent context of each bucket, and other contexts that
+   land in a kept bucket use its list, so decoding never compares keys.
+
+Why not code the model's probabilities directly with rANS or arithmetic
+coding: a numpy decode step costs about 1 µs per array operation whatever the
+width, so it needs hundreds of lanes per call. Each rANS lane costs 16-32 bits
+of flushed state, while a transform lane costs only its reset. The reset costs
+0.04 bits/token at segment 128 vs 1024, and 0.09 at segment 64.
+
+Measured on TinyStories tok4k with one thread
+(`results/upgrades04/tokpack3_*.json`; sizes include the model and dictionary):
+
+| | v2 | v3 |
+|---|---|---|
+| train, 116.8M tokens | 5.974 bits/token, 87.3 MB | **5.045 bits/token, 73.7 MB (−15.6 %)** |
+| val, 4.9M tokens | 6.522 bits/token | 6.040 bits/token (−7.4 %) |
+| decode one isolated chunk | 26.7M tokens/s | 8.4M tokens/s |
+| decode long reads / `stream(256)` | 25-27M / 21-24M tokens/s | 18-23M / 20-21M tokens/s |
+| 16 random windows of 260 tokens, `read_many` | 10.6 ms (whole chunks) | 2.8 ms |
+| 16 random windows of 260 tokens, one `read()` each | 10.4 ms | 32 ms |
+
+For reference, the train stream's empirical conditional entropies (in-sample,
+with free statistics) are H0 8.66, H1 5.19, H2 3.89 and H3 2.94 bits/token. v3
+(which also uses order-2 contexts) codes below H1; v2 is above it.
+
+- **Long reads, `stream()` and `read_many` decode many lanes per numpy call.**
+  `read_many` decodes only the segments a batch of windows covers. On v2 it
+  still decodes whole chunks; zstd is only ~1 ms of v2's ~11 ms per batch, so
+  most of the read_many gap comes from decoding only the needed bytes, which
+  v2 could do too (not done: v2 reading is unchanged).
+  `bantam pretrain` reads batches through `read_many`, which returns the same
+  tokens for every source.
+- **One `read()` of one cold chunk runs at a third of v2's speed.** A loader
+  that reads windows one at a time is slower on v3.
+- **A reader holds about 50 MB for this model** (24 MB of decode tables;
+  tracemalloc after one read, 105 MB peak while the model loads; v2: 2 MB).
+  The writer holds the model sample (64 MB as uint16); the train write peaked
+  at 0.85-0.91 GB RSS.
+- **v3 helps only where context helps.** On the first 4M train tokens it gave
+  6.09 vs 6.55 bits/token, but on 120K i.i.d. Zipf tokens it is larger than v2
+  (137 vs 121 KB): the model costs more than it saves.
+- **Settings that changed little.** A model built from the whole train split
+  is estimated at most 0.04 bits/token smaller, with twice the model and 1.5
+  GB peak RSS to build. 64K-token chunks were 0.5 % smaller for both formats.
+  zstd level 22 matched level 19. Order-3 contexts and context-adaptive
+  entropy coding were not tried.
+
 ### 9.2 Deduplication
 
 `bantamtrain/data/dedup.py`, run by `bantam pack-text --dedup 1` (default),
@@ -1211,7 +1286,7 @@ A run whose loss becomes non-finite stops at once, writes its log with status
 | Chunked cross-entropy | `bantamtrain/losses.py` |
 | Fine-tuning: data, packing, masks, training loop | `bantamtrain/finetune.py` |
 | Pretraining and weather training loops | `bantamtrain/cli/pretrain.py`, `bantamtrain/cli/weather.py` |
-| TokPack, dedup, GridPack | `bantamtrain/data/tokpack.py`, `bantamtrain/data/dedup.py`, `bantamtrain/data/gridpack.py` |
+| TokPack, dedup, GridPack | `bantamtrain/data/tokpack.py` (v3 transform: `bantamtrain/data/ctx_codec.py`), `bantamtrain/data/dedup.py`, `bantamtrain/data/gridpack.py` |
 | Runtime (FTZ, precision, batch finder, duty cycle) | `bantamtrain/device.py` |
 | Memory scoreboard | `bantamtrain/memory.py` |
 | Weight files (WeightPack) | `bantamtrain/weightpack.py` |

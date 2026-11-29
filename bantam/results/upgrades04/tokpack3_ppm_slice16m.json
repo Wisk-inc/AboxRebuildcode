@@ -1,0 +1,13 @@
+{
+ "command": "OMP_NUM_THREADS=1 python3 experiments/tokpack3_ppm.py train.npy 4096 16777216 4 (train.npy = the decoded tok4k train.tokpack)",
+ "result": {
+  "order0": 8.664577996773678,
+  "order1": 5.355973757951329,
+  "order2": 4.645605117405713,
+  "order3": 4.646455065126839,
+  "order4": 4.81334897370204,
+  "tokens": 16777216,
+  "seconds": 35.10833787918091
+ },
+ "note": "bits/token of an adaptive PPM-C coder (escape method C, no exclusion, no mixing) over the first 16M train tokens; one pass, no random access"
+}
