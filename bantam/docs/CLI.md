@@ -752,7 +752,7 @@ mixture-of-experts model one expert instead of one block (`--lazy_experts`). The
 directory loads in `bantam chat`, `bantam eval` and `bantam finetune` and with
 `bantamtrain.compress.store.load_compressed`. Needs `pip install 'bantamtrain[finetune]'`.
 
-Which models: any architecture transformers has a causal-LM class for (111 families
+Which models: any architecture transformers has a causal-LM class for (110 families
 are tested end to end on tiny models, see `bantam models`), released as float weights
 or in one of the formats Bantam decodes: block-scaled FP8 (DeepSeek-V3, Kimi K2,
 MiniMax-M2), FP8 with E8M0 scales and packed FP4 (DeepSeek-V4), MXFP4 (gpt-oss, Kimi
