@@ -41,6 +41,7 @@ over seeds, and n = 1 means a single run. Every run's JSON log is in
 - [Quickstart: pretrain a small language model](#quickstart-pretrain-a-small-language-model)
 - [Quickstart: fine-tune a Hugging Face model](#quickstart-fine-tune-a-hugging-face-model)
 - [Quickstart: a small weather model](#quickstart-a-small-weather-model)
+- [Compressing large models (experimental)](#compressing-large-models-experimental)
 - [Check your setup and plan memory](#check-your-setup-and-plan-memory)
 - [Stop and resume](#stop-and-resume)
 - [Running on a GPU (should work, untested)](#running-on-a-gpu-should-work-untested)
@@ -296,8 +297,13 @@ technique's own limits are in its METHOD section.
 ### New in 0.4: compressing large models (experimental)
 
 `bantam quantize` compresses a Hugging Face causal language model to 2, 3 or 4 bits per
-weight against calibration text, one decoder block in memory at a time, and
-`bantam fit` plans what a model needs on one GPU from its checkpoint headers. See
+weight against calibration text, one decoder block in memory at a time (one expert at
+a time for mixture-of-experts models), and the result runs, is scored and fine-tunes
+like any model, with its routed experts paged in and out when they do not all fit.
+`bantam models` lists released models (DeepSeek, Kimi, Qwen, GLM, gpt-oss, Llama and
+others) with what your GPU can do with each, and `bantam fit` plans one from its
+checkpoint headers. 110 architecture families are tested end to end on tiny models; no
+large model has been run. See
 [Compressing large models](#compressing-large-models-experimental) below.
 
 ## Install
@@ -535,6 +541,125 @@ bantam weather --forecast --load runs/era5/lowres.pt --init 2018-03-01T00 --step
   ACC. (The committed runs predate the climatology and ACC fields.)
 - The forecast file is a float32 array (steps + 1, channels, lat, lon) in physical
   units, with a `.json` sidecar of valid times and errors where the data covers them.
+
+## Compressing large models (experimental)
+
+New in 0.4. Four commands for models that are too large for your machine:
+
+```bash
+bantam models --vram_gb 96 --ram_gb 128                  # choose: what can this GPU do with which model
+bantam fit --model deepseek-ai/DeepSeek-V3 --check 1     # the details for one, from its headers
+bantam quantize --model Qwen/Qwen2.5-0.5B --out q3 --bits 3   # calibrated 2-, 3- or 4-bit quantization
+bantam eval --model Qwen/Qwen2.5-0.5B q3                 # perplexity before and after
+bantam chat --model q3 --prompt "Hello"                  # the result is an ordinary model:
+bantam finetune --model q3 --dataset databricks/databricks-dolly-15k --out runs/q3   # LoRA on the 3-bit base
+```
+
+**What is behind it**
+([docs/METHOD.md §22](docs/METHOD.md#22-compressing-large-models-bantam-quantize-fit-models-eval-experimental)):
+
+- **Calibrated low-bit formats.** 4, 3 or 2 bits per weight plus one fp16 scale per 128
+  weights (4.125, 3.125, 2.125 bits), with a codebook fitted per tensor and GPTQ's error
+  feedback against calibration text; optional low-rank corrections and block-wise
+  distillation to win quality back.
+- **The float model is never built.** One decoder block is in memory at a time; for a
+  mixture-of-experts model whose blocks are themselves too large, one expert at a time.
+  `--remote 1` reads a hub model by ranged requests, so the checkpoint never has to fit
+  on your disk either.
+- **Expert paging.** A compressed mixture-of-experts model runs with only part of its
+  routed experts in memory (`--expert_budget_gb`): the others are read when a token is
+  routed to them. The outputs are bit-identical; the speed depends on how often the
+  next token's experts are already there.
+- **Many model families.** 110 architecture families go through quantize, load,
+  generate, expert paging and a LoRA step as tiny random models in the test suite: Llama,
+  Qwen 2/3/3.5/Next, Mistral, Mixtral, Gemma 1/2/3, Phi, DeepSeek V2/V3/V3.2/V4, gpt-oss,
+  GLM 4/4.5/5, Kimi-Linear, MiniMax, Hunyuan, ERNIE 4.5, Granite, Nemotron-H, OLMo, Llama 4,
+  Mamba and Jamba hybrids and others, 47 of them mixture-of-experts families.
+- **Release formats are read as they are.** Block-scaled FP8 (DeepSeek-V3, Kimi K2,
+  MiniMax-M2), FP8 with power-of-two scales and packed FP4 (DeepSeek-V4), MXFP4 (gpt-oss,
+  Kimi K3's experts) and int4 pack-quantized (llm-compressor models, Kimi-K2-Thinking)
+  are decoded on the fly; each reader was checked on real tensors of those models,
+  fetched one at a time.
+
+**What was measured, and what was not.** Quality was measured on small models on a
+4-core CPU:
+
+| format | bits per quantized weight | SmolLM2-135M | Qwen2.5-0.5B |
+|---|---|---|---|
+| float | 16 | 20.49 | 16.52 |
+| NF4, round to nearest (Bantam 0.3) | 4.25 | 25.43 | 18.63 |
+| `bantam quantize --bits 4` | 4.16 / 4.13 | 22.04 | 17.45 |
+| `bantam quantize --bits 3` | 3.16 / 3.13 | 28.08 | 21.40 |
+| `bantam quantize --bits 2` | 2.16 / 2.13 | 117.4 | 99.57 |
+
+(WikiText-2 perplexity, lower is better; `bantam quantize` defaults; one seed. At 2 bits
+these small models are unusable.) On a 1.3B-parameter mixture-of-experts model (Granite
+3.1, 4 bits), paging with half of each layer's experts in memory found 70 % of the
+experts a token needed already there, and with a quarter 48 %, with identical outputs.
+
+The largest model taken through the whole path is that 1.3B one: quantized one block
+at a time to 687 MB (2.66 GB as released), it answers prompts in `bantam chat` with a
+quarter of its experts allowed in memory.
+
+For the large released models, three things were verified on the real files without
+downloading them: the parameter counts, the weight-format readers (on single tensors),
+and that Bantam's loader finds a stored tensor of the right size for every parameter
+of the architecture (`bantam fit --check 1`). **None of them has been compressed or run
+with Bantam**: that takes a GPU machine this project has not had.
+
+### What one 96 GB card can do with which model
+
+`bantam models --vram_gb 96 --ram_gb 128` (a 96 GB RTX PRO 6000 Blackwell, 6 GiB kept
+for the KV cache and activations). Sizes are exact; "paged" speeds are the range
+between evenly spread routing and a Zipf-distributed expert popularity, from paging
+alone, not a measurement:
+
+| model | parameters | used per token | released as | one 96 GiB GPU, 128 GiB RAM | Bantam |
+|---|---|---|---|---|---|
+| `deepseek-ai/DeepSeek-V4-Pro` | 1,598.8B | 49.8B | fp8+fp4 | experts paged at 3.125 bits (14% on the GPU): 1.1 to 6.2 tokens/s from paging | full |
+| `deepseek-ai/DeepSeek-V4-Flash` | 290.9B | 13.8B | fp8+fp4 | fits whole: trunk 4.125, experts 2.125 bits | full |
+| `deepseek-ai/DeepSeek-V3` | 684.5B | 37.6B | fp8-block | experts paged at 3.125 bits (34% on the GPU): 2.9 to 19.9 tokens/s from paging | full |
+| `deepseek-ai/DeepSeek-R1` | 684.5B | 37.6B | fp8-block | experts paged at 3.125 bits (34% on the GPU): 2.9 to 19.9 tokens/s from paging | full |
+| `moonshotai/Kimi-K3` | 2,779.9B | 105.8B | mxfp4 | experts paged at 3.125 bits (6% on the GPU): 0.5 to 2.3 tokens/s from paging | plan only |
+| `moonshotai/Kimi-K2-Instruct` | 1,026.4B | 32.9B | fp8-block | experts paged at 3.125 bits (23% on the GPU): 1.6 to 10.7 tokens/s from paging | full (as DeepSeek-V3) |
+| `moonshotai/Kimi-K2-Thinking` | 1,026.4B | 32.9B | pack-quantized | experts paged at 3.125 bits (23% on the GPU): 1.6 to 10.7 tokens/s from paging | full (as DeepSeek-V3) |
+| `moonshotai/Kimi-Linear-48B-A3B-Instruct` | 49.1B | 3.5B | float | fits whole at 8.125 bits | full |
+| `Qwen/Qwen3-235B-A22B` | 235.1B | 22.2B | float | fits whole: trunk 4.125, experts 3.125 bits | full |
+| `Qwen/Qwen3-Next-80B-A3B-Instruct` | 81.3B | 3.9B | float | fits whole at 8.125 bits | full |
+| `Qwen/Qwen3-32B` | 32.8B | 32.8B | float | fits whole in 16-bit floats | full |
+| `Qwen/Qwen2.5-72B-Instruct` | 72.7B | 72.7B | float | fits whole at 8.125 bits | full |
+| `openai/gpt-oss-120b` | 116.8B | 5.7B | mxfp4 | fits whole at 4.125 bits | full |
+| `openai/gpt-oss-20b` | 20.9B | 4.2B | mxfp4 | fits whole in 16-bit floats | full |
+| `zai-org/GLM-5.3` | 753.3B | 41.3B | fp8-block | experts paged at 3.125 bits (31% on the GPU): 2.1 to 15.1 tokens/s from paging | full |
+| `zai-org/GLM-4.6` | 356.8B | 33.6B | float | experts paged at 3.125 bits (67% on the GPU): 9.9 to 82.9 tokens/s from paging | full |
+| `zai-org/GLM-4.5-Air` | 110.5B | 13.4B | float | fits whole at 4.125 bits | full |
+| `nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16` | 560.5B | 56.1B | float | experts paged at 3.125 bits (39% on the GPU): 4.1 to 28.4 tokens/s from paging | full |
+| `MiniMaxAI/MiniMax-M2.7` | 228.7B | 11.0B | fp8-block | fits whole: trunk 4.125, experts 3.125 bits | full |
+| `baidu/ERNIE-4.5-300B-A47B-PT` | 300.5B | 47.9B | float | fits whole: trunk 4.125, experts 2.125 bits | full |
+| `mistralai/Mistral-Large-Instruct-2411` | 122.6B | 122.6B | float | fits whole at 4.125 bits | full |
+| `unsloth/Llama-3.3-70B-Instruct` | 70.6B | 70.6B | float | fits whole at 8.125 bits | full |
+| `unsloth/gemma-3-27b-it` | 27.4B | 27.4B | float | fits whole in 16-bit floats | full |
+| `microsoft/phi-4` | 14.7B | 14.7B | float | fits whole in 16-bit floats | full |
+
+"full": `bantam quantize`, `chat`, `eval` and `finetune` apply; the architecture is tested
+as a tiny model and the released checkpoint's headers match it tensor by tensor. "plan
+only": Bantam counts and plans the model but cannot run it. The `unsloth/` rows are
+ungated copies of gated repositories. The full list is `bantam models`; `--add org/name`
+counts any other repository, and `--vram_gb 24` shows what a smaller card can do.
+
+How to read it: DeepSeek-V4-Flash fits on one card entirely once its routed experts
+are at 2 bits (72 of 90 GiB), or keeps 86 % of them on the GPU at 3 bits. DeepSeek-V3
+and R1 do not fit at any width: a third of their experts stays on the GPU at 3 bits,
+half more fits in 128 GiB of RAM, and the rest is read from disk as tokens need it.
+
+**Kimi K3** is the limiting case. It has 2,779.9B parameters; holding all of them in
+96 GiB would leave 0.28 bits per weight, and no method keeps a model working there. One
+token uses 105.8B of them (the 57.2B trunk and 16 of 896 experts in each of 92 layers),
+which does fit at 4 bits, so the model could run on one card with its experts paged
+from a fast 1-2 TB NVMe drive, at a speed paging alone caps at roughly 0.5 to 2 tokens
+per second. Bantam cannot do that today: Kimi K3's architecture is its repository's own
+code, not a transformers class. Bantam reads its checkpoint (the MXFP4 reader
+re-encodes real K3 expert tensors exactly) and plans it; it does not run it.
 
 ## Check your setup and plan memory
 
@@ -783,6 +908,22 @@ qweights.quantize_model(model, bits=8)   # int8 weight-only layers in RAM ("nf4"
 # from bantamtrain.data import tokpack, gridpack, dedup   (submodules: import them by name)
 ```
 
+Compressing a model (what `bantam fit` and `bantam quantize` call):
+
+```python
+from bantamtrain.compress import plan
+from bantamtrain.compress.pipeline import Spec
+from bantamtrain.compress.store import check_source, load_compressed, stream_compress
+
+desc = plan.describe("Qwen/Qwen2.5-0.5B")                 # parameter counts, from the headers
+print(plan.format_suggestion(plan.suggest(desc, vram_gb=24)))
+assert check_source("Qwen/Qwen2.5-0.5B")["ok"]            # every parameter has its stored tensor
+batches = [ids]                                           # calibration: (batch, tokens) id tensors
+stream_compress("Qwen/Qwen2.5-0.5B", "q3", Spec(bits=3), batches)    # one block in memory
+model = load_compressed("q3")                             # a Hugging Face model with QLinear layers
+# load_compressed("moe-q4", expert_budget=8 << 30)        # page a mixture-of-experts model's experts
+```
+
 ## Credit: ideas Bantam implements
 
 Most of Bantam is other people's ideas, re-implemented in plain PyTorch.
@@ -845,6 +986,11 @@ sourced comparison is in [`docs/COMPARISON.md`](docs/COMPARISON.md).
 
 - **No GPU numbers.** Speed and memory against Unsloth, Liger, torchtune, Axolotl or
   plain Hugging Face on a GPU are unknown. The 5B scoreboard is arithmetic.
+- **No large model has been compressed or run.** The compression commands were measured
+  on models of 135M to 1.3B parameters on a CPU. For the released models with hundreds
+  of billions of parameters, parameter counts, weight-format readers and the loader's
+  mapping were checked on the real files; the rest of `bantam models` is arithmetic.
+  Architectures that need their repository's own code (Kimi K3) are not supported.
 - **Small scale.** One pretraining size (5.8M), one fine-tuning model (135M), one
   weather model (1.26M). Nothing tells us the gains hold at larger scale. The closest
   prior art (patch-level training) found its own advantage shrinking with model size.
