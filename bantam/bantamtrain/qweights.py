@@ -42,6 +42,16 @@ import torch.nn as nn
 import torch.nn.functional as F
 
 QMAX = {8: 127, 4: 7, "nf4": 7}
+# k-bit codes into a per-tensor codebook ("c2", "c3", "c4"): W = cb[code] * scale. The
+# codebook starts as the Lloyd-Max levels of N(0,1) and the scale of every block is the one
+# with the least squared error, not absmax; bantamtrain.compress replaces codes, scales and
+# codebook with calibrated ones in the same layout.
+CB_BITS = {"c2": 2, "c3": 3, "c4": 4}
+_LLOYD = {2: [0.4528, 1.5104],
+          3: [0.2451, 0.7560, 1.3439, 2.1520],
+          4: [0.1284, 0.3881, 0.6568, 0.9424, 1.2562, 1.6181, 2.0690, 2.7326]}
+_GROUP = {1: 8, 2: 4, 3: 8, 4: 2, 5: 8, 6: 4, 8: 1}      # codes per packed group of whole bytes
+SCALE_GRID = (0.30, 0.38, 0.46, 0.54, 0.62, 0.70, 0.78, 0.86, 0.94, 1.02, 1.12, 1.24)
 # NF4 codebook (bitsandbytes create_normal_map): 16 quantiles of N(0,1), 0 exactly representable
 NF4 = torch.tensor([-1.0, -0.6961928009986877, -0.5250730514526367, -0.39491748809814453,
                     -0.28444138169288635, -0.18477343022823334, -0.09105003625154495, 0.0,
@@ -65,6 +75,114 @@ def _blocks(w, pad, block):
     return x.reshape(x.shape[0], -1, block)
 
 
+def gauss_codebook(k, device=None):
+    """The 2^k Lloyd-Max levels of a unit Gaussian (sorted): the default "cK" codebook."""
+    pos = torch.tensor(_LLOYD[k], dtype=torch.float32)
+    cb = torch.cat([-pos.flip(0), pos])
+    return cb.to(device) if device is not None else cb
+
+
+def packed_width(n, k):
+    """Bytes holding n k-bit codes (whole groups of _GROUP[k] codes)."""
+    m = _GROUP[k]
+    return -(-n // m) * (m * k // 8)
+
+
+def pack_codes(u, k):
+    """(R, n) integer codes < 2^k -> (R, packed_width(n, k)) uint8, little-endian per row."""
+    R, n = u.shape
+    m = _GROUP[k]
+    nb = m * k // 8
+    if n % m:
+        u = F.pad(u, (0, (-n) % m))
+    it = torch.int64 if m * k > 31 else torch.int32
+    g = u.reshape(R, -1, m).to(it)
+    v = (g << (torch.arange(m, device=u.device, dtype=it) * k)).sum(-1, dtype=it)
+    out = (v[..., None] >> (torch.arange(nb, device=u.device, dtype=it) * 8)) & 255
+    return out.to(torch.uint8).reshape(R, -1)
+
+
+def unpack_codes(q, k, n):
+    """Inverse of pack_codes: (R, bytes) uint8 -> (R, n) int32/int64 codes."""
+    R = q.shape[0]
+    m = _GROUP[k]
+    nb = m * k // 8
+    it = torch.int64 if m * k > 31 else torch.int32
+    v = (q.reshape(R, -1, nb).to(it) << (torch.arange(nb, device=q.device, dtype=it) * 8)).sum(-1, dtype=it)
+    u = (v[..., None] >> (torch.arange(m, device=q.device, dtype=it) * k)) & ((1 << k) - 1)
+    return u.reshape(R, -1)[:, :n]
+
+
+def nearest_code(n, cb):
+    """Index of the codebook value nearest to each element of n (cb sorted ascending)."""
+    return torch.bucketize(n, (cb[1:] + cb[:-1]) / 2, out_int32=True)
+
+
+def fit_scales(x, cb, weight=None, refine=2):
+    """Per-block scale s minimizing sum(weight * (x - s * cb[code])^2) with the nearest code.
+    x: (..., block); weight: broadcastable to x, or None. A scan over SCALE_GRID fractions of
+    the absmax scale, then `refine` closed-form least-squares updates. -> (s (...), err (...))."""
+    top = cb.abs().max()
+    base = x.abs().amax(-1) / top
+    best_s = base.clone()
+    best_e = torch.full_like(base, float("inf"))
+
+    def err_of(sc):
+        inv = sc.reciprocal().nan_to_num_(0.0, 0.0, 0.0)
+        c = cb[nearest_code(x * inv[..., None], cb).long()]
+        d = x - c * sc[..., None]
+        d = d * d if weight is None else d * d * weight
+        return d.sum(-1), c
+
+    for f in SCALE_GRID:
+        sc = base * f
+        e, _ = err_of(sc)
+        better = e < best_e
+        best_s = torch.where(better, sc, best_s)
+        best_e = torch.where(better, e, best_e)
+    for _ in range(refine):                   # codes fixed -> the least-squares scale
+        _, c = err_of(best_s)
+        num = (x * c if weight is None else x * c * weight).sum(-1)
+        den = (c * c if weight is None else c * c * weight).sum(-1)
+        sc = torch.where(den > 0, num / den.clamp_min(1e-30), best_s).abs()
+        e, _ = err_of(sc)
+        better = e < best_e
+        best_s = torch.where(better, sc, best_s)
+        best_e = torch.where(better, e, best_e)
+    return best_s, best_e
+
+
+def _scale_dtype(s):
+    nz = s[s > 0]
+    ok = nz.numel() == 0 or bool((nz.min() >= FP16_MIN) & (nz.max() <= FP16_MAX))
+    return torch.float16 if ok else torch.float32
+
+
+def quantize_codebook(w, k, block, cb=None, weight=None, scale_dtype=None):
+    """Round-to-nearest "cK" quantization: (R, C) float -> (packed codes (R, bytes) uint8,
+    scales (R, nb), pad, codebook). Every (row, block) gets the scale with the least
+    (optionally `weight`ed, a (C,) vector such as a Hessian diagonal) squared error."""
+    w = w.detach()
+    R, C = w.shape
+    pad = (-C) % block
+    nb = (C + pad) // block
+    cb = gauss_codebook(k, w.device) if cb is None else cb.to(w.device, torch.float32)
+    wt = None
+    if weight is not None:
+        wt = F.pad(weight.float().to(w.device), (0, pad)).view(1, nb, block)
+    s = torch.empty(R, nb, dtype=torch.float32, device=w.device)
+    chunks = _row_chunks(R, (C + pad) * 4)
+    for a, b in chunks:
+        s[a:b] = fit_scales(_blocks(w[a:b], pad, block), cb, wt)[0]
+    s = s.to(scale_dtype or _scale_dtype(s))
+    inv = s.float().reciprocal().nan_to_num_(0.0, 0.0, 0.0)
+    q = torch.empty(R, packed_width(C + pad, k), dtype=torch.uint8, device=w.device)
+    for a, b in chunks:
+        n = _blocks(w[a:b], pad, block) * inv[a:b, :, None]
+        q[a:b] = pack_codes(nearest_code(n, cb).view(b - a, -1), k)
+    return q, s, pad, cb
+
+
 def quantize_rows(w, bits, block, scale_dtype=None):
     """(R, C) float -> (codes, scales (R, (C+pad)/block), pad). Codes: int8 (R, nb, block)
     for bits=8, two 4-bit codes per uint8 (R, (C+pad)/2) otherwise. Rows go in chunks, so
@@ -73,8 +191,10 @@ def quantize_rows(w, bits, block, scale_dtype=None):
     the fp16 normal range; codes are computed against the stored (rounded) scale."""
     w = w.detach()
     R, C = w.shape
+    if bits in CB_BITS:
+        return quantize_codebook(w, CB_BITS[bits], block, scale_dtype=scale_dtype)[:3]
     if bits not in QMAX:
-        raise ValueError(f"bits must be 8, 4 or 'nf4', got {bits!r}")
+        raise ValueError(f"bits must be 8, 4, 'nf4', 'c4', 'c3' or 'c2', got {bits!r}")
     four = bits != 8
     if four and block % 2:
         raise ValueError(f"4-bit codes are packed in pairs: block must be even, got {block}")
@@ -113,6 +233,8 @@ def quantize_rows(w, bits, block, scale_dtype=None):
 
 def codebook(bits, device=None):
     """The 16 values of a 4-bit code: NF4, or -8..7 for linear int4 (code 0 unused)."""
+    if bits in CB_BITS:
+        return gauss_codebook(CB_BITS[bits], device)
     cb = NF4 if bits == "nf4" else torch.arange(-8, 8, dtype=torch.float32)
     return cb.to(device) if device is not None else cb.clone()
 
@@ -139,7 +261,12 @@ def dequantize_rows(q, s, pad, bits, block, dtype=torch.float32, cb=None):
     rounded once; 4-bit codes go through a 256-entry byte -> (low, high) table built from
     the codebook `cb` (a module buffer, already on q's device) with int32 indices."""
     R = q.shape[0]
-    if bits == 8:
+    if bits in CB_BITS:                        # generic k-bit unpack, then the codebook
+        k = CB_BITS[bits]
+        cb = gauss_codebook(k, q.device) if cb is None else cb
+        n = s.shape[1] * block
+        w = F.embedding(unpack_codes(q, k, n), cb.float().view(-1, 1)).view(R, -1, block)
+    elif bits == 8:
         w = q.reshape(R, -1, block).float()
     else:
         lut = _lut(bits, q.device) if cb is None else _pair_table(cb)
@@ -155,10 +282,10 @@ def _pick_block(C, block, bits):
     block = max(1, min(block, C))
     if C % block:
         for b in range(block, (block + 1) // 2 - 1, -1):
-            if C % b == 0 and (bits == 8 or b % 2 == 0):
+            if C % b == 0 and (bits == 8 or bits in CB_BITS or b % 2 == 0):
                 block = b
                 break
-    if bits != 8 and block % 2:
+    if bits not in CB_BITS and bits != 8 and block % 2:
         block += 1
     return block
 
@@ -233,10 +360,14 @@ class QBase:
 
     def _set_weight(self, w, bits, block):
         self.bits, self.block, self.dtype = bits, block, w.dtype
+        self.cols = C = w.shape[1]
+        k = CB_BITS.get(bits)
         if w.is_meta:                          # placeholder; load_float_weight fills it
-            C = w.shape[1]
             pad = (-C) % block
-            shape = (w.shape[0], (C + pad) // 2) if bits != 8 else (w.shape[0], (C + pad) // block, block)
+            if k:
+                shape = (w.shape[0], packed_width(C + pad, k))
+            else:
+                shape = (w.shape[0], (C + pad) // 2) if bits != 8 else (w.shape[0], (C + pad) // block, block)
             q = torch.empty(shape, dtype=torch.uint8 if bits != 8 else torch.int8, device="meta")
             s = torch.empty(w.shape[0], (C + pad) // block, dtype=torch.float16, device="meta")
         else:
@@ -244,7 +375,28 @@ class QBase:
         self.pad = pad
         self.register_buffer("q", q)
         self.register_buffer("s", s)
-        self.register_buffer("cb", None if bits == 8 else codebook(bits, q.device), persistent=False)
+        # "cK": the codebook belongs to the tensor (calibration may refit it) and is saved
+        self.register_buffer("cb", None if bits == 8 else codebook(bits, q.device), persistent=bool(k))
+        self.register_buffer("lr_a", None)     # optional low-rank correction: W = Q + lr_a @ lr_b
+        self.register_buffer("lr_b", None)
+
+    @torch.no_grad()
+    def set_codes(self, q, s, cb=None):
+        """Install calibrated codes and scales (and, for "cK", a codebook) in this layout."""
+        if tuple(q.shape) != tuple(self.q.shape) or tuple(s.shape) != tuple(self.s.shape):
+            raise ValueError(f"codes {tuple(q.shape)} / scales {tuple(s.shape)} do not fit "
+                             f"{tuple(self.q.shape)} / {tuple(self.s.shape)}")
+        self.q, self.s = q.to(self.q.dtype), s
+        if cb is not None:
+            self.cb = cb.to(torch.float32)
+
+    @torch.no_grad()
+    def set_lowrank(self, a, b):
+        """W = Q + a @ b with a (out, r), b (r, in); None, None removes the correction."""
+        if a is not None and (a.shape[0] != self.q.shape[0] or b.shape[1] != self.cols
+                              or a.shape[1] != b.shape[0]):
+            raise ValueError(f"low-rank factors {tuple(a.shape)} x {tuple(b.shape)} do not fit")
+        self.lr_a, self.lr_b = a, b
 
     @torch.no_grad()
     def load_float_weight(self, w):
@@ -255,6 +407,7 @@ class QBase:
         self.q, self.s = q, s
         if self.bits != 8:
             self.cb = codebook(self.bits, q.device)
+        self.lr_a = self.lr_b = None
 
     def _load_from_state_dict(self, state_dict, prefix, *args):
         s = state_dict.get(prefix + "s")       # keep the checkpoint's scale dtype (fp16 or fp32)
@@ -264,8 +417,11 @@ class QBase:
 
     def dequantize(self, dtype=None):
         """The full float weight (out, in) in `dtype` (default: the compute dtype)."""
-        return dequantize_rows(self.q, self.s, self.pad, self.bits, self.block,
-                               dtype or self.dtype, self.cb)
+        w = dequantize_rows(self.q, self.s, self.pad, self.bits, self.block,
+                            dtype or self.dtype, self.cb)
+        if self.lr_a is not None:
+            w = (w.float() + self.lr_a.float() @ self.lr_b.float()).to(w.dtype)
+        return w
 
     @property
     def weight(self):
@@ -276,18 +432,25 @@ class QBase:
         return self.q.device
 
     def _n_in(self):
+        if self.bits in CB_BITS:
+            return self.cols
         return self.q.shape[1] * (2 if self.bits != 8 else self.q.shape[2]) - self.pad
 
     def matmul(self, x):
         """x @ W^T (no bias) without keeping W alive for backward."""
-        return _QMatmul.apply(x, self.q, self.s, self.cb,
-                              (self.pad, self.bits, self.block, self._n_in()))
+        y = _QMatmul.apply(x, self.q, self.s, self.cb,
+                           (self.pad, self.bits, self.block, self._n_in()))
+        if self.lr_a is not None:              # low-rank correction, computed in y's dtype
+            y = y + F.linear(F.linear(x.to(y.dtype), self.lr_b.to(y.dtype)), self.lr_a.to(y.dtype))
+        return y
 
     def gather(self, idx):
         """Rows `idx` of W, dequantizing only those rows."""
         flat = idx.reshape(-1)
         w = dequantize_rows(self.q.index_select(0, flat), self.s.index_select(0, flat),
                             self.pad, self.bits, self.block, self.dtype, self.cb)
+        if self.lr_a is not None:
+            w = (w.float() + self.lr_a.index_select(0, flat).float() @ self.lr_b.float()).to(w.dtype)
         return w.reshape(*idx.shape, w.shape[-1])
 
     def _apply(self, fn, recurse=True):
@@ -295,7 +458,8 @@ class QBase:
             self.dtype = fn(torch.empty(0, dtype=self.dtype)).dtype
         except Exception:
             pass
-        keep = {k: self._buffers[k] for k in ("s", "cb") if self._buffers.get(k) is not None}
+        keep = {k: self._buffers[k] for k in ("s", "cb", "lr_a", "lr_b")
+                if self._buffers.get(k) is not None}
         super()._apply(fn, recurse)
         for k, t in keep.items():              # scales / codebook keep their dtype
             if self._buffers[k].dtype != t.dtype:
@@ -303,13 +467,14 @@ class QBase:
         return self
 
     def nbytes(self):
-        n = sum(t.numel() * t.element_size() for t in (self.q, self.s))
+        n = sum(t.numel() * t.element_size() for t in (self.q, self.s, self.lr_a, self.lr_b)
+                if t is not None)
         b = getattr(self, "bias", None)
         return n + (0 if b is None else b.numel() * b.element_size())
 
     @property
     def code_bits(self):
-        return 4 if self.bits in (4, "nf4") else 8
+        return CB_BITS.get(self.bits) or (4 if self.bits in (4, "nf4") else 8)
 
 
 class QLinear(QBase, nn.Module):
@@ -469,17 +634,18 @@ def _head_module(model):
 
 @torch.no_grad()
 def quantize_model(model, bits=8, block=None, min_numel=4096, embed_bits="same",
-                   skip_names=()):
+                   skip_names=(), bits_for=None):
     """Replace every nn.Linear / Conv1D / nn.Embedding with >= min_numel weights, in place.
     bits: 8, 4 (linear int4) or "nf4" for the linear layers.
     embed_bits: "same", 8, 4, "nf4" or None (keep embeddings and a tied/untied
     output head in float, as QLoRA does). skip_names: module-name suffixes to leave alone.
     A head tied to the input embedding shares its codes (QTiedHead); subclasses keep their
     forward. Works on a model whose parameters are on the meta device (placeholders)."""
-    assert bits in (8, 4, "nf4")
-    block = block or (128 if bits == 8 else 64)
+    assert bits in (8, 4, "nf4") or bits in CB_BITS
+    def_block = lambda b: 128 if b == 8 or b in CB_BITS else 64    # noqa: E731
+    block = block or def_block(bits)
     eb = bits if embed_bits == "same" else embed_bits
-    eblock = 128 if eb == 8 else 64
+    eblock = def_block(eb)
     head = _head_module(model)
     before = model_bytes(model)
     work = []
@@ -505,7 +671,13 @@ def quantize_model(model, bits=8, block=None, min_numel=4096, embed_bits="same",
         is_emb = kind == "embedding" or child is head
         if is_emb and eb is None:
             continue
-        new = _quantize_module(child, kind, eb if is_emb else bits, eblock if is_emb else block)
+        mbits, mblock = (eb, eblock) if is_emb else (bits, block)
+        if bits_for is not None:                        # per-module format (mixed precision)
+            choice = bits_for(full, "embedding" if is_emb else "linear", w)
+            if choice is None:
+                continue                                # stays in float
+            mbits, mblock = choice if isinstance(choice, tuple) else (choice, def_block(choice))
+        new = _quantize_module(child, kind, mbits, mblock)
         if new is None:
             skipped.append(full)
             continue
