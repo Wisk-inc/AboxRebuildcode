@@ -67,6 +67,20 @@ PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
   [METHOD §3.1](docs/METHOD.md#31-4-bit-state---state_bits-4-experimental).
   `bantam memory --opt4bit` adds the matching scoreboard row. The default
   32-/8-bit paths and the formats of existing checkpoints are unchanged.
+- `--fused_step 1` for `bantam pretrain` and `bantam finetune`, and
+  `bantamtrain.fused_step.FusedStep` (experimental, off by default): each parameter is
+  updated by its optimizer (AdamW, 8-bit AdamW, Muon; bf16 weights with stochastic
+  rounding) inside a post-accumulate-grad hook as soon as its gradient is complete, and the
+  gradient is freed, as in LOMO / torchtune's `optimizer_in_bwd`. `--fused_clip`
+  `param` (default), `global` (exact, a second backward) or `none`. Single process only
+  (the CLIs refuse `torchrun`, `FusedStep` a multi-rank process group); no fp16
+  GradScaler. `Muon.step` and `AdamWLowMem.step` take `only=` (one parameter, same
+  rounding noise as a full step). Measured on CPU: bit-identical to the normal step
+  without clipping and with `global`; peak memory -18 to -35 % on a 102M model at
+  micro-batch 1 with `--grad_ckpt 1` (-15 % without), no change when activations dominate (the
+  5.8M protocol at batch 16) and no change in step time; protocol loss 2.7456 / 2.7354
+  (2 seeds) vs 2.7365 / 2.7250 for the same seeds with the default step (+0.009 / +0.010,
+  within noise). See docs/METHOD.md §16 and results/upgrades04/fusedstep.md.
 
 ## [0.3.0] - 2026-11-26
 

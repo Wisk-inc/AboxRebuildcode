@@ -1,0 +1,212 @@
+{
+ "what": "adversarial review of fusedstep: independent re-measurements",
+ "versions": {
+  "torch": "2.15.0+cpu",
+  "python": "3.13.18",
+  "cpu_count": 4
+ },
+ "memory_recount": {
+  "method": "torch.profiler (profile_memory, record_shapes, with_stack) allocator timeline of one step after one warm-up step: peak of (sum of CREATE - DESTROY sizes) + bytes of parameters and optimizer state alive before the step; gradient bytes = tensors torch's memory profiler categorizes as GRADIENT. Not RSS, not MemTracker. One fresh process per row, OMP_NUM_THREADS=1 (rows 5-6 with MALLOC_MMAP_THRESHOLD_=65536 to stay under 2 GB RSS; it does not change tensor bytes)",
+  "command": "OMP_NUM_THREADS=1 python experiments/fused_step_review_mem.py one <optim> <bits> <dtype> <ckpt> <batch> <fused>",
+  "summary": [
+   {
+    "config": "102M ZoomGPT d768 L14 seq256, adamw 8-bit fp32, grad_ckpt 1, batch 1",
+    "reviewer_live_bytes_MiB": [
+     1051.8,
+     690.3
+    ],
+    "reviewer_change_MiB": -361.5,
+    "reviewer_change_pct": -34.4,
+    "engineer_peak_rss_MiB": [
+     1155,
+     793
+    ],
+    "engineer_change_MiB": -362
+   },
+   {
+    "config": "102M ZoomGPT d768 L14 seq256, adamw 8-bit fp32, grad_ckpt 0, batch 1",
+    "reviewer_live_bytes_MiB": [
+     1051.8,
+     875.7
+    ],
+    "reviewer_change_MiB": -176.2,
+    "reviewer_change_pct": -16.7,
+    "engineer_peak_rss_MiB": [
+     1151,
+     976
+    ],
+    "engineer_change_MiB": -175
+   },
+   {
+    "config": "102M ZoomGPT d768 L14 seq256, muon 8-bit fp32, grad_ckpt 1, batch 1",
+    "reviewer_live_bytes_MiB": [
+     954.4,
+     592.9
+    ],
+    "reviewer_change_MiB": -361.5,
+    "reviewer_change_pct": -37.9,
+    "engineer_peak_rss_MiB": [
+     1062,
+     692
+    ],
+    "engineer_change_MiB": -370
+   }
+  ],
+  "rows": [
+   {
+    "optim": "adamw",
+    "bits": 8,
+    "dtype": "fp32",
+    "ckpt": 1,
+    "batch": 1,
+    "fused": 0,
+    "preexisting_bytes": 618343956,
+    "peak_live_bytes": 1102926368,
+    "peak_gradient_bytes": 409033728,
+    "peak_live_MiB": 1051.8,
+    "peak_gradient_MiB": 390.1
+   },
+   {
+    "optim": "adamw",
+    "bits": 8,
+    "dtype": "fp32",
+    "ckpt": 1,
+    "batch": 1,
+    "fused": 1,
+    "preexisting_bytes": 618343956,
+    "peak_live_bytes": 723849900,
+    "peak_gradient_bytes": 12582912,
+    "peak_live_MiB": 690.3,
+    "peak_gradient_MiB": 12.0
+   },
+   {
+    "optim": "adamw",
+    "bits": 8,
+    "dtype": "fp32",
+    "ckpt": 0,
+    "batch": 1,
+    "fused": 0,
+    "preexisting_bytes": 618343956,
+    "peak_live_bytes": 1102926368,
+    "peak_gradient_bytes": 409033728,
+    "peak_live_MiB": 1051.8,
+    "peak_gradient_MiB": 390.1
+   },
+   {
+    "optim": "adamw",
+    "bits": 8,
+    "dtype": "fp32",
+    "ckpt": 0,
+    "batch": 1,
+    "fused": 1,
+    "preexisting_bytes": 618343956,
+    "peak_live_bytes": 918214188,
+    "peak_gradient_bytes": 12582912,
+    "peak_live_MiB": 875.7,
+    "peak_gradient_MiB": 12.0
+   },
+   {
+    "optim": "muon",
+    "bits": 8,
+    "dtype": "fp32",
+    "ckpt": 1,
+    "batch": 1,
+    "fused": 0,
+    "preexisting_bytes": 516156948,
+    "peak_live_bytes": 1000739360,
+    "peak_gradient_bytes": 409033728,
+    "peak_live_MiB": 954.4,
+    "peak_gradient_MiB": 390.1
+   },
+   {
+    "optim": "muon",
+    "bits": 8,
+    "dtype": "fp32",
+    "ckpt": 1,
+    "batch": 1,
+    "fused": 1,
+    "preexisting_bytes": 516156948,
+    "peak_live_bytes": 621662892,
+    "peak_gradient_bytes": 12582912,
+    "peak_live_MiB": 592.9,
+    "peak_gradient_MiB": 12.0
+   }
+  ],
+  "not_rerun": "batch 4 and the bf16 rows (profiler overhead would push RSS near 2 GB; the batch-4 claim is 'no saving')"
+ },
+ "end_to_end": {
+  "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e13 --zoom 1 --optim muon --lr 1.6e-2 --threads 1 --stop_step 50 --ckpt_every 50 [--fused_step 1]; base93 = the same command on a git-archive copy of 93e1fcd",
+  "default_head_vs_93e1fcd_bit_identical_weights": true,
+  "default_train_losses": {
+   "93e1fcd": [
+    4.756420612335205,
+    4.1645283699035645
+   ],
+   "head": [
+    4.756420612335205,
+    4.1645283699035645
+   ]
+  },
+  "up_base_s0_recorded_train_losses": [
+   4.756420612335205,
+   4.164528846740723
+  ],
+  "fused_param_s0_head_train_losses": [
+   4.695315361022949,
+   4.1171417236328125
+  ],
+  "fused_param_s0_recorded_train_losses": [
+   4.695315361022949,
+   4.1171417236328125
+  ],
+  "fused_param_s0_eval_step45": [
+   3.9658727049827576,
+   3.9658727049827576
+  ],
+  "train_time_50_steps_s": {
+   "default": 114.36252675100695,
+   "fused_param": 109.956228250001,
+   "note": "one sample each, shared machine"
+  }
+ },
+ "clip_events": {
+  "s0_at_step_50": {
+   "steps": 50,
+   "global_over_clip": 32,
+   "params_clipped": 124,
+   "two_pass_steps": 0,
+   "fallback_steps": 0,
+   "max_norm": 7.736963272094727
+  },
+  "s1_at_step_40": {
+   "steps": 40,
+   "global_over_clip": 32,
+   "params_clipped": 121,
+   "two_pass_steps": 0,
+   "fallback_steps": 0,
+   "max_norm": 14.384932518005371
+  },
+  "s1_final_recorded": {
+   "steps": 450,
+   "global_over_clip": 33,
+   "params_clipped": 121,
+   "two_pass_steps": 0,
+   "fallback_steps": 0,
+   "max_norm": 14.384932518005371
+  },
+  "s1_command": "... --seed 1 --stop_step 40 --ckpt_every 40 --fused_step 1",
+  "finding": "s0: all 32 events within the first 50 steps; s1: 32 of 33 within the first 40 steps, one later (params_clipped unchanged, so on that step no single tensor exceeded the clip and param mode did not clip where the default would). The LR warmup is 0.05 x 450 = ~23 steps, not 40."
+ },
+ "exactness_extra": "global clip bit-identical to clip_grad_norm_ + step (weights and returned norms) with grad_ckpt (non-reentrant), ce_chunk, zoom k=2 slot/bag, Muon 8/32-bit, AdamW 32-bit and 8-bit on bf16 weights; accum 3; tests/test_u4fusedstep_review.py",
+ "bug_found": "total_norm grouped the per-tensor norms by (device, dtype) in order of first appearance; torch's _group_tensors_by_device_and_dtype uses another order, so with fp32 and bf16 gradients mixed the global norm (param and global modes) differed from clip_grad_norm_ in the last bits (30/30 random trials not bit-identical before, 40/40 bit-identical after). The CLI paths train one dtype, so their exactness claims were unaffected.",
+ "mutations": {
+  "no_free_grad": "caught",
+  "wrong_rounding_index": "caught",
+  "global_no_coef": "caught",
+  "no_leftover_step": "caught",
+  "no_second_pass_flops": "caught",
+  "step_every_micro_batch": "caught",
+  "stats_not_resumed": "caught",
+  "group_map_built_once": "survives, benign (the map holds group indices; both step paths read param_groups live)"
+ }
+}

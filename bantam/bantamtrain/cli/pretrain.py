@@ -39,6 +39,7 @@ from ..data import open_tokens as open_tokens_any  # noqa: E402
 from ..data.tokpack import TokPack  # noqa: E402
 from ..device import (PRECISIONS, DutyCycleLimiter, describe,  # noqa: E402
                       find_batch_size, maybe_compile, setup_runtime)
+from ..fused_step import CLIP_MODES, FusedStep  # noqa: E402
 from ..models import ZoomGPT  # noqa: E402
 from ..lowmem import CKPT_CODECS, QState, load_checkpoint, save_checkpoint, state_bytes  # noqa: E402
 from ..optim import build_optimizer  # noqa: E402
@@ -387,6 +388,16 @@ def build_parser():
     ap.add_argument("--param_dtype", default="fp32", choices=["fp32", "bf16"],
                     help="bf16: weights in bf16, updates written with stochastic rounding")
     ap.add_argument("--grad_ckpt", type=int, default=0, help="activation checkpointing per block")
+    ap.add_argument("--fused_step", type=int, default=0,
+                    help="1: run each parameter's optimizer step inside backward as soon as its "
+                         "gradient is complete and free the gradient (bantamtrain.fused_step), so "
+                         "the gradients of all parameters never exist at once; single process, "
+                         "no fp16 GradScaler; with --accum > 1 nothing is saved")
+    ap.add_argument("--fused_clip", default="param", choices=list(CLIP_MODES),
+                    help="gradient clipping (norm 1.0) with --fused_step: param = per-parameter "
+                         "norm (equals the default global clip on every step where that does not "
+                         "clip), global = exact global norm with a second backward (counted in the "
+                         "budget as 2/3 of the step's model FLOPs), none")
     ap.add_argument("--ce_chunk", type=int, default=0,
                     help="chunked cross-entropy: the loss is computed over this many positions "
                          "at a time (logits recomputed in backward), so the (batch, seq, vocab) "
@@ -475,6 +486,10 @@ def main(argv=None):
             ap.error(f"--{flag} must be positive")
     if args.save_every_eval and not args.save:
         ap.error("--save_every_eval needs --save (the eval checkpoints are named after it)")
+    if args.fused_step and int(os.environ.get("WORLD_SIZE", "1")) > 1:
+        ap.error("--fused_step is single-process: DDP writes the averaged gradient after its "
+                 "bucket all-reduce, later than the per-parameter hook, and its buckets hold a "
+                 "full gradient-sized buffer anyway")
     try:
         sched = ZoomSchedule.parse(args.zoom)
     except (ValueError, AssertionError) as e:
@@ -542,6 +557,9 @@ def main(argv=None):
     rt = setup_runtime(args.device, args.precision, args.compile, args.threads, args.seed)
     if rt.device.type == "cpu":
         rt.amp_dtype, rt.scaler = None, None  # CPU: fp32, as in every recorded run
+    if args.fused_step and rt.scaler is not None:
+        ap.error("--fused_step does not support fp16 with a GradScaler (an overflow is only "
+                 "known after backward); use --precision bf16 or fp32")
     auto = None
     if args.auto_batch and rt.device.type == "cuda":
         fits = auto_micro_batch(args, meta["vocab_size"], sched, rt)
@@ -567,6 +585,7 @@ def main(argv=None):
     opt = build_optimizer(model, args.optim, args.lr, args.wd, state_bits=args.state_bits,
                           ns=args.ns)
     opt_step_flops = optimizer_step_flops(opt) * world   # every rank runs the optimizer
+    fused = FusedStep(opt, params, clip=1.0, clip_mode=args.fused_clip) if args.fused_step else None
     ddp = None
     if world > 1:
         from torch.nn.parallel import DistributedDataParallel as DDP
@@ -623,6 +642,8 @@ def main(argv=None):
         if resume.get("scaler") and rt.scaler is not None:
             rt.scaler.load_state_dict(resume["scaler"])
         mix_rng.bit_generator.state = resume["mix_rng"]
+    if fused is not None:                      # clip counters, kept across --resume
+        log["fused_step_stats"] = fused.stats = {**fused.stats, **log.get("fused_step_stats", {})}
 
     def budget_flops():
         return model_flops + (opt_flops if args.flops_mode == "total" else 0.0)
@@ -677,9 +698,15 @@ def main(argv=None):
             with sync:
                 with rt.autocast():
                     loss = fwd(x, y, k=k) / args.accum
-                rt.backward(loss, opt, params, step=False)
+                if fused is not None:
+                    fused.backward(loss, last=a == args.accum - 1)
+                else:
+                    rt.backward(loss, opt, params, step=False)
             lsum = loss.detach() if lsum is None else lsum + loss.detach()
-        rt.step(opt, params)
+        if fused is not None:                  # the parameters stepped inside backward
+            fused.finish()
+        else:
+            rt.step(opt, params)
         if ddp is not None:     # mean loss over ranks; a non-finite loss on any rank stops all
             t = torch.stack([lsum.float(), (~torch.isfinite(lsum)).float()])
             dist.all_reduce(t)
@@ -693,6 +720,10 @@ def main(argv=None):
         model_flops += model.flops_per_step(batch, args.seq, k) * args.accum * world
         if exact_flops is not None:
             exact_flops += model.flops_per_step(batch, args.seq, k, exact=True) * args.accum * world
+        if fused is not None and fused.two_pass:   # --fused_clip global: 2nd backward, 2/3 step
+            model_flops += model.flops_per_step(batch, args.seq, k) * world * 2 / 3
+            if exact_flops is not None:
+                exact_flops += model.flops_per_step(batch, args.seq, k, exact=True) * world * 2 / 3
         opt_flops += opt_step_flops
         tokens += batch * args.seq * args.accum * world
         step += 1

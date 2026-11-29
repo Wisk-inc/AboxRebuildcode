@@ -1,0 +1,50 @@
+{
+ "what": "repeat of two memory-table pairs (no MemTracker step) to show the RSS spread",
+ "command": "OMP_NUM_THREADS=1 MALLOC_MMAP_THRESHOLD_=65536 python experiments/fused_step_bench.py memory_one --cfg big --optim adamw --bits 8 --dtype fp32 --ckpt {0,1} --batch 1 --fused {0,1} --steps 3 --tracker 0",
+ "rows": [
+  {
+   "grad_ckpt": 1,
+   "fused": 0,
+   "peak_rss_minus_start_first": 1210765312,
+   "peak_rss_minus_start_repeat": 1210880000,
+   "step_seconds_repeat": [
+    7.44151990499995,
+    7.129225179000059,
+    7.0789046339996275
+   ]
+  },
+  {
+   "grad_ckpt": 1,
+   "fused": 1,
+   "peak_rss_minus_start_first": 831893504,
+   "peak_rss_minus_start_repeat": 831778816,
+   "step_seconds_repeat": [
+    7.457187687999976,
+    7.229339714000162,
+    7.708435354999892
+   ]
+  },
+  {
+   "grad_ckpt": 0,
+   "fused": 0,
+   "peak_rss_minus_start_first": 1207361536,
+   "peak_rss_minus_start_repeat": 1207255040,
+   "step_seconds_repeat": [
+    6.833730751000985,
+    6.647898121000253,
+    6.824309971998446
+   ]
+  },
+  {
+   "grad_ckpt": 0,
+   "fused": 1,
+   "peak_rss_minus_start_first": 1023107072,
+   "peak_rss_minus_start_repeat": 1023139840,
+   "step_seconds_repeat": [
+    6.761674052999297,
+    6.94738012200105,
+    6.604811609000535
+   ]
+  }
+ ]
+}

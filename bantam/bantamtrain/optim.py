@@ -304,7 +304,9 @@ class Muon(_ChunkedOptimizer):
         return ns_flops(rows, cols, group["ns_steps"], split) + MUON_ELEMENTWISE_FLOPS * p.numel()
 
     @torch.no_grad()
-    def step(self, closure=None):
+    def step(self, closure=None, only=None):
+        """only: update just this parameter (bantamtrain.fused_step), with the same
+        rounding-noise seed as in a full step."""
         loss = None
         if closure is not None:
             with torch.enable_grad():
@@ -313,7 +315,7 @@ class Muon(_ChunkedOptimizer):
         for group in self.param_groups:
             for p in group["params"]:
                 index += 1
-                if p.grad is None:
+                if p.grad is None or (only is not None and p is not only):
                     continue
                 st = self.state[p]
                 if "buf" not in st:
@@ -393,7 +395,8 @@ class AdamWLowMem(_ChunkedOptimizer):
                                       state_rounding=state_rounding), chunk)
 
     @torch.no_grad()
-    def step(self, closure=None):
+    def step(self, closure=None, only=None):
+        """only: update just this parameter (see Muon.step)."""
         loss = None
         if closure is not None:
             with torch.enable_grad():
@@ -407,7 +410,7 @@ class AdamWLowMem(_ChunkedOptimizer):
                                                             and b2 > 0.95)
             for p in group["params"]:
                 index += 1
-                if p.grad is None:
+                if p.grad is None or (only is not None and p is not only):
                     continue
                 st = self.state[p]
                 if "step" not in st:
