@@ -977,3 +977,24 @@ def test_fit_check_uses_the_architecture_s_split(tmp_path, capsys):
     out = json.loads(capsys.readouterr().out)
     assert out["describe"]["routed_params"] == out["check"]["routed_params"] > 0
     assert out["plans"][0]["kind"] == "moe"
+
+
+def test_readme_python_snippet_for_compression(tmp_path):
+    """The calls of the README's "Use it from Python" compression example, on a tiny model."""
+    from bantamtrain.compress import plan
+    from bantamtrain.compress.pipeline import Spec
+    from bantamtrain.compress.store import check_source, load_compressed, stream_compress
+    m, _ = build("qwen2")
+    m.save_pretrained(tmp_path / "src")
+    src = str(tmp_path / "src")
+    desc = plan.describe(src)
+    assert "suggested" in plan.format_suggestion(plan.suggest(desc, vram_gb=24))
+    assert check_source(src)["ok"]
+    ids = torch.randint(3, V, (4, 24), generator=torch.Generator().manual_seed(0))
+    stream_compress(src, str(tmp_path / "q3"), Spec(bits=3, min_numel=1024), [ids], log=None)
+    model = load_compressed(str(tmp_path / "q3"))
+    assert torch.isfinite(model(input_ids=ids[:1]).logits).all()
+    readme = open(os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "README.md")).read()
+    for call in ("plan.describe(", "plan.format_suggestion(plan.suggest(", "check_source(", "stream_compress(",
+                 "load_compressed(", "expert_budget="):
+        assert call in readme
