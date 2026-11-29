@@ -892,8 +892,9 @@ Choosing the options:
 - `--bits 4` is the safe default; `--bits 3` costs quality on small models and less on
   large ones; `--bits 2` is a baseline (see the limits in METHOD §22.9).
 - `--recover 60` trains each block's scales, codebook and norm gains against the float
-  block for 60 steps after quantizing it. It adds nothing to the size and several times
-  the run time.
+  block for 60 steps after quantizing it. It adds nothing to the size and takes three
+  to five times as long. On SmolLM2-135M it closed 16 % of the gap to the float model
+  at 3 bits and 29 % at 4 bits (RESULTS §20.1).
 - `--rank 8` stores a rank-8 correction with every layer (more bits, less error).
 - `--rules` mixes widths: `--rules 'self_attn=4' --bits 3` keeps attention at 4 bits.
   For a mixture-of-experts model, `--rules 'experts=2' --bits 4` puts the routed
