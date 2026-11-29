@@ -1,0 +1,116 @@
+{
+ "model": "ibm-granite/granite-3.1-1b-a400m-base",
+ "passages": 4,
+ "tokens": 128,
+ "torch": "2.15.0+cpu",
+ "runs": {
+  "float": {
+   "ppl": 10.127345322606626,
+   "tokens": 508
+  },
+  "resident_batch": {
+   "ppl": 11.828511083122836,
+   "tokens": 508
+  },
+  "cache_1": {
+   "cache_fraction": 1.0,
+   "cache_bias": 0.0,
+   "ppl": 11.828508611667495,
+   "tokens": 508,
+   "hit_rate": 0.9916748687664042,
+   "misses": 812,
+   "touches": 97536,
+   "evictions": 46,
+   "bytes_read_per_token": 1296787.1496062991,
+   "expert_uses_per_token": 192.0,
+   "seconds": 45.29555702209473
+  },
+  "cache_0.5": {
+   "cache_fraction": 0.5,
+   "cache_bias": 0.0,
+   "ppl": 11.828510169097136,
+   "tokens": 508,
+   "hit_rate": 0.6983677821522309,
+   "misses": 29420,
+   "touches": 97536,
+   "evictions": 29038,
+   "bytes_read_per_token": 46981539.275590554,
+   "expert_uses_per_token": 192.0,
+   "seconds": 156.70473670959473
+  },
+  "cache_0.25": {
+   "cache_fraction": 0.25,
+   "cache_bias": 0.0,
+   "ppl": 11.828509689890183,
+   "tokens": 508,
+   "hit_rate": 0.4816170439632546,
+   "misses": 50561,
+   "touches": 97536,
+   "evictions": 50370,
+   "bytes_read_per_token": 80740077.85826771,
+   "expert_uses_per_token": 192.0,
+   "seconds": 245.40286469459534
+  },
+  "cache_0.125": {
+   "cache_fraction": 0.125,
+   "cache_bias": 0.0,
+   "ppl": 11.828509499812663,
+   "tokens": 508,
+   "hit_rate": 0.2346928313648294,
+   "misses": 74645,
+   "touches": 97536,
+   "evictions": 74549,
+   "bytes_read_per_token": 119192132.53543307,
+   "expert_uses_per_token": 192.0,
+   "seconds": 533.7657470703125
+  },
+  "cache_0.25_bias_0.5": {
+   "cache_fraction": 0.25,
+   "cache_bias": 0.5,
+   "ppl": 12.106664861223262,
+   "tokens": 508,
+   "hit_rate": 0.5985994914698163,
+   "misses": 39151,
+   "touches": 97536,
+   "evictions": 38960,
+   "bytes_read_per_token": 62520779.59055118,
+   "expert_uses_per_token": 192.0,
+   "seconds": 797.8947730064392
+  },
+  "cache_0.25_bias_1": {
+   "cache_fraction": 0.25,
+   "cache_bias": 1.0,
+   "ppl": 13.389699717697395,
+   "tokens": 508,
+   "hit_rate": 0.7046936515748031,
+   "misses": 28803,
+   "touches": 97536,
+   "evictions": 28612,
+   "bytes_read_per_token": 45996677.03937008,
+   "expert_uses_per_token": 192.0,
+   "seconds": 172.0915870666504
+  },
+  "cache_0.25_bias_2": {
+   "cache_fraction": 0.25,
+   "cache_bias": 2.0,
+   "ppl": 87.51442673079832,
+   "tokens": 508,
+   "hit_rate": 0.9224491469816273,
+   "misses": 7564,
+   "touches": 97536,
+   "evictions": 7373,
+   "bytes_read_per_token": 12080490.83464567,
+   "expert_uses_per_token": 192.0,
+   "seconds": 81.50573492050171
+  }
+ },
+ "quantize": {
+  "seconds": 1263.3237617015839,
+  "bits_per_weight": 4.126365910947713,
+  "bytes": 717069888,
+  "bits": 4,
+  "expert_bits": 4
+ },
+ "expert_bytes": 622968832,
+ "experts": 768
+}
