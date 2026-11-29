@@ -1229,8 +1229,16 @@ windows of 256 calibration tokens, 10,220 test tokens; float 24.11, NF4 30.09;
 The fitted codebook and the column order are the two large steps. Recovery and the
 column order each bring the same gain and do not add up.
 
-At the full protocol, `--recover 60` moves SmolLM2-135M at 3 bits from 28.08 to 26.86
-(`smollm2_135m.json`, one seed).
+Block-wise recovery at the full protocol (SmolLM2-135M, float 20.49;
+`smollm2_135m.json`, one seed):
+
+| | 4 bits | 3 bits |
+|---|---|---|
+| GPTQ, fitted codebook, `--order act` | 22.04 | 28.08 |
+| ... with `--recover 60` | 21.60 | 26.86 |
+
+Here recovery is worth more than in the shorter ablation above: it closes 16 % of the
+gap to the float model at 3 bits and 29 % at 4 bits, at no cost in size.
 
 ### 20.2 Expert paging on a real mixture-of-experts model
 
