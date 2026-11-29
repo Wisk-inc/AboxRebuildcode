@@ -476,3 +476,160 @@ def test_all_linear_lora_leaves_routed_experts_to_explicit_targets(moe_cli_dirs,
     with pytest.raises(SystemExit, match="paged"):
         ft.main(run_args(str(d / "q4"), data, tmp_path / "run", "--max_steps", "1", "--lora_targets", "gate_up,down",
                          "--expert_budget_gb", "0.00002"))
+
+
+# ---------------------------------------------------------------- gpt-oss
+def test_stacked_mxfp4_equals_the_reference_unpacking():
+    mx = pytest.importorskip("transformers.integrations.mxfp4")
+    g = torch.Generator().manual_seed(0)
+    blocks = torch.randint(0, 256, (3, 8, 2, 16), dtype=torch.uint8, generator=g)     # E, out, G, 16
+    scales = torch.randint(110, 135, (3, 8, 2), dtype=torch.uint8, generator=g)
+    mine = S._stacked_mxfp4(blocks, scales)
+    assert mine.shape == (3, 64, 8)                                                   # (E, in, out)
+    ref = mx.convert_moe_packed_tensors(blocks, scales, dtype=torch.float32)
+    assert torch.equal(mine, ref.reshape(mine.shape))
+    assert torch.equal(S._stacked_mxfp4(blocks[1], scales[1]), mine[1])               # one expert's slice
+
+
+def gpt_oss_release_layout(sd):
+    """A float gpt-oss state dict -> (the release layout: MXFP4 blocks + scales for the
+    experts' matrices, the float tensors those decode to)."""
+    stored, floats = {}, {}
+    for k, t in sd.items():
+        if k.endswith(("experts.gate_up_proj", "experts.down_proj")):
+            E, d_in, d_out = t.shape                                    # applied as x @ W
+            rows = t.float().transpose(1, 2).reshape(E * d_out, d_in)
+            packed, scale = mxfp4.encode(rows)
+            stored[k + "_blocks"] = packed.view(E, d_out, d_in // 32, 16)
+            stored[k + "_scales"] = scale.view(E, d_out, d_in // 32)
+            floats[k] = mxfp4.decode(packed, scale).view(E, d_out, d_in).transpose(1, 2).contiguous()
+        else:
+            stored[k] = floats[k] = t
+    return stored, floats
+
+
+def test_gpt_oss_release_layout_is_read_as_its_weights(tmp_path, batches):
+    from safetensors.torch import load_file, save_file
+    m, _ = build("gpt_oss")
+    m.save_pretrained(tmp_path / "a")
+    stored, floats = gpt_oss_release_layout(load_file(tmp_path / "a" / "model.safetensors"))
+    assert sum(k.endswith("_blocks") for k in stored) == 4
+    x = torch.randint(3, V, (2, 16), generator=torch.Generator().manual_seed(5))
+    outs = {}
+    for name, d, lazy in (("oss", stored, False), ("float", floats, False), ("oss_lazy", stored, True)):
+        os.makedirs(tmp_path / name)
+        save_file(d, tmp_path / name / "model.safetensors", metadata={"format": "pt"})
+        m.config.save_pretrained(tmp_path / name)
+        man = S.stream_compress(str(tmp_path / name), str(tmp_path / (name + "_q")),
+                                P.Spec(bits=4, min_numel=1024), batches, log=None, embed_bits=None,
+                                lazy_experts=lazy)
+        assert man["lazy_expert_modules"] == (2 if lazy else 0)
+        outs[name] = S.load_compressed(str(tmp_path / (name + "_q")))(input_ids=x).logits
+    assert torch.equal(outs["oss"], outs["float"])
+    assert float((outs["oss_lazy"] - outs["oss"]).norm() / outs["oss"].norm()) < 0.02
+    # per-expert biases travel with the quantized experts, and paging keeps the outputs
+    q = S.load_compressed(str(tmp_path / "oss_q"))
+    qe = [e for e in q.modules() if isinstance(e, moe.QExperts)]
+    assert len(qe) == 2 and all(not e.gate_up_proj_bias.is_meta and e.down_proj_bias.shape == (6, 64) for e in qe)
+    total = sum(ex.nbytes() for e in qe for ex in e.items)
+    paged = S.load_compressed(str(tmp_path / "oss_q"), expert_budget=total // 3)
+    assert torch.equal(paged(input_ids=x).logits, outs["oss"])
+    d = plan.describe(str(tmp_path / "oss"))
+    assert d["params"] == sum(p.numel() for p in m.parameters()) and d["experts_per_layer"] == 6
+    assert 4.25 < d["routed_stored_bits"] < 5.0         # 4.25 for the matrices, the float biases on top
+
+
+# ---------------------------------------------------------------- dry run, aliases, skeletons
+@pytest.mark.parametrize("family", ["llama", "gpt2", "mixtral", "deepseek_v3", "deepseek_v4", "gpt_oss"])
+def test_check_source_accepts_what_from_pretrained_saves(family, tmp_path):
+    m, is_moe = build(family)
+    m.save_pretrained(tmp_path / "src")
+    r = S.check_source(str(tmp_path / "src"))
+    assert r["ok"] and not r["missing"] and not r["mismatched"] and not r["unused"]
+    stored = {id(t): t for t in list(m.parameters()) + [b for n, b in m.named_buffers() if n in m.state_dict()]}
+    assert r["parameters"] == sum(t.numel() for t in stored.values())      # a tied head counts once
+    assert r["blocks"] == len(P.find_blocks(m)[1]) and r["model_class"] == type(m).__name__
+    assert bool(r["experts"]) == is_moe and r["lazy"] == is_moe
+
+
+def test_check_source_reports_what_would_not_load(tmp_path):
+    from safetensors.torch import load_file, save_file
+    m, _ = build("deepseek_v3")
+    m.save_pretrained(tmp_path / "src")
+    f = tmp_path / "src" / "model.safetensors"
+    sd = load_file(f)
+    gone = next(k for k in sd if k.endswith("experts.3.down_proj.weight"))
+    short = next(k for k in sd if k.endswith("q_a_proj.weight"))
+    sd.pop(gone)
+    sd[short] = sd[short][:, :-1].contiguous()
+    sd["model.layers.2.self_attn.o_proj.weight"] = torch.zeros(3, 3)       # a layer past the model's depth
+    sd["mtp.0.ffn.w.weight"] = torch.zeros(5, 5)
+    save_file(sd, f, metadata={"format": "pt"})
+    r = S.check_source(str(tmp_path / "src"))
+    assert not r["ok"]
+    assert any("down_proj" in n for n, _, _ in r["mismatched"]) and any("q_a_proj" in n for n, _, _ in r["mismatched"])
+    assert sorted(r["unused"]) == ["model.layers.2.self_attn.o_proj.weight", "mtp.0.ffn.w.weight"]
+    assert r["unused_params"] == 9 + 25
+    d = plan.describe(str(tmp_path / "src"))                # the planner sets the same tensors apart
+    assert d["aux_params"] == 9 + 25
+
+
+def test_an_aliased_model_type_loads_as_the_family_it_is(tmp_path, batches):
+    """Kimi K2's config says model_type kimi_k2 with remote code; the architecture is
+    DeepSeek-V3's. Bantam reads the config into that class and runs no remote code."""
+    m, _ = build("deepseek_v3")
+    m.save_pretrained(tmp_path / "src")
+    cfg = json.load(open(tmp_path / "src" / "config.json"))
+    cfg.update(model_type="kimi_k2", auto_map={"AutoModelForCausalLM": "modeling_deepseek.DeepseekV3ForCausalLM"})
+    json.dump(cfg, open(tmp_path / "src" / "config.json", "w"))
+    with pytest.raises(Exception):
+        T.AutoConfig.from_pretrained(str(tmp_path / "src"))
+    assert type(S.load_config(str(tmp_path / "src"))).__name__ == "DeepseekV3Config"
+    assert S.check_source(str(tmp_path / "src"))["ok"]
+    S.stream_compress(str(tmp_path / "src"), str(tmp_path / "out"), P.Spec(bits=4, min_numel=1024), batches,
+                      log=None)
+    x = torch.randint(3, V, (2, 16), generator=torch.Generator().manual_seed(2))
+    y = S.load_compressed(str(tmp_path / "out"))(input_ids=x).logits
+    assert float((y - m(input_ids=x).logits).norm() / y.norm()) < 0.7
+    from bantamtrain.compress import catalog
+    e = {"model_type": "kimi_k2", "format": "fp8-block", "describe": {}, "check": {"ok": True}}
+    assert catalog.support(e) == ("full", "tested family (as deepseek_v3), checkpoint checked")
+    e["check"] = {"ok": False, "missing": 2, "mismatched": 0, "model_class": "DeepseekV3ForCausalLM"}
+    assert catalog.support(e)[0] == "plan only" and "2 parameters" in catalog.support(e)[1]
+    assert catalog.support({"model_type": "kimi_k3", "format": "mxfp4", "describe": {}})[0] == "plan only"
+
+
+def test_skeletons_never_allocate_large_tensors(monkeypatch):
+    """Building a model on the meta device must not create its big tensors for real even
+    for a moment: a 3-D experts tensor of tens of GiB is refused by a small machine."""
+    monkeypatch.setattr(Q, "META_BYTES", 4096)
+    made = []
+    real_empty = torch.empty
+
+    def spy(*a, **kw):
+        t = real_empty(*a, **kw)
+        if not t.is_meta and t.numel() * t.element_size() >= 4096:
+            made.append(tuple(t.shape))
+        return t
+    monkeypatch.setattr(torch, "empty", spy)
+    cfg = T.MixtralConfig(vocab_size=V, hidden_size=64, intermediate_size=96, num_hidden_layers=2,
+                          num_attention_heads=4, num_key_value_heads=2, num_local_experts=6,
+                          num_experts_per_tok=2, max_position_embeddings=64)
+    sk = S.skeleton(cfg)
+    assert made == []
+    assert all(p.is_meta for p in sk.parameters()) and sum(p.numel() for p in sk.parameters()) > 100_000
+    assert torch.empty is spy and not torch.zeros(64, 64).is_meta      # the factories are restored
+
+
+def test_layers_past_the_model_depth_are_auxiliary():
+    """DeepSeek-V3 stores its multi-token-prediction module as layer 61 of a 61-layer model."""
+    shapes = {"model.embed_tokens.weight": ("BF16", (100, 16))}
+    for lay in range(3):
+        shapes[f"model.layers.{lay}.self_attn.q_proj.weight"] = ("BF16", (16, 16))
+        for e in range(4):
+            shapes[f"model.layers.{lay}.mlp.experts.{e}.gate_proj.weight"] = ("BF16", (8, 16))
+    d = plan.describe_shapes(shapes, {"num_hidden_layers": 2, "num_experts_per_tok": 2}, "v3")
+    assert d["moe_layers"] == 2 and d["aux_params"] == 16 * 16 + 4 * 8 * 16
+    assert d["trunk_params"] == 100 * 16 + 2 * 16 * 16 and d["routed_params"] == 2 * 4 * 8 * 16
+    assert d["active_params"] == d["trunk_params"] + 2 * 2 * 8 * 16
+    assert plan.describe_shapes(shapes, {"num_experts_per_tok": 2}, "v3")["aux_params"] == 0   # depth unknown

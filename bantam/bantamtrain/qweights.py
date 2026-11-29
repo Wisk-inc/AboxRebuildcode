@@ -744,7 +744,13 @@ def iter_safetensors(path):
 
 @contextlib.contextmanager
 def _params_on_meta():
-    """Build modules with every parameter on the meta device (buffers stay real)."""
+    """Build modules with every parameter on the meta device (buffers stay real).
+
+    A parameter is normally created as a real tensor and only then registered; for a
+    3-D experts tensor of a large mixture-of-experts model that is a single allocation
+    of tens of GiB, which a machine with less memory refuses even though the pages would
+    never be touched. So inside this context the tensor factories put anything of
+    META_BYTES or more straight on the meta device."""
     old = nn.Module.register_parameter
 
     def register(self, name, param):
@@ -753,11 +759,37 @@ def _params_on_meta():
         if p is not None and not p.is_meta:
             self._parameters[name] = type(p)(p.to("meta"), requires_grad=p.requires_grad)
 
+    def big(args, kw):
+        size = kw.get("size")
+        if size is None:
+            size = args[0] if args and isinstance(args[0], (tuple, list, torch.Size)) else \
+                tuple(a for a in args if isinstance(a, int))
+        n = 1
+        for d in size:
+            n *= int(d)
+        dt = kw.get("dtype") or torch.get_default_dtype()
+        return n * dt.itemsize >= META_BYTES
+
+    def lazy(fn):
+        def make(*args, **kw):
+            if kw.get("device") is None and kw.get("out") is None and big(args, kw):
+                kw["device"] = "meta"
+            return fn(*args, **kw)
+        return make
+
+    factories = {n: getattr(torch, n) for n in ("empty", "zeros", "ones", "randn", "rand", "full")}
     nn.Module.register_parameter = register
+    for n, fn in factories.items():
+        setattr(torch, n, lazy(fn))
     try:
         yield
     finally:
         nn.Module.register_parameter = old
+        for n, fn in factories.items():
+            setattr(torch, n, fn)
+
+
+META_BYTES = 1 << 26
 
 
 def _resolve(model_id_or_path, kw):

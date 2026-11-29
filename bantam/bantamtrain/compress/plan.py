@@ -73,13 +73,17 @@ def describe_shapes(shapes, config=None, name="", bantam_modules=None):
     checkpoints); they are counted in `params` and left out of everything else."""
     trunk = routed = aux = stored = routed_stored = aux_stored = 0
     experts = {}                                   # (layer, expert) -> params
+    cfg0 = config or {}
+    depth = cfg0.get("text_config", cfg0).get("num_hidden_layers")
     for key, (dt, shape) in shapes.items():
         n = _numel(shape)
         nbytes = n * _DTYPE_BYTES.get(dt, 4)
         stored += nbytes
         params = tensor_params(key, dt, shape, shapes, bantam_modules)
         lay = _LAYER.search(key)
-        if lay and lay.group(1) == "mtp":
+        # multi-token-prediction modules: `mtp.N.` (DeepSeek-V4), or stored as layers past
+        # the model's depth (DeepSeek-V3 keeps its one as model.layers.61 of a 61-layer model)
+        if lay and (lay.group(1) == "mtp" or (lay.group(1) == "layers" and depth and int(lay.group(2)) >= depth)):
             aux += params
             aux_stored += nbytes
             continue
@@ -97,8 +101,7 @@ def describe_shapes(shapes, config=None, name="", bantam_modules=None):
             routed_stored += nbytes
         else:
             trunk += params
-    cfg = config or {}
-    text = cfg.get("text_config", cfg)
+    text = cfg0.get("text_config", cfg0)
     top_k = next((text[k] for k in ("num_experts_per_token", "num_experts_per_tok", "experts_per_token",
                                     "num_experts_per_topk", "moe_topk") if text.get(k)), 0)
     layers = sorted({k[0] for k in experts})
@@ -114,8 +117,9 @@ def describe_shapes(shapes, config=None, name="", bantam_modules=None):
             "tensors": len(shapes)}
 
 
-def describe(model, token=None):
-    """Description of a hub repository or a local directory of .safetensors shards."""
+def describe(model, token=None, ck=None):
+    """Description of a hub repository or a local directory of .safetensors shards.
+    ck: an open remote.RemoteCheckpoint of the repository (its headers are then reused)."""
     if os.path.isdir(model):
         from .store import LocalCheckpoint
         ck = LocalCheckpoint(model)
@@ -128,7 +132,7 @@ def describe(model, token=None):
     else:
         from huggingface_hub import hf_hub_download
         from .remote import RemoteCheckpoint
-        shapes = RemoteCheckpoint(model, token=token).shapes()
+        shapes = (ck or RemoteCheckpoint(model, token=token)).shapes()
         cfg = json.load(open(hf_hub_download(model, "config.json", token=token)))
     return describe_shapes(shapes, cfg, model)
 

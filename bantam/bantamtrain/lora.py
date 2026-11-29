@@ -103,6 +103,12 @@ class LoRALinear(nn.Module):
             out[a:b] = w.norm(dim=1)
         return out
 
+    @property
+    def weight(self):
+        """The base layer's weight: model code reads `.weight.dtype` / `.device` off its
+        layers (a quantized base dequantizes for it)."""
+        return self.base.weight
+
     def _base_matmul(self, x):
         """x @ W^T without the bias."""
         m = self.base

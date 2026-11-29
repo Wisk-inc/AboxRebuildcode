@@ -1,0 +1,28 @@
+{
+ "meta": {
+  "model": "Qwen/Qwen2.5-0.5B",
+  "nsamples": 64,
+  "calib_seq": 512,
+  "seq": 512,
+  "eval_windows": 40,
+  "seed": 0,
+  "torch": "2.15.0+cpu",
+  "eval_tokens": 20440
+ },
+ "runs": {
+  "fp": {
+   "params": 494032768,
+   "ppl": 16.520186138997964,
+   "nll": 2.804583035523178,
+   "wall_s": 534.2904481887817
+  },
+  "nf4": {
+   "params": 494032768,
+   "bits_per_weight": 4.25,
+   "quantized_weights": 357826560,
+   "ppl": 18.628016435794695,
+   "nll": 2.924666707436399,
+   "wall_s": 108.08530187606812
+  }
+ }
+}

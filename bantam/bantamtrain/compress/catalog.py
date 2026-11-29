@@ -10,10 +10,13 @@ the format its weights are released in. `rows` turns that into a table for a mac
 whether the model fits in VRAM and at how many bits, whether its routed experts would be
 paged, and how Bantam supports it:
 
-    full        the architecture is one of transformers' own classes and the weight format
-                is one Bantam reads (float, block-scaled FP8 with float or E8M0 scales,
-                MXFP4 / FP4): bantam quantize, chat and finetune apply. "tested" marks
-                families with a tiny-model test.
+    full        the architecture is one of transformers' own classes (or an alias of one,
+                store.ALIASES) and the weight format is one Bantam reads (float,
+                block-scaled FP8 with float or E8M0 scales, MXFP4 / FP4): bantam quantize,
+                chat, eval and finetune apply. "tested family" marks families with a
+                tiny-model test of the whole path; "checkpoint checked" means the released
+                checkpoint's headers were matched against the class, tensor by tensor
+                (store.check_source), without downloading it.
     plan only   custom (remote-code) architecture or a weight format Bantam does not
                 read yet: bantam fit / models count and plan it, nothing more.
 
@@ -56,34 +59,67 @@ def weight_format(config, desc):
     return "mxfp4" if 4.0 < bits < 4.5 else "float"
 
 
-def entry(repo, token=None):
-    """Count one hub repository (header reads only) and describe how it is supported."""
+def entry(repo, token=None, check=True):
+    """Count one hub repository (header reads only) and describe how it is supported.
+    check: also dry-run Bantam's loader against the headers (store.check_source) when the
+    architecture is one transformers has a class for: "full" support then means every
+    parameter of that class is covered by the checkpoint's tensors."""
     from huggingface_hub import HfApi, hf_hub_download
+    from .remote import RemoteCheckpoint
+    from .store import ALIASES, check_source
     info = HfApi().model_info(repo, token=token)
     if info.gated and token is None:
         return {"id": repo, "gated": True}
     config = json.load(open(hf_hub_download(repo, "config.json", token=token)))
-    desc = P.describe(repo, token=token)
+    ck = RemoteCheckpoint(repo, token=token)
+    desc = P.describe(repo, token=token, ck=ck)
     text = config.get("text_config", config)
-    return {"id": repo, "gated": bool(info.gated), "model_type": config.get("model_type"),
-            "text_model_type": text.get("model_type"), "remote_code": bool(config.get("auto_map")),
-            "format": weight_format(config, desc), "describe": desc}
+    e = {"id": repo, "gated": bool(info.gated), "model_type": config.get("model_type"),
+         "text_model_type": text.get("model_type"), "remote_code": bool(config.get("auto_map")),
+         "format": weight_format(config, desc), "describe": desc}
+    if check and _native(e["model_type"], ALIASES):
+        try:
+            r = check_source(repo, ck=ck, token=token)
+            e["check"] = {"ok": r["ok"], "parameters": r["parameters"], "missing": len(r["missing"]),
+                          "mismatched": len(r["mismatched"]), "unused_tensors": len(r["unused"]),
+                          "unused_params": r["unused_params"], "blocks": r["blocks"], "experts": r["experts"],
+                          "lazy": r["lazy"], "model_class": r["model_class"],
+                          "examples": [str(x) for x in (r["missing"] + r["mismatched"])[:3]]}
+        except Exception as err:                    # noqa: BLE001 - recorded, shown by `bantam models`
+            e["check"] = {"ok": False, "error": f"{type(err).__name__}: {str(err)[:200]}"}
+    return e
+
+
+def _native(model_type, aliases):
+    try:
+        from transformers import CONFIG_MAPPING
+    except Exception:                               # noqa: BLE001 - transformers missing
+        return False
+    return model_type in CONFIG_MAPPING or model_type in aliases
 
 
 def support(e):
     """("full" | "plan only", reason) with the installed transformers."""
+    from .store import ALIASES
     if "describe" not in e:
         return "plan only", "gated: count it with a token"
     try:
-        from transformers import CONFIG_MAPPING
-        native = e.get("model_type") in CONFIG_MAPPING
+        import transformers  # noqa: F401
     except Exception:                               # noqa: BLE001 - transformers missing
         return "plan only", "transformers is not installed"
-    if not native:
-        return "plan only", f"custom architecture ({e.get('model_type')})"
+    mt = e.get("model_type")
+    if not _native(mt, ALIASES):
+        return "plan only", f"custom architecture ({mt})"
     if e.get("format") not in READABLE:
         return "plan only", f"weights stored as {e.get('format')}"
-    return "full", "tested family" if e.get("model_type") in TESTED else "native class"
+    c = e.get("check")
+    if c is not None and not c.get("ok"):
+        why = c.get("error") or f"{c.get('missing', 0)} parameters without a stored tensor, " \
+                                f"{c.get('mismatched', 0)} of another size"
+        return "plan only", f"checkpoint does not load into {c.get('model_class', 'the class')}: {why}"[:110]
+    family = ALIASES.get(mt, mt)
+    why = ("tested family" if family in TESTED else "native class") + (f" (as {family})" if family != mt else "")
+    return "full", why + (", checkpoint checked" if c else "")
 
 
 def rows(entries, vram_gb=96.0, ram_gb=64.0, bits=4.125, family=""):

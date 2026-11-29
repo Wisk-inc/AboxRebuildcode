@@ -112,10 +112,14 @@ class _Source:
         side |= {x for pair in self.stacked.values() for x in pair}
         keys = [k for k in ck.where if k not in side] + list(self.packed) + list(self.stacked)
         try:
-            from transformers.conversion_mapping import get_checkpoint_conversion_mapping
             from transformers.core_model_loading import (WeightConverter, WeightRenaming,
                                                          rename_source_key)
-            self.mapping = get_checkpoint_conversion_mapping(model.config.model_type) or []
+            try:                                       # the model's own ordered rules: by class, by
+                from transformers.conversion_mapping import get_model_conversion_mapping   # model type,
+                self.mapping = get_model_conversion_mapping(model) or []                   # legacy names
+            except ImportError:
+                from transformers.conversion_mapping import get_checkpoint_conversion_mapping
+                self.mapping = get_checkpoint_conversion_mapping(model.config.model_type) or []
             ren = [m for m in self.mapping if isinstance(m, WeightRenaming)]
             conv = [m for m in self.mapping if isinstance(m, WeightConverter)]
             self.ren, self.conv = ren, conv
@@ -315,6 +319,109 @@ def _copy_side_files(src, out_dir):
             shutil.copyfile(os.path.join(src, fn), os.path.join(out_dir, fn))
 
 
+# model_type values that are another family's architecture under a different name: the
+# released config is read into that family's class (no remote code is run). Each entry is
+# backed by a header check of the released checkpoint (check_source), see docs/METHOD.md.
+ALIASES = {"kimi_k2": "deepseek_v3"}
+
+
+def load_config(path):
+    """The model's config. An aliased model_type is built as the family it aliases."""
+    from transformers import CONFIG_MAPPING, AutoConfig
+    with open(os.path.join(path, "config.json")) as f:
+        raw = json.load(f)
+    mt = raw.get("model_type")
+    if mt not in CONFIG_MAPPING and mt in ALIASES:
+        skip = ("model_type", "auto_map", "architectures", "transformers_version")
+        return CONFIG_MAPPING[ALIASES[mt]](**{k: v for k, v in raw.items() if k not in skip})
+    return AutoConfig.from_pretrained(path)
+
+
+def skeleton(config, dtype=torch.float32, **model_kw):
+    """The model with every parameter on the meta device: no weight memory."""
+    from transformers import AutoModelForCausalLM
+    with Q._params_on_meta():
+        model = AutoModelForCausalLM.from_config(config, dtype=dtype, **model_kw)
+    return model.eval()
+
+
+def check_source(src, dtype=torch.float32, **hub_kw):
+    """Dry run of stream_compress on a checkpoint's headers: build the skeleton, map every
+    stored tensor to a parameter with the family's conversion rules, and report what would
+    not load. For a hub repository only config.json and the safetensors headers are read.
+
+    Returns {"ok", "parameters", "tensors", "missing", "mismatched", "unused",
+    "unused_params", "blocks", "expert_modules", "experts", "lazy"}: missing = parameters
+    no stored tensor maps to; mismatched = parameters whose stored tensors hold a different
+    number of weights; unused = stored tensors the architecture has no place for (DeepSeek's
+    multi-token-prediction modules, ...); lazy = every routed expert can be read on its
+    own (what --lazy_experts needs)."""
+    from .moe import find_experts
+    from .plan import _BUFFER_DTYPES, tensor_params
+    ck = hub_kw.pop("ck", None)
+    path, ck = _open_source(src, (not os.path.isdir(src)) if ck is None else ck, hub_kw)
+    model = skeleton(load_config(path), dtype)
+    if hasattr(model, "tie_weights"):
+        model.tie_weights()                            # a tied head is the embedding's tensor
+    source = _Source(model, ck, dtype)
+    where = ck.where
+    shapes = {k: (v[1], v[2]) for k, v in where.items()}
+
+    def stored(key):                                   # elements the tensor(s) behind a key decode to
+        if key in source.stacked:                      # blocks: two codes per byte
+            return 2 * _numel(where[source.stacked[key][0]][2])
+        if where[key][1] in _BUFFER_DTYPES and source._stored(key) == (key,):
+            return _numel(where[key][2])               # integer tables are not weights, but must fit
+        return sum(tensor_params(k, where[k][1], where[k][2], shapes) for k in source._stored(key))
+
+    got = {}
+    for key, target in source.target.items():
+        got[target] = got.get(target, 0) + stored(key)
+    groups = {}                                        # tied parameters are one tensor
+    state = model.state_dict()
+    live = dict(model.named_parameters(remove_duplicate=False))
+    live.update({n: b for n, b in model.named_buffers(remove_duplicate=False) if n in state})
+    for name in state:
+        groups.setdefault(id(live.get(name, state[name])), []).append(name)
+    missing, mismatched, params = [], [], 0
+    for names in groups.values():
+        want = _numel(source.shapes[names[0]])
+        have = [got[n] for n in names if n in got]
+        if state[names[0]].is_floating_point() or have:
+            params += want
+        if not have:
+            if state[names[0]].is_floating_point() and state[names[0]].is_meta:
+                missing.append(names[0])
+        elif want not in have:
+            mismatched.append((names[0], want, have[0]))
+    known = {n for names in groups.values() for n in names}
+    unused = [k for k, t in source.target.items() if t not in known]
+    unused_params = sum(tensor_params(k, where[k][1], where[k][2], shapes) for key in unused
+                        for k in source._stored(key))
+    del stored
+    bname, blocks = find_blocks(model)
+    experts = find_experts(model)
+    lazy = bool(experts)
+    for ename in experts:
+        try:
+            source.expert_fetcher(ename)
+        except NotImplementedError:
+            lazy = False
+            break
+    return {"ok": not missing and not mismatched, "parameters": params, "tensors": len(where),
+            "missing": missing, "mismatched": mismatched, "unused": unused, "unused_params": unused_params,
+            "blocks": len(blocks), "expert_modules": len(experts),
+            "experts": sum(m.gate_up_proj.shape[0] for m in experts.values()), "lazy": lazy,
+            "model_class": type(model).__name__}
+
+
+def _numel(shape):
+    n = 1
+    for d in shape:
+        n *= d
+    return n
+
+
 LAZY_BYTES = 1 << 30            # "auto": stream a block's experts one at a time above this
 EXPERT_SHARD_BYTES = 1 << 30    # size of the shards the streamed experts are written in
 _SIDE_FILES = ["*.json", "*.model", "*.txt", "*.jinja", "tokenizer*"]
@@ -350,20 +457,19 @@ def stream_compress(src, out_dir, spec, batches, dtype=torch.float32, embed_bits
     when they exceed LAZY_BYTES as floats), so the peak is one expert, not one block.
     remote: read a hub repository's weights with ranged requests (no download; the
     shards are never on this machine's disk). Returns the manifest."""
-    from transformers import AutoConfig, AutoModelForCausalLM
     from .moe import LazyExperts, find_experts
     path, ck = _open_source(src, remote, hub_kw)
     os.makedirs(out_dir, exist_ok=True)
-    config = AutoConfig.from_pretrained(path)
-    with Q._params_on_meta():
-        model = AutoModelForCausalLM.from_config(config, dtype=dtype)
-    model.eval()
+    model = skeleton(load_config(path), dtype)
     bname, blocks = find_blocks(model)
     source = _Source(model, ck, dtype)
     # everything outside the blocks is needed to reach the first block: embeddings, norms
     source.load(lambda name: not name.startswith(bname + "."))
     if hasattr(model, "tie_weights"):
         model.tie_weights()
+    left = [n for n, p in model.named_parameters() if p.is_meta and not n.startswith(bname + ".")]
+    if left:
+        raise KeyError(f"{src}: not in the checkpoint: {left[:4]}")
     shards, state_meta, bits_n = [], {}, [0, 0]
     pending, lazy_count = {"tensors": {}, "bytes": 0, "block": -1, "part": 0}, [0]
 
@@ -485,14 +591,11 @@ def load_compressed(path, dtype=torch.float32, device=None, expert_budget=None, 
     moe.CacheAwareRouter with that logit bonus for experts already in memory.
     dense: "trunk" or "all" keeps a dequantized copy of those layers (of the resident
     experts, with paging): faster on a CPU, at float memory for the copies."""
-    from transformers import AutoConfig, AutoModelForCausalLM
     from .moe import CacheAwareRouter, Pager, QExperts, router_attr
     man = json.load(open(os.path.join(path, MANIFEST)))
     if man["format"] > FORMAT:
         raise ValueError(f"{path}: compressed format {man['format']} is newer than this build")
-    config = AutoConfig.from_pretrained(path)
-    with Q._params_on_meta():
-        model = AutoModelForCausalLM.from_config(config, dtype=dtype, **model_kw)
+    model = skeleton(load_config(path), dtype, **model_kw)
     mods = man["modules"]
 
     def bits_for(name, kind, w):                       # exactly what the manifest lists
