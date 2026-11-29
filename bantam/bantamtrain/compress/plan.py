@@ -111,10 +111,13 @@ def describe_shapes(shapes, config=None, name="", bantam_modules=None):
             trunk += params
     text = cfg0.get("text_config", cfg0)
     top_k = next((text[k] for k in ("num_experts_per_token", "num_experts_per_tok", "experts_per_token",
-                                    "num_experts_per_topk", "moe_topk") if text.get(k)), 0)
+                                    "num_experts_per_topk", "moe_topk", "moe_k") if text.get(k)), 0)
+    if isinstance(top_k, (list, tuple)):           # one value per layer (Hunyuan): they are equal
+        top_k = max(top_k)
     layers = sorted({k[0] for k in experts})
     per_layer = max((sum(1 for k in experts if k[0] == lay) for lay in layers), default=0)
-    return {"name": name, "params": trunk + routed + aux, "trunk_params": trunk, "routed_params": routed,
+    return {"name": name, "model_type": cfg0.get("model_type"),
+            "params": trunk + routed + aux, "trunk_params": trunk, "routed_params": routed,
             "aux_params": aux,
             "moe_layers": len(layers), "experts_per_layer": per_layer,
             "expert_params": (routed / len(experts)) if experts else 0, "top_k": int(top_k),
@@ -212,6 +215,67 @@ def plan(desc, vram_gb=96.0, ram_gb=64.0, trunk_bits=4.25, expert_bits=4.25, dis
         scen["measured"] = speed(hit_rate, max(hit_rate, zipf_hit(gpu_frac + ram_frac, n)))
     out["paging"] = scen
     return out
+
+
+WIDTHS = (16.0, 8.125, 4.125, 3.125, 2.125)     # bf16, int8, and Bantam's 4-, 3- and 2-bit formats
+
+
+def suggest(desc, vram_gb=96.0, ram_gb=64.0, reserve_gb=6.0, **kw):
+    """The highest-precision way to run `desc` on one GPU.
+
+    Dense model: the widest of WIDTHS at which it fits whole. Mixture-of-experts: the
+    trunk stays at 4.125 bits or more (it is a few percent of the weights and every token
+    uses all of it) and the routed experts take the widest width at which everything
+    fits; when nothing fits whole, the experts are paged at 3.125 bits. Returns
+    {"kind": "whole" | "paged" | "none", "trunk_bits", "expert_bits", "plan", "how"}:
+    `how` is the command line that produces it."""
+    moe = bool(desc["routed_params"])
+    args = dict(vram_gb=vram_gb, ram_gb=ram_gb, reserve_gb=reserve_gb, **kw)
+    name = desc.get("name") or "MODEL"
+
+    def how(tb, eb):
+        if tb >= 16:
+            return f"bantam chat --model {name}        # fits in 16-bit floats: nothing to compress"
+        if tb >= 8:
+            return f"bantam chat --model {name} --quant 8"
+        rules = f" --rules 'experts={int(eb)}'" if moe and int(eb) != int(tb) else ""
+        return f"bantam quantize --model {name} --out DIR --bits {int(tb)}{rules}"
+
+    for b in WIDTHS:
+        tb = b if not moe else max(b, 4.125) if b < 8 else b
+        p = plan(desc, trunk_bits=tb, expert_bits=b, **args)
+        if p["fits"]:
+            return {"kind": "whole", "trunk_bits": tb, "expert_bits": b, "plan": p, "how": how(tb, b)}
+    if moe:
+        for tb in (4.125, 3.125, 2.125):
+            p = plan(desc, trunk_bits=tb, expert_bits=3.125, **args)
+            if p["trunk_fits"] and p["active_fits"]:
+                return {"kind": "paged", "trunk_bits": tb, "expert_bits": 3.125, "plan": p,
+                        "how": how(tb, 3.125) + "; then --expert_budget_gb "
+                               f"{max(1, int(p['gpu_cache_gb']))} to bantam chat / eval / finetune"}
+    return {"kind": "none", "trunk_bits": None, "expert_bits": None, "how": "",
+            "plan": plan(desc, trunk_bits=2.125, expert_bits=2.125, **args)}
+
+
+def format_suggestion(sg, runnable=True):
+    """runnable=False: Bantam has no class for the architecture; the command is left out."""
+    if not runnable:
+        sg = {**sg, "how": "(Bantam cannot load this architecture: it can be counted and planned, not run)"}
+    p = sg["plan"]
+    if sg["kind"] == "whole":
+        used = p.get("total_gb", p["trunk_gb"] + p.get("routed_gb", 0.0))
+        what = (f"{sg['trunk_bits']:g} bits/weight" if sg["trunk_bits"] == sg["expert_bits"] or p["kind"] == "dense"
+                else f"trunk {sg['trunk_bits']:g}, routed experts {sg['expert_bits']:g} bits/weight")
+        return (f"suggested: the whole model in VRAM at {what} ({used:,.1f} of "
+                f"{p['vram_gb'] - p['reserve_gb']:g} GiB)\n  {sg['how']}")
+    if sg["kind"] == "paged":
+        lo, hi = p["paging"]["uniform"]["tokens_per_s"], p["paging"]["zipf"]["tokens_per_s"]
+        return (f"suggested: trunk in VRAM at {sg['trunk_bits']:g} bits/weight, routed experts paged at "
+                f"{sg['expert_bits']:g} ({100 * p['gpu_frac']:.0f}% of them fit on the GPU, "
+                f"{100 * p['ram_frac']:.0f}% more in RAM; paging alone allows {lo:.1f} to {hi:.1f} tokens/s "
+                f"under the two assumptions above)\n  {sg['how']}")
+    return ("suggested: nothing. Even at 2.125 bits/weight what one token needs "
+            f"({p.get('trunk_gb', 0) + p.get('per_token_gb', 0):,.1f} GiB) does not fit this GPU")
 
 
 def format_plan(p):

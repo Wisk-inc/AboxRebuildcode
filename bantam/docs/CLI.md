@@ -286,7 +286,7 @@ data source, or a model or dataset that cannot be loaded fails before `--out` is
 
 | flag | default | meaning |
 |---|---|---|
-| `--model` | required | Hugging Face model id or local directory |
+| `--model` | required | Hugging Face model id, local directory, or a `bantam quantize` directory (LoRA then trains over the frozen low-bit base; `--quant` does not apply) |
 | `--dataset ID` | `''` | Hugging Face dataset id |
 | `--config`, `--split` | `''`, `train` | dataset config and split |
 | `--jsonl FILE` | `''` | a local JSONL file instead of `--dataset` |
@@ -311,7 +311,7 @@ lines for chat data.
 | `--lora R` | 16 | LoRA rank; 0 = full fine-tuning |
 | `--lora_alpha` | 32 | LoRA alpha |
 | `--lora_dropout` | 0.05 | LoRA dropout |
-| `--lora_targets` | `''` = all-linear | comma list of module names, or `all-linear`: every linear layer (also GPT-2 Conv1D) except the output head |
+| `--lora_targets` | `''` = all-linear | comma list of module names, or `all-linear`: every linear layer (also GPT-2 Conv1D) except the output head, linear subclasses with a forward of their own (grouped projections), and the routed experts of a compressed mixture-of-experts model (as on its float form, whose experts are not linear modules; name `gate_up,down` to adapt them) |
 | `--rslora` | -1 | rank-stabilized scaling; -1 = on when r >= 64 |
 | `--dora` | 0 | 1: DoRA adapters (magnitude plus direction) |
 | `--lora_plus RATIO` | 0 | LoRA+: the B matrices get lr x RATIO (0 = off) |
@@ -322,6 +322,7 @@ lines for chat data.
 |---|---|---|
 | `--quant` | `0` | quantize the frozen base: `8` (int8), `4` (linear int4) or `nf4` (QLoRA codebook). Needs `--lora` > 0 |
 | `--embed_quant` | `8` | embeddings and output head: `8` (int8), `same` as `--quant`, or `none` (float) |
+| `--expert_budget_gb` | none | `--model` is a `bantam quantize` directory of a mixture-of-experts model: keep at most this many GiB of routed experts in memory and read the others from the directory as tokens are routed to them. LoRA then adapts the trunk; naming the experts in `--lora_targets` is refused (an adapter needs its expert in memory) |
 | `--low_ram` | 0 | 1 (with `--quant`): load and quantize tensor by tensor, never holding the float model. Needs `.safetensors` weights: with `pytorch_model.bin` only, it warns and loads the float model first (`report.quant.low_ram` is `false` in `log.json`; transformers loads `.bin` weights only on torch >= 2.6) |
 | `--grad_ckpt` | 0 | 1: activation checkpointing. Recommended with `--quant` (a note is printed otherwise) |
 | `--fused_step`, `--fused_clip` | 0, `param` | as in `pretrain`: the optimizer step inside backward, no gradient buffer (single process; `global` costs a second backward per step and is not charged anywhere, since fine-tuning counts steps). Saves little with LoRA, whose gradients are small |
@@ -744,11 +745,21 @@ bantam chat --model HuggingFaceTB/SmolLM2-135M --adapter runs/dolly        # int
 ## bantam quantize
 
 Calibrated 2-, 3- or 4-bit quantization of a Hugging Face causal LM (experimental;
-[METHOD.md §22](METHOD.md#22-compressing-large-models-bantam-quantize-bantam-fit-experimental)).
+[METHOD.md §22](METHOD.md#22-compressing-large-models-bantam-quantize-fit-models-eval-experimental)).
 The model is processed one decoder block at a time and the float model is never built:
-peak memory is about one float block plus the calibration activations. The output
-directory loads in `bantam chat` and `bantam finetune` and with
+peak memory is about one float block plus the calibration activations, and for a
+mixture-of-experts model one expert instead of one block (`--lazy_experts`). The output
+directory loads in `bantam chat`, `bantam eval` and `bantam finetune` and with
 `bantamtrain.compress.store.load_compressed`. Needs `pip install 'bantamtrain[finetune]'`.
+
+Which models: any architecture transformers has a causal-LM class for (110 families
+are tested end to end on tiny models, see `bantam models`), released as float weights
+or in one of the formats Bantam decodes: block-scaled FP8 (DeepSeek-V3, Kimi K2,
+MiniMax-M2), FP8 with E8M0 scales and packed FP4 (DeepSeek-V4), MXFP4 (gpt-oss, Kimi
+K3's experts), int4 pack-quantized and int8 (llm-compressor models, Kimi-K2-Thinking).
+Models that need their repository's own code (`trust_remote_code`) are not supported,
+with one exception: `kimi_k2`, which is DeepSeek-V3's architecture and is read into that
+class.
 
 | flag | default | meaning |
 |---|---|---|
@@ -762,7 +773,9 @@ directory loads in `bantam chat` and `bantam finetune` and with
 | `--rank` | 0 | rank of the low-rank correction stored with each layer (0 = off) |
 | `--recover` | 0 | block-wise distillation steps after each block (0 = off); `--recover_lr` 1e-3 |
 | `--fit_codebook` | 1 | fit the 2^bits levels to each tensor (0: Gaussian Lloyd-Max levels) |
-| `--expert_stats` | `full` | mixture-of-experts calibration: `full` (a Hessian per expert) or `shared` (one per layer plus per-expert diagonals: far less memory) |
+| `--expert_stats` | `full` | mixture-of-experts calibration: `full` (a Hessian per expert) or `shared` (one per layer plus per-expert diagonals: far less memory). Experts read one at a time always use `full` |
+| `--lazy_experts` | `auto` | mixture-of-experts: read, quantize and write a block's routed experts one expert at a time, so the peak is one expert instead of one block. `auto`: when a block's experts exceed 1 GiB as floats; `on`; `off`. Not with `--recover` |
+| `--remote` | 0 | 1: read a hub model's weights by ranged requests instead of downloading it. Only the tensors of the block (or expert) being quantized are ever on this machine; the result is the same |
 | `--embed_bits` | `8` | embedding table and untied output head: `8`, `c4` or `none` (float) |
 | `--calib` | `wikitext` | calibration text: `wikitext` (WikiText-2 train), a `.txt` or a `.jsonl` file (`text` field) |
 | `--nsamples`, `--seq`, `--batch`, `--seed` | 64, 512, 4, 0 | calibration windows, their length, batch and sampling seed |
@@ -773,13 +786,17 @@ directory loads in `bantam chat` and `bantam finetune` and with
 ```bash
 bantam quantize --model Qwen/Qwen2.5-0.5B --out qwen-3bit --bits 3
 bantam quantize --model DIR --out out --bits 4 --rules 'experts=2' --expert_stats shared
+bantam quantize --model ibm-granite/granite-3.1-1b-a400m-base --out g4 --remote 1 --lazy_experts on
 bantam chat --model qwen-3bit --prompt "Hello"
+bantam eval --model Qwen/Qwen2.5-0.5B qwen-3bit            # perplexity before and after
 bantam finetune --model qwen-3bit --dataset databricks/databricks-dolly-15k --out runs/q3   # LoRA on the 3-bit base
 ```
 
 The manifest `bantam_compress.json` in the output records every quantized module (bits,
 block, rank, output error on the calibration set), the measured bits per weight, the
-bytes on disk, the time and the peak RSS.
+bytes on disk, the time and the peak RSS, how many expert layers were streamed one
+expert at a time and, with `--remote 1`, the bytes and requests it took to read the
+source.
 
 ---
 
@@ -801,17 +818,96 @@ multi-terabyte model is counted in a minute or two. Needs `huggingface_hub` for 
 | `--nvme_gbps`, `--ram_to_gpu_gbps` | 7, 20 | disk read and host-to-GPU copy speeds, GiB/s |
 | `--hit_rate` | none | measured share of expert uses already on the GPU (`moe.Pager.stats`) |
 | `--sweep` | off | also plan the experts at 3.125 and 2.125 bits |
+| `--check` | 0 | 1: dry-run Bantam's loader on the same headers: every parameter of the architecture must be covered by a stored tensor of the right size. Reports missing and mismatched parameters, stored tensors the architecture ignores, and whether the experts can be read one at a time. Nothing is downloaded but `config.json` and the headers |
 | `--describe_out`, `--json` | | save the parameter counts; print JSON |
 
 ```bash
 bantam fit --model moonshotai/Kimi-K3 --vram_gb 96 --ram_gb 128 --sweep
+bantam fit --model deepseek-ai/DeepSeek-V3 --check 1
 bantam fit --model Qwen/Qwen2.5-0.5B --bits 3.125 --vram_gb 8
 ```
+
+Parameters in modules a decoder does not run (DeepSeek's multi-token-prediction
+modules, which ship with its checkpoints) are counted in the total and left out of the
+placement.
 
 The byte counts are exact. The speed lines of a paged mixture-of-experts model are
 estimates: they bracket the unknown cache hit rate between evenly spread routing (the
 worst case) and a Zipf-distributed expert popularity (an assumption), and they count
 paging only, not compute.
+
+---
+
+## bantam models
+
+Choose a model for your machine (experimental;
+[METHOD.md §22.8](METHOD.md#228-choosing-a-model-bantam-models)). Prints a table of
+released models from the catalog shipped with the package
+(`bantamtrain/compress/catalog.json`): exact parameter counts and parameters used per
+token (from checkpoint headers), the format the weights are released in, what the given
+GPU can do with each (fit it whole at 8.125, 4.125, 3.125 or 2.125 bits per weight, or
+page the routed experts of a mixture-of-experts model), and how Bantam supports it.
+
+| flag | default | meaning |
+|---|---|---|
+| `--vram_gb`, `--ram_gb` | 96, 64 | GPU and system memory in GiB |
+| `--bits` | 3.125 | expert width for the paged estimate |
+| `--family` | `''` | only models whose id contains this text (`deepseek`, `qwen`, `kimi`, ...) |
+| `--only` | `''` | `full`: only models Bantam can quantize and run; `fits`: only those that fit whole |
+| `--add` | `''` | comma-separated hub ids to count now and include (header reads only) |
+| `--json` | off | the rows as JSON |
+
+The support column:
+
+- `full`: the architecture is one of transformers' own classes and the weight format is
+  one Bantam decodes, so `bantam quantize`, `chat`, `eval` and `finetune` apply.
+  `tested family` means a tiny random model of that architecture goes through the whole
+  path in the test suite; `checkpoint checked` means the released checkpoint's headers
+  were matched against the class tensor by tensor (the check of `bantam fit --check 1`).
+- `plan only`: a custom architecture (remote code), a weight format Bantam does not
+  decode, or a gated repository: `bantam fit` counts and plans it, nothing more.
+
+```bash
+bantam models --vram_gb 96 --ram_gb 128
+bantam models --family deepseek --vram_gb 24
+bantam models --only fits --vram_gb 16
+bantam models --add some-org/some-model
+```
+
+Nothing in the table was measured on those models: the sizes are exact, the placement
+is arithmetic, and the paged speeds are the bracket described under `bantam fit`.
+
+---
+
+## bantam eval
+
+Perplexity of one or several models on held-out text, side by side (experimental).
+Takes float models, models quantized on load (`--quant`), and `bantam quantize`
+directories, each scored the same way: the text is one token stream cut into
+non-overlapping windows of `--seq` tokens; the loss is the mean next-token
+cross-entropy over every position but the first of each window.
+
+| flag | default | meaning |
+|---|---|---|
+| `--model` | required | one or more hub ids, local model dirs or `bantam quantize` directories |
+| `--data` | `wikitext` | `wikitext` (WikiText-2, `--split test`), a `.txt` or a `.jsonl` file (`text` field) |
+| `--seq`, `--windows`, `--batch` | 512, 40, 4 | window length, number of windows scored, batch |
+| `--quant`, `--embed_quant` | none | quantize a float model on load, as in `bantam chat` |
+| `--adapter` | `''` | attach a fine-tuned adapter first |
+| `--expert_budget_gb` | none | compressed mixture-of-experts directories: page the routed experts. The perplexity is unchanged; the output adds the expert hit rate |
+| `--cache_bias` | 0 | with paging: prefer experts already in memory (this does change the outputs) |
+| `--dense_cache` | auto | keep dequantized copies of compressed layers (default: on a CPU) |
+| `--dtype`, `--device`, `--threads` | auto, auto, 0 | as in `bantam chat` |
+| `--json` | `''` | also write the rows to this file |
+
+```bash
+bantam eval --model Qwen/Qwen2.5-0.5B q4 q3 q2          # float, then three compressed directories
+bantam eval --model q3 --data my_domain.txt --seq 256
+bantam eval --model moe-q4 --expert_budget_gb 2
+```
+
+With several models the last lines are a table: format, bytes the weights take in
+memory, perplexity, and the ratio to the first model's.
 
 ---
 

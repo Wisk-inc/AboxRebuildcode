@@ -10,6 +10,8 @@ routed experts are separated from the trunk that every token uses, and the plan 
 what fits in VRAM, how much of the experts a GPU and RAM cache can hold, and how fast
 paging alone would let the model run. The speed lines are estimates under a stated
 assumption about expert popularity; pass --hit_rate when you have measured one.
+--check 1 adds a dry run of the loader on the same headers: whether `bantam quantize`
+would find a stored tensor for every parameter of the architecture.
 Sizes are GiB (enter a 96 GB card as 96). See docs/METHOD.md, "Compressing large models".
 """
 import argparse
@@ -33,6 +35,9 @@ def main(argv=None):
     ap.add_argument("--ram_to_gpu_gbps", type=float, default=20.0, help="host-to-GPU copy speed, GiB/s")
     ap.add_argument("--hit_rate", type=float, default=None, help="measured share of expert uses found on the GPU")
     ap.add_argument("--sweep", action="store_true", help="also plan the experts at 3.125 and 2.125 bits")
+    ap.add_argument("--check", type=int, default=0,
+                    help="1: also dry-run Bantam's loader on the headers: is every parameter of the "
+                         "architecture covered by a stored tensor (no weights are downloaded)")
     ap.add_argument("--describe_out", default="", help="save the parameter counts here (reusable as --model)")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
@@ -52,8 +57,17 @@ def main(argv=None):
               ram_to_gpu_gbps=args.ram_to_gpu_gbps, hit_rate=args.hit_rate, bits=args.bits)
     widths = [args.expert_bits] + ([3.125, 2.125] if args.sweep and desc["routed_params"] else [])
     plans = [P.plan(desc, expert_bits=b, **kw) for b in dict.fromkeys(widths)]
+    check = None
+    if args.check and not os.path.isfile(args.model):
+        from ..compress.store import check_source
+        try:
+            check = check_source(args.model)
+        except Exception as e:                      # noqa: BLE001 - no class for it, remote code, ...
+            check = {"ok": False, "error": f"{type(e).__name__}: {str(e)[:300]}"}
     if args.json:
-        print(json.dumps({"describe": desc, "plans": plans}, indent=1))
+        sg = P.suggest(desc, args.vram_gb, args.ram_gb, args.reserve_gb)
+        print(json.dumps({"describe": desc, "plans": plans, "suggestion": sg,
+                          **({"check": check} if check else {})}, indent=1))
         return 0
     stored = desc["stored_bytes"] / P.GIB
     print(f"{desc['name']}: {desc['tensors']:,} tensors, {stored:,.1f} GiB as released"
@@ -62,7 +76,39 @@ def main(argv=None):
     for p in plans:
         print()
         print(P.format_plan(p))
+    print()
+    mt = desc.get("model_type")
+    runnable = True
+    if mt:                                          # a hub model or a directory with a config
+        from ..compress.catalog import _native
+        from ..compress.store import ALIASES
+        runnable = _native(mt, ALIASES) or os.path.exists(os.path.join(args.model, "bantam_compress.json"))
+    print(P.format_suggestion(P.suggest(desc, args.vram_gb, args.ram_gb, args.reserve_gb,
+                                        nvme_gbps=args.nvme_gbps, ram_to_gpu_gbps=args.ram_to_gpu_gbps), runnable))
+    if check is not None:
+        print()
+        print(format_check(check))
     return 0
+
+
+def format_check(c):
+    if c.get("error"):
+        return f"loader check: not possible ({c['error']})"
+    lines = [f"loader check ({c['model_class']}, {c['blocks']} blocks): "
+             + (f"OK, all {c['parameters']:,} parameters are covered by the checkpoint's {c['tensors']:,} tensors"
+                if c["ok"] else f"FAILED: {len(c['missing'])} parameters have no stored tensor, "
+                                f"{len(c['mismatched'])} have one of another size")]
+    for name in c["missing"][:4]:
+        lines.append(f"  missing: {name}")
+    for name, want, have in c["mismatched"][:4]:
+        lines.append(f"  {name}: the architecture has {want:,} weights, the checkpoint {have:,}")
+    if c["unused"]:
+        lines.append(f"  {len(c['unused']):,} stored tensors ({c['unused_params']:,} weights) have no place in the "
+                     f"architecture and are ignored, e.g. {c['unused'][0]}")
+    if c["experts"]:
+        lines.append(f"  {c['experts']:,} routed experts in {c['expert_modules']} layers; reading them one at a "
+                     f"time (--lazy_experts): {'possible' if c['lazy'] else 'not possible with this layout'}")
+    return "\n".join(lines)
 
 
 if __name__ == "__main__":

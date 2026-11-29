@@ -752,3 +752,141 @@ def test_int_quantized_linears_are_read_as_their_weights(tmp_path, batches):
     assert torch.equal(outs["int8"], outs["float"])
     assert S.check_source(str(tmp_path / "int8"))["ok"]
     assert plan.describe(str(tmp_path / "int8"))["params"] == sum(p.numel() for p in m.parameters())
+
+
+def test_fit_check_reports_the_loader_dry_run(tmp_path, capsys):
+    m, _ = build("mixtral")
+    m.save_pretrained(tmp_path / "src")
+    assert bantam(["fit", "--model", str(tmp_path / "src"), "--check", "1", "--vram_gb", "1", "--reserve_gb", "0"]) == 0
+    shown = capsys.readouterr().out
+    assert "loader check (MixtralForCausalLM, 2 blocks): OK" in shown
+    assert "12 routed experts in 2 layers" in shown and "possible" in shown
+    assert bantam(["fit", "--model", str(tmp_path / "src"), "--check", "1", "--json"]) == 0
+    assert json.loads(capsys.readouterr().out)["check"]["ok"] is True
+    from safetensors.torch import load_file, save_file
+    f = tmp_path / "src" / "model.safetensors"
+    sd = load_file(f)
+    sd.pop(next(k for k in sd if k.endswith("q_proj.weight")))
+    save_file(sd, f, metadata={"format": "pt"})
+    assert bantam(["fit", "--model", str(tmp_path / "src"), "--check", "1"]) == 0
+    shown = capsys.readouterr().out
+    assert "FAILED: 1 parameters have no stored tensor" in shown and "missing: model.layers.0.self_attn.q_proj.weight" in shown
+
+
+def test_suggest_picks_the_widest_setting_that_fits():
+    G = plan.GIB
+    dense = {"name": "d", "params": 40e9, "trunk_params": 40e9, "routed_params": 0, "aux_params": 0,
+             "moe_layers": 0, "experts_per_layer": 0, "expert_params": 0, "top_k": 0, "active_params": 40e9}
+    s = plan.suggest(dense, vram_gb=96)
+    assert s["kind"] == "whole" and s["expert_bits"] == 16 and "nothing to compress" in s["how"]
+    s = plan.suggest(dense, vram_gb=48)                       # 40B: 37 GiB at 8.125 bits, 42 GiB budget
+    assert s["expert_bits"] == 8.125 and "--quant 8" in s["how"]
+    s = plan.suggest(dense, vram_gb=24)
+    assert s["expert_bits"] == 3.125 and s["how"].endswith("--bits 3")
+    assert plan.suggest(dense, vram_gb=12)["kind"] == "none"
+    assert "nothing" in plan.format_suggestion(plan.suggest(dense, vram_gb=12))
+    # mixture of experts: 10B trunk, 40 layers x 100 experts x 50M = 200B routed, 8 per token
+    moe = {"name": "m", "params": 210e9, "trunk_params": 10e9, "routed_params": 200e9, "aux_params": 0,
+           "moe_layers": 40, "experts_per_layer": 100, "expert_params": 50e6, "top_k": 8,
+           "active_params": 10e9 + 40 * 8 * 50e6}
+    s = plan.suggest(moe, vram_gb=96)                          # 4.125 trunk + 3.125 experts = 4.8 + 72.8 GiB
+    assert s["kind"] == "whole" and (s["trunk_bits"], s["expert_bits"]) == (4.125, 3.125)
+    assert s["how"].endswith("--bits 4 --rules 'experts=3'")
+    assert abs(s["plan"]["trunk_gb"] - 10e9 * 4.125 / 8 / G) < 1e-6
+    s = plan.suggest(moe, vram_gb=64)                          # 2-bit experts: 4.8 + 49.5 GiB
+    assert s["kind"] == "whole" and s["expert_bits"] == 2.125 and "experts=2" in s["how"]
+    s = plan.suggest(moe, vram_gb=32, ram_gb=64)               # nothing fits whole: page
+    assert s["kind"] == "paged" and s["expert_bits"] == 3.125 and "--expert_budget_gb" in s["how"]
+    txt = plan.format_suggestion(s)
+    assert "paged at 3.125" in txt and "tokens/s" in txt
+    assert "cannot load this architecture" in plan.format_suggestion(s, runnable=False)
+    assert "bantam quantize" not in plan.format_suggestion(s, runnable=False)
+    assert plan.suggest(moe, vram_gb=8)["kind"] == "none"      # one token's experts alone do not fit
+
+
+def test_models_command_lists_what_a_gpu_can_do(tmp_path, capsys, monkeypatch):
+    from bantamtrain.compress import catalog
+    dense = {"name": "org/dense-40b", "params": 40e9, "trunk_params": 40e9, "routed_params": 0, "aux_params": 0,
+             "moe_layers": 0, "experts_per_layer": 0, "expert_params": 0, "top_k": 0, "active_params": 40e9}
+    moe_d = {"name": "org/moe-210b", "params": 210e9, "trunk_params": 10e9, "routed_params": 200e9, "aux_params": 0,
+             "moe_layers": 40, "experts_per_layer": 100, "expert_params": 50e6, "top_k": 8,
+             "active_params": 10e9 + 40 * 8 * 50e6}
+    entries = [
+        {"id": "org/dense-40b", "model_type": "llama", "format": "float", "describe": dense, "check": {"ok": True}},
+        {"id": "org/moe-210b", "model_type": "deepseek_v3", "format": "fp8-block", "describe": moe_d},
+        {"id": "org/custom", "model_type": "not_a_real_type", "format": "float", "describe": dense},
+        {"id": "org/odd-format", "model_type": "llama", "format": "gguf", "describe": dense},
+        {"id": "org/gated", "gated": True},
+    ]
+    path = tmp_path / "catalog.json"
+    json.dump(entries, open(path, "w"))
+    monkeypatch.setattr(catalog, "PATH", str(path))
+    assert bantam(["models", "--vram_gb", "96"]) == 0
+    out = capsys.readouterr().out
+    assert "org/dense-40b" in out and "fits whole: 16 bits (float)" in out
+    assert "full (tested family, checkpoint checked)" in out and "full (tested family)" in out
+    assert "trunk 4.125 + experts 3.125 bits" in out
+    assert "plan only (custom architecture (not_a_real_type))" in out and "weights stored as gguf" in out
+    assert "gated" in out
+    assert bantam(["models", "--vram_gb", "32", "--json", "--family", "moe"]) == 0
+    (row,) = json.loads(capsys.readouterr().out)
+    assert row["kind"] == "paged" and row["paged"][0] < row["paged"][1] and "--expert_budget_gb" in row["how"]
+    assert bantam(["models", "--vram_gb", "96", "--only", "fits", "--json"]) == 0
+    assert {r["id"] for r in json.loads(capsys.readouterr().out)} == {"org/dense-40b", "org/moe-210b", "org/custom",
+                                                                    "org/odd-format"}
+    assert bantam(["models", "--only", "full", "--json"]) == 0
+    assert {r["id"] for r in json.loads(capsys.readouterr().out)} == {"org/dense-40b", "org/moe-210b"}
+
+
+def test_the_shipped_catalog_is_consistent():
+    """Every entry of the catalog shipped with the package has the fields the table needs,
+    and no "full" entry failed its checkpoint check."""
+    from bantamtrain.compress import catalog
+    entries = catalog.load()
+    assert len(entries) >= 30 and len({e["id"] for e in entries}) == len(entries)
+    rs = catalog.rows(entries, 96, 128)
+    assert len(rs) == len(entries)
+    for e, r in zip(entries, rs):
+        if "describe" not in e:
+            assert e.get("gated") and r["support"] == "plan only"
+            continue
+        d = e["describe"]
+        assert d["params"] == d["trunk_params"] + d["routed_params"] + d.get("aux_params", 0) > 0
+        assert r["kind"] in ("whole", "paged", "none") and r["format"]
+        if r["support"] == "full" and "check" in e:
+            assert e["check"]["ok"], e["id"]
+            assert e["check"]["parameters"] <= d["params"]          # stored tensors the class ignores
+    assert catalog.format_rows(rs).count("\n") == len(rs) + 1
+
+
+def test_a_subclass_that_spells_out_the_plain_product_counts_as_plain():
+    """Falcon's FalconLinear overrides forward with `input @ weight.T (+ bias)`: LoRA must
+    still adapt it, while a grouped projection must be left alone."""
+    from bantamtrain import lora
+
+    class SpelledOut(torch.nn.Linear):
+        def forward(self, input):
+            hidden = input @ self.weight.T
+            return hidden if self.bias is None else hidden + self.bias
+
+    Q._ACTS_LINEAR.pop(SpelledOut, None)
+    assert Q.plain_forward(SpelledOut(8, 4)) and Q.plain_forward(SpelledOut(8, 4, bias=False))
+    assert not Q.plain_forward(Grouped(8, 4, 2))
+    m = torch.nn.Sequential(SpelledOut(64, 64), torch.nn.Linear(64, 64))
+    assert lora.apply_lora(m, 4, 8.0, 0.0, "all-linear")["wrapped"] == 2
+    meta = SpelledOut(8, 4)
+    meta._parameters["weight"] = torch.nn.Parameter(torch.empty(4, 8, device="meta"), requires_grad=False)
+
+    class Unknown(torch.nn.Linear):
+        def forward(self, input):
+            return super().forward(input) * 2
+    assert not Q.plain_forward(Unknown(8, 4))
+    u = Unknown(8, 4)
+    u._parameters["weight"] = torch.nn.Parameter(torch.empty(4, 8, device="meta"), requires_grad=False)
+
+    class Fresh(torch.nn.Linear):                       # never tried, weights on meta: assumed special
+        def forward(self, input):
+            return input @ self.weight.T
+    f = Fresh(8, 4, bias=False)
+    f._parameters["weight"] = torch.nn.Parameter(torch.empty(4, 8, device="meta"), requires_grad=False)
+    assert not Q.plain_forward(f) and Fresh not in Q._ACTS_LINEAR

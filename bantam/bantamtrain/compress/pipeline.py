@@ -86,13 +86,20 @@ class _Catcher(nn.Module):
 
 def find_blocks(model):
     """(name, nn.ModuleList) of the decoder blocks: the list of same-class modules that
-    holds the most parameters."""
-    best = None
+    holds the most parameters; for hybrid stacks (attention and state-space layers in one
+    list) the largest list of any modules, when it holds most of the model."""
+    best = mixed = None
     for name, m in model.named_modules():
-        if isinstance(m, nn.ModuleList) and len(m) >= 2 and len({type(c) for c in m}) == 1:
+        if isinstance(m, nn.ModuleList) and len(m) >= 2:
             n = sum(p.numel() for p in m.parameters())
-            if best is None or n > best[0]:
-                best = (n, name, m)
+            if len({type(c) for c in m}) == 1:
+                if best is None or n > best[0]:
+                    best = (n, name, m)
+            elif mixed is None or n > mixed[0]:
+                mixed = (n, name, m)
+    total = sum(p.numel() for p in model.parameters())
+    if mixed is not None and mixed[0] > total / 2 and (best is None or best[0] < mixed[0] / 2):
+        best = mixed
     if best is None:
         raise ValueError("no list of decoder blocks found in the model")
     return best[1], best[2]

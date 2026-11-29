@@ -109,6 +109,10 @@ class LoRALinear(nn.Module):
         layers (a quantized base dequantizes for it)."""
         return self.base.weight
 
+    @property
+    def bias(self):
+        return getattr(self.base, "bias", None)
+
     def _base_matmul(self, x):
         """x @ W^T without the bias."""
         m = self.base

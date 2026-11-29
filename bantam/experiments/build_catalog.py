@@ -24,9 +24,10 @@ ibm-granite/granite-4.2-30b ibm-granite/granite-3.1-1b-a400m-base ibm-granite/gr
 microsoft/phi-4 microsoft/Phi-4-mini-instruct microsoft/Phi-3.5-MoE-instruct
 allenai/OLMoE-1B-7B-0924 allenai/Olmo-3-1125-32B
 HuggingFaceTB/SmolLM3-3B HuggingFaceTB/SmolLM2-1.7B HuggingFaceTB/SmolLM2-135M
-meta-llama/Llama-3.3-70B-Instruct mistralai/Mistral-7B-Instruct-v0.2 mistralai/Mixtral-8x7B-Instruct-v0.1
-mistralai/Mistral-Large-Instruct-2411 google/gemma-2-9b-it google/gemma-3-27b-it
-CohereLabs/c4ai-command-r-plus-08-2024 LGAI-EXAONE/EXAONE-4.0-32B upstage/solar-pro-preview-instruct
+meta-llama/Llama-3.3-70B-Instruct unsloth/Llama-3.3-70B-Instruct
+mistralai/Mistral-7B-Instruct-v0.2 mistralai/Mixtral-8x7B-Instruct-v0.1 mistralai/Mistral-Large-Instruct-2411
+google/gemma-3-27b-it unsloth/gemma-3-27b-it unsloth/gemma-2-9b-it
+LGAI-EXAONE/EXAONE-4.0-32B upstage/solar-pro-preview-instruct
 """.split()
 
 

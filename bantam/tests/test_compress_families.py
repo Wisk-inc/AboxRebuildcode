@@ -76,7 +76,7 @@ def batches():
 
 
 def test_the_catalog_claims_only_tested_families():
-    assert catalog.TESTED == set(FAMILIES)
+    assert set(FAMILIES) <= catalog.TESTED            # the rest: SWEEP and SPECIAL below
 
 
 @pytest.mark.parametrize("family", sorted(FAMILIES))
@@ -114,3 +114,106 @@ def test_family_end_to_end(family, batches, tmp_path):
     grads = [p.grad for n, p in q.named_parameters() if "lora_B" in n and p.grad is not None]
     assert grads and any(float(g.abs().sum()) > 0 for g in grads)
     assert all(torch.equal(b, before[n]) for n, b in q.named_buffers() if n in before)
+
+
+# ---------------------------------------------------------------- the wider sweep
+# Every other causal-LM family of transformers 5.24 that goes through the same path as a
+# tiny random model. SWEEP: built from one generic set of small sizes (only the fields a
+# config has are passed); SPECIAL: families that need their own (multi-head latent
+# attention ranks, layer types of hybrid stacks). Marked slow: about five minutes.
+SWEEP = """
+    afmoe apertus apertus1p5_text arcee aria_text beam biogpt bitnet bloom cohere cohere2 cohere2_moe cwm
+    diffllama doge dory dots1 ernie4_5 ernie4_5_moe exaone exaone4 exaone_moe falcon falcon_h1 falcon_mamba
+    flex_olmo flint gemma glm glm4 glm4_moe_lite gpt_neox gpt_neox_japanese granite granite_swa
+    granitemoe_swa granitemoeshared helium hunyuan_v1_dense hunyuan_v1_moe hy_v3 hyperclovax inkling_text
+    internlm3 iquestcoder jais2 jetmoe kolibri1 laguna lara_mini lfm2 llama4_text mamba mellum mimo_v2_flash
+    minimax minimax_m2 minimax_m3_vl_text ministral ministral3 modernbert-decoder nanochat nemotron
+    nemotron_h olmo2 olmo3 opt persimmon phi phimoe rwkv sarvam_moe seed_oss smollm3 solar_open stablelm
+    starcoder2 vaultgemma
+""".split()
+MLA = dict(kv_lora_rank=16, q_lora_rank=32, qk_rope_head_dim=8, v_head_dim=16, qk_nope_head_dim=8,
+           num_key_value_heads=4)
+SPECIAL = {
+    "axk1": dict(**MLA),
+    "axk2": dict(**MLA),
+    "deepseek_v32": dict(**MLA),
+    "glm_moe_dsa": dict(**MLA),
+    "granitemoehybrid": dict(num_hidden_layers=4, layer_types=['mamba', 'attention', 'mamba', 'attention']),
+    "jamba": dict(num_hidden_layers=8),
+    "kimi_linear": dict(num_hidden_layers=4, layer_types=['linear_attention', 'full_attention', 'linear_attention', 'full_attention'], **MLA),
+    "lfm2_moe": dict(num_hidden_layers=4, layer_types=['conv', 'full_attention', 'conv', 'full_attention']),
+    "minicpm3": dict(**MLA),
+    "qwen3_5_moe_text": dict(num_hidden_layers=4),
+    "qwen3_5_text": dict(num_hidden_layers=4),
+    "qwen3_next": dict(num_hidden_layers=4),
+    "recurrent_gemma": dict(num_hidden_layers=4),
+    "sarvam_mla": dict(**MLA),
+    "youtu": dict(**MLA),
+}
+SWEEP_MOE = set("""
+    afmoe axk1 axk2 cohere2_moe deepseek_v32 dots1 ernie4_5_moe exaone_moe flex_olmo glm4_moe_lite
+    glm_moe_dsa granitemoe_swa granitemoehybrid granitemoeshared hunyuan_v1_moe hy_v3 inkling_text jamba
+    kimi_linear kolibri1 laguna lara_mini lfm2_moe mellum mimo_v2_flash minimax minimax_m2 phimoe
+    qwen3_5_moe_text qwen3_next sarvam_mla sarvam_moe solar_open
+""".split())
+GENERIC = dict(vocab_size=V, hidden_size=64, num_hidden_layers=2, num_attention_heads=4, max_position_embeddings=64,
+               intermediate_size=128, num_key_value_heads=2, head_dim=16, pad_token_id=0, bos_token_id=1,
+               eos_token_id=2, num_experts=6, num_local_experts=6, n_routed_experts=8, num_experts_per_tok=2,
+               moe_intermediate_size=48, n_shared_experts=1, n_group=1, topk_group=1, first_k_dense_replace=0,
+               decoder_sparse_step=1, shared_expert_intermediate_size=64, moe_num_experts=6, moe_topk=2, moe_k=2,
+               num_experts_per_token=2)
+
+
+def build_generic(family):
+    """A tiny random model of `family` from the generic sizes (and its SPECIAL ones)."""
+    import inspect
+    from transformers import CONFIG_MAPPING
+    if family not in CONFIG_MAPPING:
+        pytest.skip(f"this transformers has no {family}")
+    cls = CONFIG_MAPPING[family]
+    fields = set(inspect.signature(cls.__init__).parameters)
+    for base in cls.__mro__:
+        fields |= set(getattr(base, "__annotations__", {}))
+    kw = {k: v for k, v in GENERIC.items() if k in fields}
+    kw.update(SPECIAL.get(family, {}))
+    torch.manual_seed(0)
+    return T.AutoModelForCausalLM.from_config(cls(**kw)).eval()
+
+
+def test_the_catalog_lists_the_sweep():
+    assert not set(SWEEP) & set(SPECIAL) and not (set(SWEEP) | set(SPECIAL)) & set(FAMILIES)
+    assert catalog.TESTED == set(FAMILIES) | set(SWEEP) | set(SPECIAL)
+    assert SWEEP_MOE <= set(SWEEP) | set(SPECIAL)
+
+
+@pytest.mark.slow
+@pytest.mark.parametrize("family", sorted(set(SWEEP) | set(SPECIAL)))
+def test_sweep_family_end_to_end(family, batches, tmp_path):
+    m = build_generic(family)
+    assert sum(p.numel() for p in m.parameters()) < 12_000_000
+    x = torch.randint(3, V, (2, 16), generator=torch.Generator().manual_seed(2))
+    ref = m(input_ids=x).logits
+    m.save_pretrained(tmp_path / "src")
+    out = str(tmp_path / "out")
+    man = S.stream_compress(str(tmp_path / "src"), out, P.Spec(bits=4, min_numel=1024, order="act"),
+                            batches, log=None, embed_bits=8)
+    assert man["quantized_weights"] > 0 and 4.0 < man["bits_per_weight"] < 4.7
+    assert S.check_source(str(tmp_path / "src"))["ok"]
+    q = S.load_compressed(out)
+    y = q(input_ids=x).logits
+    assert torch.isfinite(y).all() and float((y - ref).norm() / ref.norm()) < 0.7
+    assert not any(isinstance(c, torch.nn.Linear) and not isinstance(c, Q.QBase) and c.weight.numel() >= 4096
+                   for c in P.find_blocks(q)[1].modules())
+    assert q.generate(x[:1, :4], max_new_tokens=3, do_sample=False).shape[1] == 7
+    experts = [e for e in q.modules() if isinstance(e, moe.QExperts)]
+    assert bool(experts) == (family in SWEEP_MOE)
+    if experts:
+        total = sum(ex.nbytes() for e in experts for ex in e.items)
+        paged = S.load_compressed(out, expert_budget=total // 3)
+        assert torch.equal(paged(input_ids=x).logits, y)
+    rep = lora.apply_lora(q, 4, 8.0, 0.0, "all-linear")
+    assert rep["wrapped"] > 0
+    q.train()
+    q(input_ids=x, labels=x).loss.backward()
+    assert any(p.grad is not None and float(p.grad.abs().sum()) > 0
+               for n, p in q.named_parameters() if "lora_B" in n)

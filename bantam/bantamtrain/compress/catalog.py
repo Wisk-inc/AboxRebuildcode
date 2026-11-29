@@ -29,10 +29,21 @@ import os
 from . import plan as P
 
 PATH = os.path.join(os.path.dirname(os.path.abspath(__file__)), "catalog.json")
-# model families with a tiny-model test of quantize -> load -> page / fine-tune
-TESTED = {"llama", "qwen2", "qwen3", "mistral", "gemma2", "gemma3_text", "phi3", "gpt2", "mixtral", "qwen2_moe",
-          "qwen3_moe", "deepseek_v2", "deepseek_v3", "deepseek_v4", "gpt_oss", "granitemoe", "olmoe",
-          "glm4_moe"}
+# model families with a tiny-model test of quantize -> load -> generate -> page -> LoRA
+# (tests/test_compress_families.py: the explicit FAMILIES, the generic SWEEP and SPECIAL)
+TESTED = set("""
+afmoe apertus apertus1p5_text arcee aria_text axk1 axk2 beam biogpt bitnet bloom cohere cohere2
+cohere2_moe cwm deepseek_v2 deepseek_v3 deepseek_v32 deepseek_v4 diffllama doge dory dots1 ernie4_5
+ernie4_5_moe exaone exaone4 exaone_moe falcon falcon_h1 falcon_mamba flex_olmo flint gemma gemma2
+gemma3_text glm glm4 glm4_moe glm4_moe_lite glm_moe_dsa gpt2 gpt_neox gpt_neox_japanese gpt_oss
+granite granite_swa granitemoe granitemoe_swa granitemoehybrid granitemoeshared helium
+hunyuan_v1_dense hunyuan_v1_moe hy_v3 hyperclovax inkling_text internlm3 iquestcoder jais2 jamba
+jetmoe kimi_linear kolibri1 laguna lara_mini lfm2 lfm2_moe llama llama4_text mamba mellum
+mimo_v2_flash minicpm3 minimax minimax_m2 minimax_m3_vl_text ministral ministral3 mistral mixtral
+modernbert-decoder nanochat nemotron nemotron_h olmo2 olmo3 olmoe opt persimmon phi phi3 phimoe
+qwen2 qwen2_moe qwen3 qwen3_5_moe_text qwen3_5_text qwen3_moe qwen3_next recurrent_gemma rwkv
+sarvam_mla sarvam_moe seed_oss smollm3 solar_open stablelm starcoder2 vaultgemma youtu
+""".split())
 READABLE = {"float", "fp8-block", "fp8+fp4", "mxfp4", "pack-quantized", "int-quantized"}
 
 
@@ -122,8 +133,9 @@ def support(e):
     return "full", why + (", checkpoint checked" if c else "")
 
 
-def rows(entries, vram_gb=96.0, ram_gb=64.0, bits=4.125, family=""):
-    """One summary dict per catalog entry for this machine."""
+def rows(entries, vram_gb=96.0, ram_gb=64.0, bits=3.125, family=""):
+    """One summary dict per catalog entry for this machine. `bits`: the expert width of
+    the paged estimate when a model does not fit whole."""
     out = []
     for e in entries:
         if family and family.lower() not in e["id"].lower():
@@ -133,36 +145,39 @@ def rows(entries, vram_gb=96.0, ram_gb=64.0, bits=4.125, family=""):
         d = e.get("describe")
         if d:
             budget = vram_gb - 6.0
+            sg = P.suggest(d, vram_gb, ram_gb)
             r.update(params=d["params"], active=d["active_params"], moe=bool(d["routed_params"]),
-                     format=e.get("format"),
+                     format=e.get("format"), kind=sg["kind"], trunk_bits=sg["trunk_bits"],
+                     expert_bits=sg["expert_bits"], how=sg["how"],
                      max_bits=8 * budget * P.GIB / max(d["trunk_params"] + d["routed_params"], 1))
-            fit = next((b for b in (8.125, 4.125, 3.125, 2.125)
-                        if P.plan(d, vram_gb=vram_gb, ram_gb=ram_gb, bits=b)["fits"]), None)
-            r["fits_at"] = fit
-            if fit is None and d["routed_params"]:
-                p = P.plan(d, vram_gb=vram_gb, ram_gb=ram_gb, trunk_bits=4.125, expert_bits=bits)
-                r.update(trunk_fits=p["trunk_fits"], per_token_gb=p["per_token_gb"],
+            r["fits_at"] = sg["expert_bits"] if sg["kind"] == "whole" else None
+            if sg["kind"] == "paged":
+                p = sg["plan"] if bits == 3.125 else P.plan(d, vram_gb=vram_gb, ram_gb=ram_gb,
+                                                           trunk_bits=sg["trunk_bits"], expert_bits=bits)
+                r.update(trunk_fits=p["trunk_fits"], per_token_gb=p["per_token_gb"], gpu_frac=p["gpu_frac"],
                          paged=(p["paging"]["uniform"]["tokens_per_s"], p["paging"]["zipf"]["tokens_per_s"]),
                          disk_gb=p["disk_gb"])
         out.append(r)
     return out
 
 
-def format_rows(rs, bits=4.125):
-    lines = [f"{'model':44s} {'params':>9s} {'per token':>9s}  {'released as':11s} {'on this GPU':34s} support",
-             "-" * 128]
+def format_rows(rs, bits=3.125):
+    lines = [f"{'model':46s} {'params':>9s} {'per token':>9s}  {'released as':14s} {'on this GPU':44s} support",
+             "-" * 150]
     for r in rs:
         if "params" not in r:
-            lines.append(f"{r['id']:44s} {'?':>9s} {'?':>9s}  {'':11s} {'':34s} {r['support']} ({r['why']})")
+            lines.append(f"{r['id']:46s} {'?':>9s} {'?':>9s}  {'':14s} {'':44s} {r['support']} ({r['why']})")
             continue
-        if r["fits_at"]:
-            where = f"fits whole at {r['fits_at']:g} bits/weight"
-        elif r.get("paged"):
+        if r["kind"] == "whole":
+            w = "16 bits (float)" if r["fits_at"] >= 16 else (
+                f"{r['fits_at']:g} bits" if not r["moe"] or r["trunk_bits"] == r["expert_bits"]
+                else f"trunk {r['trunk_bits']:g} + experts {r['expert_bits']:g} bits")
+            where = f"fits whole: {w}"
+        elif r["kind"] == "paged":
             lo, hi = r["paged"]
-            where = (f"paged at {bits:g} bits: {lo:.1f}-{hi:.1f} tok/s est." if r["trunk_fits"]
-                     else "trunk does not fit")
+            where = f"experts paged at {bits:g} bits, {100 * r['gpu_frac']:.0f}% on GPU: {lo:.1f}-{hi:.1f} tok/s"
         else:
-            where = f"does not fit (needs <= {r['max_bits']:.2f} bits)"
-        lines.append(f"{r['id']:44s} {r['params'] / 1e9:8.1f}B {r['active'] / 1e9:8.1f}B  {r['format']:11s} "
-                     f"{where:34s} {r['support']} ({r['why']})")
+            where = f"does not fit (would need {r['max_bits']:.2f} bits/weight)"
+        lines.append(f"{r['id']:46s} {r['params'] / 1e9:8.1f}B {r['active'] / 1e9:8.1f}B  {r['format']:14s} "
+                     f"{where:44s} {r['support']} ({r['why']})")
     return "\n".join(lines)

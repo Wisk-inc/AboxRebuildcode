@@ -1,0 +1,35 @@
+{
+ "model.layers.0.mlp.experts.down_proj_blocks": {
+  "expert": 0,
+  "shape": [
+   2880,
+   2880
+  ],
+  "equal_to_transformers": true,
+  "std": 0.05466854199767113,
+  "absmax": 8.0,
+  "zeros": 0.1163199245929718
+ },
+ "model.layers.2.mlp.experts.down_proj_blocks": {
+  "expert": 7,
+  "shape": [
+   2880,
+   2880
+  ],
+  "equal_to_transformers": true,
+  "std": 0.0787133127450943,
+  "absmax": 12.0,
+  "zeros": 0.11856481432914734
+ },
+ "model.layers.9.mlp.experts.gate_up_proj_blocks": {
+  "expert": 31,
+  "shape": [
+   2880,
+   5760
+  ],
+  "equal_to_transformers": true,
+  "std": 0.021766532212495804,
+  "absmax": 1.5,
+  "zeros": 0.11821138113737106
+ }
+}

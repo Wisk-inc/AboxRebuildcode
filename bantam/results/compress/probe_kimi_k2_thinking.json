@@ -1,0 +1,80 @@
+{
+ "model.layers.1.mlp.experts.0.down_proj.weight": {
+  "stored_shape": [
+   7168,
+   2048
+  ],
+  "packed": [
+   7168,
+   256
+  ],
+  "scale": [
+   7168,
+   64
+  ],
+  "decoded": [
+   7168,
+   2048
+  ],
+  "levels_used": 15,
+  "code_min": -7,
+  "code_max": 7,
+  "most_common_code": 0,
+  "std": 0.02886788360774517,
+  "absmax": 1.3740234375,
+  "finite": true,
+  "group_absmax_over_scale": 7.0
+ },
+ "model.layers.30.mlp.experts.200.gate_proj.weight": {
+  "stored_shape": [
+   2048,
+   7168
+  ],
+  "packed": [
+   2048,
+   896
+  ],
+  "scale": [
+   2048,
+   224
+  ],
+  "decoded": [
+   2048,
+   7168
+  ],
+  "levels_used": 15,
+  "code_min": -7,
+  "code_max": 7,
+  "most_common_code": 0,
+  "std": 0.02679404616355896,
+  "absmax": 0.1435546875,
+  "finite": true,
+  "group_absmax_over_scale": 7.0
+ },
+ "model.layers.59.mlp.experts.383.up_proj.weight": {
+  "stored_shape": [
+   2048,
+   7168
+  ],
+  "packed": [
+   2048,
+   896
+  ],
+  "scale": [
+   2048,
+   224
+  ],
+  "decoded": [
+   2048,
+   7168
+  ],
+  "levels_used": 15,
+  "code_min": -7,
+  "code_max": 7,
+  "most_common_code": 0,
+  "std": 0.026829829439520836,
+  "absmax": 0.152099609375,
+  "finite": true,
+  "group_absmax_over_scale": 7.0
+ }
+}

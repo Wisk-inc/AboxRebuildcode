@@ -353,16 +353,37 @@ def is_conv1d(m):
                for c in type(m).__mro__)
 
 
+_ACTS_LINEAR = {}                              # nn.Linear subclass with its own forward -> bool
+
+
 def plain_forward(m):
-    """True when the module computes x @ W^T + b exactly as nn.Linear / Conv1D do. A
-    subclass with a forward of its own (DeepSeek-V4's grouped output projection, ...) is
-    quantized in place by _quantize_subclass and keeps that forward: wrappers that assume
-    the plain product (LoRA, the recovery step) must leave it alone."""
+    """True when the module computes x @ W^T + b as nn.Linear / Conv1D do. A subclass
+    with a forward of its own is tried once per class on a small random input: Falcon's
+    FalconLinear is the plain product written out and counts as plain; DeepSeek-V4's
+    grouped output projection is not. Such a layer is quantized in place by
+    _quantize_subclass and keeps its forward, and wrappers that assume the plain product
+    (LoRA, the recovery step) leave it alone."""
     if is_conv1d(m):
         return type(m).forward is next(c for c in type(m).__mro__ if c.__name__ == "Conv1D").forward
     if isinstance(m, QLinear):
         return True
-    return isinstance(m, nn.Linear) and type(m).forward is nn.Linear.forward
+    if not isinstance(m, nn.Linear):
+        return False
+    cls = type(m)
+    if cls.forward is nn.Linear.forward:
+        return True
+    if cls not in _ACTS_LINEAR:
+        try:
+            w = m.weight
+            if w.is_meta:
+                return False                       # no weights to try it with: assume it is special
+            x = torch.randn(2, 3, w.shape[1], dtype=w.dtype, device=w.device)
+            with torch.no_grad():
+                y, ref = m(x), F.linear(x, w, getattr(m, "bias", None))
+            _ACTS_LINEAR[cls] = y.shape == ref.shape and torch.allclose(y.float(), ref.float(), rtol=1e-3, atol=1e-5)
+        except Exception:                          # noqa: BLE001 - a forward that needs another input shape
+            _ACTS_LINEAR[cls] = False
+    return _ACTS_LINEAR[cls]
 
 
 class QBase:

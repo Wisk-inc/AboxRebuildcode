@@ -31,8 +31,7 @@ class RemoteCheckpoint:
         root = repo if revision is None else f"{repo}@{revision}"
         self.root = root
         if files is None:
-            files = sorted(f["name"] for f in self.fs.ls(root, detail=True)
-                           if f["name"].endswith(".safetensors"))
+            files = self._model_files(root)
         else:
             files = [f"{root}/{f}" for f in files]
         self.files = files
@@ -41,6 +40,21 @@ class RemoteCheckpoint:
         self._flat = None
         self._cache = {}
         self.requests = self.bytes_read = 0        # ranged requests made for tensor data
+
+    def _model_files(self, root):
+        """The shards of the model: those model.safetensors.index.json names when there is
+        one, else model.safetensors, else every .safetensors file. A repository may hold a
+        second copy of the weights in another layout (Mistral's consolidated.safetensors)."""
+        names = sorted(f["name"] for f in self.fs.ls(root, detail=True))
+        st = [n for n in names if n.endswith(".safetensors")]
+        index = f"{root}/model.safetensors.index.json"
+        if index in names:
+            with self.fs.open(index, "rb") as f:
+                listed = sorted(set(json.loads(f.read())["weight_map"].values()))
+            return [f"{root}/{n}" for n in listed]
+        if f"{root}/model.safetensors" in st:
+            return [f"{root}/model.safetensors"]
+        return st
 
     def header(self, path):
         """(parsed header, data offset) of one shard; cached."""

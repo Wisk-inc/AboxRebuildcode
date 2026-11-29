@@ -843,7 +843,33 @@ python -m pytest tests -q -m "not slow and not network and not gpu"   # what CI 
 ## 8. Compress a large model and plan where it runs (experimental)
 
 New in 0.4. The method, the measurements and the limits are in
-[METHOD.md §22](METHOD.md#22-compressing-large-models-bantam-quantize-bantam-fit-experimental).
+[METHOD.md §22](METHOD.md#22-compressing-large-models-bantam-quantize-fit-models-eval-experimental).
+
+### Choose a model
+
+```bash
+bantam models --vram_gb 96 --ram_gb 128        # every catalog model on your GPU
+bantam models --family deepseek --vram_gb 24
+bantam models --only fits --vram_gb 16
+```
+
+The table lists released models (DeepSeek, Kimi, Qwen, GLM, gpt-oss, MiniMax, Nemotron,
+Llama, Mistral, Gemma, Phi, Granite and others) with their exact parameter counts, what
+one token uses, the format the weights are released in, and what your GPU can do with
+each: hold it whole at some width, or page the routed experts of a mixture-of-experts
+model. The last column says how Bantam supports it:
+
+- `full`: you can run `bantam quantize` on it and then `chat`, `eval` and `finetune` on
+  the result. `checkpoint checked` means the released files' headers were matched
+  against the architecture tensor by tensor.
+- `plan only`: Bantam can count and plan it but not run it (it needs its repository's
+  own code, or its weights are in a format Bantam does not decode).
+
+A model that is not in the catalog: `bantam models --add org/name`, or
+`bantam fit --model org/name --check 1` for the details. Both read headers only.
+
+Nothing in that table has been run: Bantam's own measurements are on small models
+(METHOD §22.6). Start with a model that fits whole at 4 bits before you try paging.
 
 ### Quantize to 2, 3 or 4 bits
 
@@ -860,7 +886,7 @@ time and the peak RSS, and writes them to `qwen-3bit/bantam_compress.json`.
 Choosing the options:
 
 - `--bits 4` is the safe default; `--bits 3` costs quality on small models and less on
-  large ones; `--bits 2` is a baseline (see the limits in METHOD §22.8).
+  large ones; `--bits 2` is a baseline (see the limits in METHOD §22.9).
 - `--recover 60` trains each block's scales, codebook and norm gains against the float
   block for 60 steps after quantizing it. It adds nothing to the size and several times
   the run time.
@@ -870,8 +896,21 @@ Choosing the options:
   experts, where nearly all the weights are, at 2 bits and everything else at 4.
 - `--calib my_text.txt` calibrates on your own text (or a `.jsonl` with a `text` field).
   Use text like the text the model will see.
-- Many experts per layer: add `--expert_stats shared` to keep the calibration
-  statistics small.
+- `--remote 1` reads a hub model by ranged requests instead of downloading it: use it
+  when the checkpoint is larger than your disk. The output is the same.
+- A model already released in a low-bit format (DeepSeek's FP8 and FP4, gpt-oss's
+  MXFP4, llm-compressor's int4) is decoded as it is read: nothing to convert first.
+
+### Check what you got
+
+```bash
+bantam eval --model Qwen/Qwen2.5-0.5B qwen-4bit qwen-3bit     # perplexity, side by side
+bantam eval --model qwen-3bit --data my_domain.txt
+```
+
+`bantam eval` scores each model on the same text and prints the size of its weights in
+memory next to its perplexity, and the ratio to the first model's. Use your own text
+when you have some: WikiText-2 is only the default.
 
 ### Use the result
 
@@ -895,6 +934,8 @@ base: a way to win back quality on your own data.
 ```bash
 bantam quantize --model DIR_OR_ID --out moe-q --bits 4 --rules 'experts=3'
 bantam chat --model moe-q --expert_budget_gb 8          # at most 8 GiB of routed experts in memory
+bantam eval --model moe-q --expert_budget_gb 8          # same perplexity, plus the expert hit rate
+bantam finetune --model moe-q --expert_budget_gb 8 --dataset ... --out runs/moe
 ```
 
 With `--expert_budget_gb` the routed experts are read from the directory when a token is
@@ -904,14 +945,26 @@ experts that are already in memory when it is nearly indifferent: fewer reads, s
 different outputs. From Python, `model.expert_pager.summary()` gives the hit rate and the
 bytes read.
 
+Compressing such a model has the same problem one level down: a single block of a large
+mixture-of-experts model can itself exceed your RAM (one block of DeepSeek-V3 is 45 GiB
+as floats). `bantam quantize` then reads, quantizes and writes that block's experts one
+expert at a time (`--lazy_experts`, automatic above 1 GiB of experts per block), so the
+peak is one expert. It cannot be combined with `--recover`.
+
+Fine-tuning adapts the trunk (attention, shared layers); the routed experts stay
+frozen, as they do when you run LoRA on the float model.
+
 ### Plan before you download
 
 ```bash
 bantam fit --model moonshotai/Kimi-K3 --vram_gb 96 --ram_gb 128 --sweep
 bantam fit --model Qwen/Qwen2.5-72B-Instruct --bits 4.125
+bantam fit --model deepseek-ai/DeepSeek-V3 --check 1
 ```
 
 `bantam fit` reads only the checkpoint headers. It says whether the model fits at a
 given width, and for a mixture-of-experts model how much of it one token uses, how much
 a GPU and RAM cache can hold, and the speed that paging alone would allow under two
-stated assumptions. Treat the speed lines as a range, not a prediction.
+stated assumptions. Treat the speed lines as a range, not a prediction. `--check 1`
+also dry-runs Bantam's loader on those headers and tells you whether every parameter of
+the architecture would find its stored tensor, before you spend a day downloading.

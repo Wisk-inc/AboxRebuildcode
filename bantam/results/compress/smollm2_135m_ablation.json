@@ -1,0 +1,182 @@
+{
+ "meta": {
+  "model": "HuggingFaceTB/SmolLM2-135M",
+  "nsamples": 32,
+  "calib_seq": 256,
+  "seq": 512,
+  "eval_windows": 20,
+  "seed": 0,
+  "torch": "2.15.0+cpu",
+  "eval_tokens": 10220
+ },
+ "runs": {
+  "fp": {
+   "params": 134515008,
+   "ppl": 24.10789448184834,
+   "nll": 3.182539358717588,
+   "wall_s": 17.968825340270996
+  },
+  "nf4": {
+   "params": 134515008,
+   "bits_per_weight": 4.25,
+   "quantized_weights": 106168320,
+   "ppl": 30.08543226761306,
+   "nll": 3.404041076779599,
+   "wall_s": 15.273047924041748
+  },
+  "aware3": {
+   "params": 134515008,
+   "bits_per_weight": 3.156756365740741,
+   "quantized_weights": 106168320,
+   "spec": {
+    "bits": 3,
+    "method": "aware"
+   },
+   "mean_layer_err": 0.02415961459653168,
+   "quantize_s": 503.2319242954254,
+   "ppl": 59.704868448150236,
+   "nll": 4.089413565618885,
+   "wall_s": 514.9932978153229
+  },
+  "gptq3": {
+   "params": 134515008,
+   "bits_per_weight": 3.156756365740741,
+   "quantized_weights": 106168320,
+   "spec": {
+    "bits": 3
+   },
+   "mean_layer_err": 0.010639092709792655,
+   "quantize_s": 118.78275942802429,
+   "ppl": 38.07824365950716,
+   "nll": 3.639643086472603,
+   "wall_s": 131.8285572528839
+  },
+  "gptq3_gauss": {
+   "params": 134515008,
+   "bits_per_weight": 3.156756365740741,
+   "quantized_weights": 106168320,
+   "spec": {
+    "bits": 3,
+    "fit_cb": false
+   },
+   "mean_layer_err": 0.010474114012491632,
+   "quantize_s": 78.63581895828247,
+   "ppl": 49.770983175799884,
+   "nll": 3.9074321470615216,
+   "wall_s": 95.50750923156738
+  },
+  "gptq3_d10": {
+   "params": 134515008,
+   "bits_per_weight": 3.156756365740741,
+   "quantized_weights": 106168320,
+   "spec": {
+    "bits": 3,
+    "percdamp": 0.1
+   },
+   "mean_layer_err": 0.010854770984107979,
+   "quantize_s": 153.66826510429382,
+   "ppl": 39.60244527791177,
+   "nll": 3.678890865796233,
+   "wall_s": 164.58023166656494
+  },
+  "gptq3_b64": {
+   "params": 134515008,
+   "bits_per_weight": 3.250506365740741,
+   "quantized_weights": 106168320,
+   "spec": {
+    "bits": 3,
+    "block": 64
+   },
+   "mean_layer_err": 0.009613026670662895,
+   "quantize_s": 184.7288897037506,
+   "ppl": 36.420338332736826,
+   "nll": 3.595127364007461,
+   "wall_s": 195.8003830909729
+  },
+  "gptq3_d003": {
+   "params": 134515008,
+   "bits_per_weight": 3.156756365740741,
+   "quantized_weights": 106168320,
+   "spec": {
+    "bits": 3,
+    "percdamp": 0.003
+   },
+   "mean_layer_err": 0.010391476163131467,
+   "quantize_s": 129.34482288360596,
+   "ppl": 38.341776923806805,
+   "nll": 3.646540083017368,
+   "wall_s": 140.22837138175964
+  },
+  "gptq3_act": {
+   "params": 134515008,
+   "bits_per_weight": 3.156756365740741,
+   "quantized_weights": 106168320,
+   "spec": {
+    "bits": 3,
+    "order": "act"
+   },
+   "mean_layer_err": 0.010270675177110746,
+   "quantize_s": 151.54324531555176,
+   "ppl": 34.37055857216869,
+   "nll": 3.5372003424657534,
+   "wall_s": 162.19480538368225
+  },
+  "gptq3_rec": {
+   "params": 134515008,
+   "bits_per_weight": 3.156756365740741,
+   "quantized_weights": 106168320,
+   "spec": {
+    "bits": 3,
+    "recover": 60
+   },
+   "mean_layer_err": 0.01057005312310238,
+   "quantize_s": 694.7951376438141,
+   "ppl": 33.616825086154186,
+   "nll": 3.5150266882491437,
+   "wall_s": 706.2071170806885
+  },
+  "gptq3_act_rec": {
+   "params": 134515008,
+   "bits_per_weight": 3.156756365740741,
+   "quantized_weights": 106168320,
+   "spec": {
+    "bits": 3,
+    "order": "act",
+    "recover": 60
+   },
+   "mean_layer_err": 0.010243244329080217,
+   "quantize_s": 686.9735705852509,
+   "ppl": 33.67706644179605,
+   "nll": 3.5168170846838307,
+   "wall_s": 696.715404510498
+  },
+  "gptq3_r8": {
+   "params": 134515008,
+   "bits_per_weight": 3.5248119212962963,
+   "quantized_weights": 106168320,
+   "spec": {
+    "bits": 3,
+    "rank": 8
+   },
+   "mean_layer_err": 0.009501568643346421,
+   "quantize_s": 117.72739481925964,
+   "ppl": 34.242618074583795,
+   "nll": 3.5334710108090754,
+   "wall_s": 127.39272236824036
+  },
+  "gptq2_act": {
+   "params": 134515008,
+   "bits_per_weight": 2.157544849537037,
+   "quantized_weights": 106168320,
+   "spec": {
+    "bits": 2,
+    "order": "act"
+   },
+   "mean_layer_err": 0.03201965246801565,
+   "quantize_s": 96.40600156784058,
+   "ppl": 173.4383002194846,
+   "nll": 5.155821917808219,
+   "wall_s": 105.43737888336182
+  }
+ }
+}

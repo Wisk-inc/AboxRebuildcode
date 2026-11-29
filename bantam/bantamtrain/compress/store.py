@@ -90,6 +90,7 @@ class _Source:
         meta = model.state_dict()
         self.shapes = {k: tuple(v.shape) for k, v in meta.items()}
         self.mapping, self.target, self.ren, self.conv = [], {}, [], []
+        self.fanout = {}                               # source key -> every parameter it fills
         # MXFP4-packed weights (compressed-tensors "mxfp4-pack-quantized", e.g. Kimi K3's
         # routed experts) are read as the float weights they encode
         self.packed = {k[:-len("_packed")]: (k, k[:-len("_packed")] + "_scale") for k, v in ck.where.items()
@@ -137,10 +138,17 @@ class _Source:
             conv = [m for m in self.mapping if isinstance(m, WeightConverter)]
             self.ren, self.conv = ren, conv
             for k in keys:
-                rk, _ = rename_source_key(k, ren, conv, self.prefix, meta)
+                rk, pat = rename_source_key(k, ren, conv, self.prefix, meta)
                 if rk not in meta and k in meta:
-                    rk, _ = rename_source_key(k, [], [], self.prefix, meta)
+                    rk, pat = rename_source_key(k, [], [], self.prefix, meta)
                 self.target[k] = rk
+                if pat is not None:                    # a converter that splits one stored tensor
+                    c = next((c for c in conv if pat in c.source_patterns and len(c.target_patterns) > 1), None)
+                    first = c.target_patterns[0].replace("\\", "") if c is not None else None
+                    if first and first in rk:
+                        names = [rk.replace(first, t.replace("\\", "")) for t in c.target_patterns]
+                        if all(n in meta for n in names):
+                            self.fanout[k] = names
             self.hf = True
         except ImportError:                       # older transformers: names match directly
             self.hf = False
@@ -230,6 +238,8 @@ class _Source:
             if len(keys) != 1 or tuple(self.ck.where[key][2]) != shape or self._stored(key) != (key,):
                 raise NotImplementedError(f"{tname}: stacked experts in a packed format")
             return (lambda e: self.ck.tensor(key, index=e).to(self.dtype)), (lambda e: ())
+        if len(conv.target_patterns) > 1:
+            raise NotImplementedError(f"{tname}: its converter fills several parameters at once")
         by_pat = {}
         for k in keys:
             by_pat.setdefault(pats[k], []).append(k)
@@ -410,8 +420,15 @@ def check_source(src, dtype=torch.float32, **hub_kw):
     for name in state:
         groups.setdefault(id(live.get(name, state[name])), []).append(name)
     missing, mismatched, params = [], [], 0
+    fan = {names[0]: names for names in source.fanout.values()}       # one stored tensor, split
+    split = {n for names in fan.values() for n in names[1:]}
     for names in groups.values():
+        if all(n in split for n in names):
+            continue                                   # counted with the first parameter of its split
         want = _numel(source.shapes[names[0]])
+        head = next((n for n in names if n in fan), None)
+        if head is not None:
+            want = sum(_numel(source.shapes[n]) for n in fan[head])
         have = [got[n] for n in names if n in got]
         if state[names[0]].is_floating_point() or have:
             params += want
@@ -700,6 +717,10 @@ def load_compressed(path, dtype=torch.float32, device=None, expert_budget=None, 
         model.generation_config = GenerationConfig.from_pretrained(path)
     except Exception:
         pass
+    if next(model.parameters(), None) is None:
+        # every tensor is quantized (an architecture without learnable norms): transformers
+        # reads the model's dtype and device off its first parameter
+        model.register_parameter("bantam_dtype", nn.Parameter(torch.empty(0, dtype=dtype), requires_grad=False))
     model.compress_manifest = man
     model.eval()
     if device is not None and pager is None:
