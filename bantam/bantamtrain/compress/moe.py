@@ -221,49 +221,64 @@ class QExperts(nn.Module):
 class Pager:
     """LRU cache of expert codes under a byte budget.
 
-    register(uid, modules, load): modules are the QLinear layers of one expert, load()
-    returns {buffer name: tensor} for them (read from disk). touch(uid) makes the expert
-    resident, evicting the least recently used ones beyond the budget. Counters in
-    .stats: touches, hits, misses, bytes_read, evictions, tokens (routed tokens served)."""
+    register(uid, modules, load): uid = (layer, expert); modules are the QLinear layers of
+    one expert, load() returns {buffer name: tensor} for them (read from disk). touch(uid)
+    makes the expert resident and evicts the least recently used experts OF THE SAME LAYER
+    beyond that layer's share of the budget (budget / number of layers). A layer's experts
+    are used once per forward pass, one layer after the other, so a queue shared by all
+    layers would let the last layers push out everything the first layers need next.
+    Counters in .stats: touches, hits, misses, bytes_read, evictions, tokens."""
 
     def __init__(self, budget_bytes, device="cpu"):
         self.budget, self.device = int(budget_bytes), device
         self.units = {}                       # uid -> (modules, nbytes, load)
-        self.lru = collections.OrderedDict()  # resident uids, least recent first
-        self.used = 0
+        self.lru = collections.defaultdict(collections.OrderedDict)   # layer -> resident uids
+        self.used = collections.Counter()     # layer -> resident bytes
         self.stats = collections.Counter()
-        self.by_layer = collections.defaultdict(set)
+        self.dense = set()
         self.trace = None                     # optional list of touched uids (experiments)
 
-    def register(self, uid, modules, nbytes, load, resident=False):
+    def register(self, uid, modules, nbytes, load, dense=False):
+        """dense: keep a dequantized copy of the unit's weights while it is resident."""
         self.units[uid] = (modules, int(nbytes), load)
-        if resident:
-            self.lru[uid] = True
-            self.used += int(nbytes)
-            self.by_layer[uid[0]].add(uid[1])
+        self.lru[uid[0]]                       # the layer exists (for the per-layer share)
+        if dense:
+            self.dense.add(uid)
+
+    @property
+    def layer_budget(self):
+        return self.budget / max(len(self.lru), 1)
+
+    @property
+    def resident_bytes(self):
+        return sum(self.used.values())
+
+    def is_resident(self, uid):
+        return uid in self.lru[uid[0]]
 
     def resident_mask(self, layer, n):
         m = torch.zeros(n, dtype=torch.bool)
-        ids = list(self.by_layer.get(layer, ()))
+        ids = [u[1] for u in self.lru.get(layer, ())]
         if ids:
             m[ids] = True
         return m
 
-    def _evict(self, keep):
-        while self.used > self.budget and len(self.lru) > 1:
-            uid = next(iter(self.lru))
+    def _evict(self, layer, keep):
+        q = self.lru[layer]
+        while self.used[layer] > self.layer_budget and len(q) > 1:
+            uid = next(iter(q))
             if uid == keep:
-                self.lru.move_to_end(uid)
+                q.move_to_end(uid)
                 continue
-            self.lru.pop(uid)
+            q.pop(uid)
             modules, nbytes, _ = self.units[uid]
             for m in modules.values():
+                m._dense = None
                 for name in ("q", "s", "lr_a", "lr_b"):
                     t = m._buffers.get(name)
                     if t is not None and not t.is_meta:
                         m._buffers[name] = torch.empty(t.shape, dtype=t.dtype, device="meta")
-            self.used -= nbytes
-            self.by_layer[uid[0]].discard(uid[1])
+            self.used[layer] -= nbytes
             self.stats["evictions"] += 1
 
     def touch(self, uid, tokens=0):
@@ -271,8 +286,9 @@ class Pager:
         self.stats["tokens"] += tokens
         if self.trace is not None:
             self.trace.append(uid)
-        if uid in self.lru:
-            self.lru.move_to_end(uid)
+        q = self.lru[uid[0]]
+        if uid in q:
+            q.move_to_end(uid)
             self.stats["hits"] += 1
             return True
         modules, nbytes, load = self.units[uid]
@@ -280,19 +296,21 @@ class Pager:
         for key, t in tensors.items():
             mname, bname = key.rsplit(".", 1)
             modules[mname]._buffers[bname] = t.to(self.device)
-        self.lru[uid] = True
-        self.used += nbytes
-        self.by_layer[uid[0]].add(uid[1])
+        if uid in self.dense:
+            for m in modules.values():
+                m.set_dense(True)
+        q[uid] = True
+        self.used[uid[0]] += nbytes
         self.stats["misses"] += 1
         self.stats["bytes_read"] += nbytes
-        self._evict(uid)
+        self._evict(uid[0], uid)
         return False
 
     def summary(self):
-        s = dict(self.stats)
-        t = max(s.get("touches", 0), 1)
-        s.update(hit_rate=s.get("hits", 0) / t, resident_bytes=self.used, budget_bytes=self.budget,
-                 resident_experts=len(self.lru), experts=len(self.units))
+        s = {k: self.stats.get(k, 0) for k in ("touches", "hits", "misses", "bytes_read", "evictions", "tokens")}
+        s.update(hit_rate=s["hits"] / max(s["touches"], 1), resident_bytes=self.resident_bytes,
+                 budget_bytes=self.budget, resident_experts=sum(len(q) for q in self.lru.values()),
+                 experts=len(self.units), layers=len(self.lru))
         return s
 
 
@@ -309,6 +327,15 @@ def _weights_for(router, logits, idx):
         return torch.softmax(logits.gather(1, idx), dim=-1)
     p = torch.softmax(logits.float(), dim=-1).gather(1, idx)   # Mixtral / Qwen / OLMoE
     return p / p.sum(-1, keepdim=True)
+
+
+def router_attr(parent):
+    """Name of the router child of an MoE block (`gate`, `router`, ...), or None."""
+    for name, child in parent.named_children():
+        cls = type(child).__name__.lower()
+        if "router" in cls or "gating" in cls:
+            return name
+    return None
 
 
 class CacheAwareRouter(nn.Module):

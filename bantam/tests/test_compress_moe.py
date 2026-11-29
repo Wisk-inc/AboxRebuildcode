@@ -64,19 +64,22 @@ def test_paged_model_is_bit_identical(cdir, frac):
     total = expert_bytes(full)
     m = S.load_compressed(cdir, expert_budget=int(frac * total))
     pg = m.expert_pager
-    assert pg.used == 0 and len(pg.units) == 18            # nothing is read before it is routed to
+    assert pg.resident_bytes == 0 and len(pg.units) == 18  # nothing is read before it is routed to
     assert torch.equal(m(input_ids=x).logits, want)
     st = pg.summary()
-    assert st["misses"] == st["touches"] - st.get("hits", 0) and st["bytes_read"] > 0
-    assert pg.used <= max(pg.budget, max(u[1] for u in pg.units.values()))
-    assert pg.used == sum(pg.units[u][1] for u in pg.lru)
+    unit = next(iter(pg.units.values()))[1]
+    assert st["misses"] == st["touches"] - st["hits"] and st["bytes_read"] > 0 and st["layers"] == 3
+    assert all(pg.used[lay] <= max(pg.layer_budget, unit) for lay in pg.lru)   # per-layer share
+    assert pg.resident_bytes == sum(pg.units[u][1] for q in pg.lru.values() for u in q)
     assert torch.equal(m(input_ids=x).logits, want)        # again: reloads what was evicted
     if frac >= 1.0:
-        assert st.get("evictions", 0) == 0 and pg.summary()["hits"] > 0
+        assert st["evictions"] == 0 and pg.summary()["hits"] > 0
     else:
         assert st["evictions"] > 0
-        gone = [u for u in pg.units if u not in pg.lru]
+        gone = [u for u in pg.units if not pg.is_resident(u)]
         assert gone and all(pg.units[u][0]["gate_up"].q.is_meta for u in gone)
+        assert all(len(q) >= 1 for q in pg.lru.values())   # every layer keeps its recent experts
+        assert pg.summary()["hits"] > 0                    # ... so the second pass finds some
 
 
 def test_incremental_decoding_hits_the_cache(cdir):
@@ -286,3 +289,65 @@ def test_mxfp4_packed_checkpoints_are_read_as_their_weights(tmp_path, batches):
     d = plan.describe(str(tmp_path / "packed"))
     assert d["routed_stored_bits"] == pytest.approx(4.25) and d["experts_per_layer"] == 4
     assert d["expert_params"] == 3 * 64 * 96
+
+
+def test_dense_copies_do_not_change_the_outputs(cdir):
+    x = torch.randint(0, V, (2, 20), generator=torch.Generator().manual_seed(6))
+    want = S.load_compressed(cdir)(input_ids=x).logits
+    for dense in ("trunk", "all"):
+        m = S.load_compressed(cdir, dense=dense)
+        assert torch.allclose(m(input_ids=x).logits, want, atol=1e-5)
+    total = expert_bytes(S.load_compressed(cdir))
+    m = S.load_compressed(cdir, expert_budget=total // 3, dense="all")
+    assert torch.allclose(m(input_ids=x).logits, want, atol=1e-5)
+    pg = m.expert_pager
+    gone = [u for u in pg.units if not pg.is_resident(u)]
+    assert gone and all(pg.units[u][0]["down"]._dense is None for u in gone)     # dropped with the codes
+    assert all(pg.units[u][0]["down"]._dense is not None for u in pg.units if pg.is_resident(u))
+    lin = Q.QLinear(torch.nn.Linear(64, 8), "c3", 64)
+    y = lin(torch.ones(2, 64))
+    lin.set_dense(True)
+    assert torch.allclose(lin(torch.ones(2, 64)), y, atol=1e-6) and "_dense" not in lin.state_dict()
+    lin.set_dense(False)
+    assert lin._dense is None
+
+
+@pytest.mark.parametrize("family", ["granitemoe", "qwen2_moe", "deepseek_v3"])
+def test_other_moe_families_compress_page_and_route(family, tmp_path, batches):
+    """The shared Experts layout: Granite (softmax over the chosen logits), Qwen-MoE
+    (shared expert), DeepSeek-V3 (sigmoid scores, shared experts)."""
+    import transformers as T
+    torch.manual_seed(0)
+    common = dict(vocab_size=V, hidden_size=64, num_hidden_layers=2, num_attention_heads=4,
+                  max_position_embeddings=64)
+    if family == "granitemoe":
+        m = T.GraniteMoeForCausalLM(T.GraniteMoeConfig(
+            intermediate_size=48, num_key_value_heads=2, num_local_experts=6, num_experts_per_tok=2, **common))
+    elif family == "qwen2_moe":
+        m = T.Qwen2MoeForCausalLM(T.Qwen2MoeConfig(
+            intermediate_size=96, num_key_value_heads=2, num_experts=6, num_experts_per_tok=2,
+            moe_intermediate_size=48, shared_expert_intermediate_size=64, decoder_sparse_step=1, **common))
+    else:
+        m = T.DeepseekV3ForCausalLM(T.DeepseekV3Config(
+            intermediate_size=96, moe_intermediate_size=48, num_key_value_heads=4, n_shared_experts=1,
+            n_routed_experts=8, num_experts_per_tok=2, n_group=2, topk_group=1, first_k_dense_replace=0,
+            kv_lora_rank=16, q_lora_rank=32, qk_rope_head_dim=8, v_head_dim=16, qk_nope_head_dim=8,
+            **common))
+    m.eval().save_pretrained(tmp_path / "src")
+    out = str(tmp_path / "out")
+    man = S.stream_compress(str(tmp_path / "src"), out, P.Spec(bits=4, min_numel=1024), batches,
+                            log=None, embed_bits=None)
+    assert any(".items." in n for n in man["modules"])
+    x = torch.randint(0, V, (2, 16), generator=torch.Generator().manual_seed(7))
+    full = S.load_compressed(out)
+    want = full(input_ids=x).logits
+    ref = m(input_ids=x).logits
+    assert float((want - ref).norm() / ref.norm()) < 0.6
+    paged = S.load_compressed(out, expert_budget=expert_bytes(full) // 3)
+    assert torch.equal(paged(input_ids=x).logits, want)
+    biased = S.load_compressed(out, expert_budget=expert_bytes(full) // 3, cache_bias=30.0)
+    routers = [r for r in biased.modules() if isinstance(r, moe.CacheAwareRouter)]
+    assert len(routers) == len([q for q in biased.modules() if isinstance(q, moe.QExperts)]) > 0
+    biased(input_ids=x[:, :8])
+    y = biased(input_ids=x).logits
+    assert torch.isfinite(y).all() and biased.expert_pager.summary()["hits"] > 0

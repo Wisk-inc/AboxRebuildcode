@@ -436,8 +436,17 @@ class QBase:
             return self.cols
         return self.q.shape[1] * (2 if self.bits != 8 else self.q.shape[2]) - self.pad
 
+    def set_dense(self, on=True, dtype=None):
+        """Keep (on) or drop a dequantized copy of the weight. The forward then skips the
+        per-call dequantization: much faster on a CPU, at the float weight's memory.
+        For inference; the codes stay the stored truth."""
+        self._dense = self.dequantize(dtype or self.dtype) if on else None
+
     def matmul(self, x):
         """x @ W^T (no bias) without keeping W alive for backward."""
+        d = getattr(self, "_dense", None)
+        if d is not None:
+            return F.linear(x.to(d.dtype), d)
         y = _QMatmul.apply(x, self.q, self.s, self.cb,
                            (self.pad, self.bits, self.block, self._n_in()))
         if self.lr_a is not None:              # low-rank correction, computed in y's dtype
@@ -460,6 +469,8 @@ class QBase:
             pass
         keep = {k: self._buffers[k] for k in ("s", "cb", "lr_a", "lr_b")
                 if self._buffers.get(k) is not None}
+        if getattr(self, "_dense", None) is not None:
+            self._dense = fn(self._dense)
         super()._apply(fn, recurse)
         for k, t in keep.items():              # scales / codebook keep their dtype
             if self._buffers[k].dtype != t.dtype:

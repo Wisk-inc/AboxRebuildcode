@@ -103,7 +103,7 @@ def main(argv=None):
         del fm
         save()
         print("float:", res["runs"]["float"], flush=True)
-    full = load_compressed(cdir)
+    full = load_compressed(cdir, dense="trunk")
     expert_bytes = sum(ex.nbytes() for m in full.modules() if hasattr(m, "items") and hasattr(m, "pager")
                        for ex in m.items)
     n_experts = sum(len(m.items) for m in full.modules() if hasattr(m, "items") and hasattr(m, "pager"))
@@ -118,7 +118,7 @@ def main(argv=None):
     def run(key, frac, bias):
         if key in res["runs"]:
             return
-        m = load_compressed(cdir, expert_budget=int(frac * expert_bytes), cache_bias=bias)
+        m = load_compressed(cdir, expert_budget=int(frac * expert_bytes), cache_bias=bias, dense="all")
         t0 = time.time()
         nll = sum(stream_nll(m, r) for r in rows)
         cnt = sum(len(r) - 1 for r in rows)

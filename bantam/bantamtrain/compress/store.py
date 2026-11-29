@@ -267,16 +267,18 @@ def is_compressed(path):
 
 @torch.no_grad()
 def load_compressed(path, dtype=torch.float32, device=None, expert_budget=None, cache_bias=0.0,
-                    **model_kw):
+                    dense=None, **model_kw):
     """The model stored by stream_compress / save_compressed: a Hugging Face causal LM whose
     quantized layers are bantamtrain.qweights modules. Peak memory is the compressed size.
 
     expert_budget (bytes): for a mixture-of-experts model, keep at most this many bytes of
     routed experts in memory and read the others from the directory when a token is routed
     to them (moe.Pager, reachable as model.expert_pager). cache_bias > 0 adds
-    moe.CacheAwareRouter with that logit bonus for experts already in memory."""
+    moe.CacheAwareRouter with that logit bonus for experts already in memory.
+    dense: "trunk" or "all" keeps a dequantized copy of those layers (of the resident
+    experts, with paging): faster on a CPU, at float memory for the copies."""
     from transformers import AutoConfig, AutoModelForCausalLM
-    from .moe import CacheAwareRouter, Pager, QExperts
+    from .moe import CacheAwareRouter, Pager, QExperts, router_attr
     man = json.load(open(os.path.join(path, MANIFEST)))
     if man["format"] > FORMAT:
         raise ValueError(f"{path}: compressed format {man['format']} is newer than this build")
@@ -341,11 +343,14 @@ def load_compressed(path, dtype=torch.float32, device=None, expert_budget=None, 
                 nbytes = sum(ck.where[k][4] - ck.where[k][3] for k in big)
                 pre = f"{ename}.items.{e}."
                 pager.register((li, e), {"gate_up": ex.gate_up, "down": ex.down}, nbytes,
-                               lambda big=big, pre=pre: {k[len(pre):]: ck.tensor(k) for k in big})
+                               lambda big=big, pre=pre: {k[len(pre):]: ck.tensor(k) for k in big},
+                               dense=dense == "all")
             if cache_bias > 0:
                 parent = named[ename.rsplit(".", 1)[0]]
-                if hasattr(parent, "gate"):
-                    parent.gate = CacheAwareRouter(parent.gate, qe, cache_bias)
+                attr = router_attr(parent)
+                if attr is None:
+                    raise ValueError(f"{ename}: no router found next to the experts for cache_bias")
+                setattr(parent, attr, CacheAwareRouter(getattr(parent, attr), qe, cache_bias))
         model.expert_pager = pager
     if hasattr(model, "tie_weights"):
         model.tie_weights()
@@ -359,7 +364,14 @@ def load_compressed(path, dtype=torch.float32, device=None, expert_budget=None, 
         pass
     model.compress_manifest = man
     model.eval()
-    return model.to(device) if (device is not None and pager is None) else model
+    if device is not None and pager is None:
+        model = model.to(device)
+    if dense in ("trunk", "all"):
+        in_experts = {id(q) for qe in experts.values() for ex in qe.items for q in (ex.gate_up, ex.down)}
+        for m in model.modules():
+            if isinstance(m, Q.QLinear) and (id(m) not in in_experts or (dense == "all" and pager is None)):
+                m.set_dense(True)
+    return model
 
 
 def save_compressed(model, state, out_dir, spec, source="", embed_bits=None):
