@@ -4,7 +4,7 @@ Opt-in (`bantam pretrain --mlp_chunk N`, `bantam finetune --mlp_chunk N`,
 `bantamtrain.minichunk.enable_mlp_chunk`). Each MLP runs over N tokens at a time under
 checkpoint, so its hidden is never kept for the whole micro-batch. CPU only, 1 thread,
 PyTorch 2.15, transformers 5.24, on a shared 4-core machine. Method and caveats:
-[docs/METHOD.md §16](../../docs/METHOD.md#16-mini-sequence-mlp).
+[docs/METHOD.md §18](../../docs/METHOD.md#18-mini-sequence-mlp).
 
 Files: `minichunk_mc1024_s0.json` (protocol run), `minichunk_memory_zoom.json`,
 `minichunk_memory_smollm2.json`, `minichunk_memory_smollm2_ce128.json` (peak memory vs

@@ -4,7 +4,7 @@ The tensors autograd saves for backward inside the MLPs and at the attention-pro
 inputs are kept in 8 or 4 bits: blocks of 64, a bf16 min and step per block, through
 `saved_tensors_hooks` (`bantamtrain/actmem.py`). The forward pass is exact; the gradient
 is approximate. Everything below ran on CPU (PyTorch 2.15, 1 thread, the shared 4-core
-machine). Method and caveats: [docs/METHOD.md §16](../../docs/METHOD.md). Commands and
+machine). Method and caveats: [docs/METHOD.md §17](../../docs/METHOD.md). Commands and
 versions are in the JSON files.
 
 ## Saved activations: bytes per token per layer / d_model (`actmem_bytes.json`)

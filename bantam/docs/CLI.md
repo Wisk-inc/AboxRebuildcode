@@ -147,7 +147,7 @@ k=2 only, with a larger batch while zoomed (`--zoom 2:0.5,1:0.5 --batch_scale_k 
 worse than the baseline; with `--batch_scale_k 1` the original k=4 schedule only
 matched it (1 seed). Numbers and conditions are in [../RESULTS.md](../RESULTS.md).
 
-**Sequence-length warm-up** (experimental; [METHOD.md §16](METHOD.md#16-sequence-length-warm-up-experimental))
+**Sequence-length warm-up** (experimental; [METHOD.md §19](METHOD.md#19-sequence-length-warm-up-experimental))
 
 | flag | default | meaning |
 |---|---|---|
@@ -162,8 +162,8 @@ the FLOPs per token, so most of the gain is not from the extra tokens. It is not
 
 | flag | default | meaning |
 |---|---|---|
-| `--tokdrop KEEP[:END[:GRAIN]]` | `''` | random layerwise token dropping (random-LTD, Yao et al. 2022): in training, every block but the first and the last runs on a random, sorted KEEP fraction of the positions of each sequence (original RoPE positions, causal), drawn per block, sequence and step; the others skip the block. The fraction rises linearly to 1 at budget fraction END (default 0.7) and is rounded to multiples of GRAIN positions (default 16). The budget charges only the kept positions, so the run takes more steps. Eval and the saved model are a plain transformer. `0.0625:0.7` is random-LTD's GPT schedule. See [METHOD.md §16](METHOD.md#16-random-layerwise-token-dropping---tokdrop-experimental) |
-**Progressive depth growth** (experimental; [METHOD.md §16](METHOD.md#16-progressive-depth-growth-experimental))
+| `--tokdrop KEEP[:END[:GRAIN]]` | `''` | random layerwise token dropping (random-LTD, Yao et al. 2022): in training, every block but the first and the last runs on a random, sorted KEEP fraction of the positions of each sequence (original RoPE positions, causal), drawn per block, sequence and step; the others skip the block. The fraction rises linearly to 1 at budget fraction END (default 0.7) and is rounded to multiples of GRAIN positions (default 16). The budget charges only the kept positions, so the run takes more steps. Eval and the saved model are a plain transformer. `0.0625:0.7` is random-LTD's GPT schedule. See [METHOD.md §20](METHOD.md#20-random-layerwise-token-dropping---tokdrop-experimental) |
+**Progressive depth growth** (experimental; [METHOD.md §21](METHOD.md#21-progressive-depth-growth-experimental))
 
 | flag | default | meaning |
 |---|---|---|
@@ -196,11 +196,11 @@ transfer to Muon runs.
 | `--batch` | 16 | sequences per step (per process) |
 | `--accum` | 1 | gradient accumulation steps |
 | `--grad_ckpt` | 0 | 1: activation checkpointing per block |
-| `--act_bits` | 0 | 8 or 4: keep the activations saved for backward inside the MLPs and at the attention-projection inputs in 8 / 4 bits (blockwise, `bantamtrain.actmem`); the forward pass and the loss are exact, the gradient is approximate. 0 = off. Not with `--grad_ckpt` or `--compile`. See [METHOD.md §16](METHOD.md#16-compressed-saved-activations---act_bits) |
+| `--act_bits` | 0 | 8 or 4: keep the activations saved for backward inside the MLPs and at the attention-projection inputs in 8 / 4 bits (blockwise, `bantamtrain.actmem`); the forward pass and the loss are exact, the gradient is approximate. 0 = off. Not with `--grad_ckpt` or `--compile`. See [METHOD.md §17](METHOD.md#17-compressed-saved-activations---act_bits) |
 | `--act_offload` | 0 | 1: keep those saved activations in pinned CPU memory until backward (CUDA only, untested; does nothing on CPU). With `--act_bits 0` they are offloaded uncompressed |
 | `--act_scope` | mlp_attn | what `--act_bits` / `--act_offload` cover: `mlp_attn` (the MLPs and the attention-projection inputs) or `block` (experimental: whole blocks, so the norms' saved inputs too; the attention kernel's tensors stay exact) |
 | `--ce_chunk N` | 0 | chunked cross-entropy: compute the loss over N positions at a time and recompute their logits in backward, so the full (batch, seq, vocab) logits are never built (for example 2048; 0 = off). Same loss up to fp32 summation order; one extra head matmul in backward (counted in `model_flops_exact`, not in the budget). `--out_mode bag` at k > 1 is not chunked |
-| `--mlp_chunk N` | 0 | mini-sequence MLP: each block's MLP (pre-MLP norm, fc, activation, fc_out) runs over N tokens of the micro-batch at a time and is recomputed in backward, so its 4d-wide hidden is never kept for the whole micro-batch (for example 1024; 0 = off). Saved activations per layer halve (fp32: 80 -> 40 bytes per token per d); same loss up to fp32 summation order; +8 d^2 FLOPs per token and layer (counted in `model_flops_exact`, not in the budget). See [METHOD.md §16](METHOD.md#16-mini-sequence-mlp) |
+| `--mlp_chunk N` | 0 | mini-sequence MLP: each block's MLP (pre-MLP norm, fc, activation, fc_out) runs over N tokens of the micro-batch at a time and is recomputed in backward, so its 4d-wide hidden is never kept for the whole micro-batch (for example 1024; 0 = off). Saved activations per layer halve (fp32: 80 -> 40 bytes per token per d); same loss up to fp32 summation order; +8 d^2 FLOPs per token and layer (counted in `model_flops_exact`, not in the budget). See [METHOD.md §18](METHOD.md#18-mini-sequence-mlp) |
 | `--auto_batch` | off | GPU only: split `batch x accum` into the largest micro-batch that fits, keeping the effective batch, schedule and data order. On CPU it prints a note and does nothing |
 | `--fused_step` | 0 | 1 (experimental): each parameter is updated by its optimizer inside backward as soon as its gradient is complete, and the gradient is freed, so the gradients of all parameters never exist at once ([METHOD.md §16](METHOD.md#16-optimizer-step-inside-backward---fused_step)). Single process only (refused under `torchrun`), no fp16 GradScaler. With `--accum` > 1 the update is the same but nothing is saved. `--auto_batch` still probes with the normal step |
 | `--fused_clip` | `param` | clipping (max norm 1.0) with `--fused_step`: `param` clips each parameter's gradient to norm 1 (the same as the default global clip on every step where the global norm is <= 1; otherwise weaker); `global` is exact global clipping with a second backward per step, charged to the budget as 2/3 of the step's model FLOPs; `none` |

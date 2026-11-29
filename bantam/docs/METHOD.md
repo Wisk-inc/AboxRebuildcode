@@ -1739,7 +1739,7 @@ large next to its batch); nothing at the small-model protocol settings.
 
 ---
 
-## 16. Compressed saved activations (`--act_bits`)
+## 17. Compressed saved activations (`--act_bits`)
 
 Besides weights, gradients and optimizer state, training memory holds the tensors
 autograd saves for backward. They grow with batch × sequence length and dominate at long
@@ -1917,7 +1917,7 @@ Prior art not implemented here:
 
 ---
 
-## 16. Mini-sequence MLP
+## 18. Mini-sequence MLP
 
 `--mlp_chunk N` (pretrain and finetune; off by default) is the MLP half of Mini-Sequence
 Transformer ([MsT, Luo et al. 2024](https://arxiv.org/abs/2407.15892)); the LM-head half
@@ -2050,7 +2050,7 @@ the head half on GPUs and computes its gradients during the forward instead of r
 
 ---
 
-## 16. Sequence-length warm-up (experimental)
+## 19. Sequence-length warm-up (experimental)
 
 `bantam pretrain --seq_warmup SPEC` (`bantamtrain/seqwarm.py`; off by default) trains on
 short windows first and grows the length to `--seq`. This is sequence-length warm-up
@@ -2074,7 +2074,7 @@ constant; their wall-clock gains come mostly from cheaper attention at long cont
 (Dataset Decomposition: 8K context, "significant only when the target sequence length is
 long enough").
 
-### 16.1 How it works
+### 19.1 How it works
 
 - **Schedule.** `START:FRAC` ramps the length linearly from START to `--seq` over the
   first FRAC of the FLOP budget (Li et al.'s pacing), rounded down to a multiple of 8 as
@@ -2103,7 +2103,7 @@ long enough").
   breakpoints), `seq_warmup_by_length` (steps, tokens and FLOPs at each length) and a
   `seq` field in `train[]`.
 
-### 16.2 What it costs
+### 19.2 What it costs
 
 `experiments/seqwarm_bench.py` (main config, 4,096 tokens per step, Muon, 1 thread on the
 shared machine, 5 interleaved rounds of 4 steps; `results/upgrades04/seqwarm_bench.json`):
@@ -2124,7 +2124,7 @@ baseline's 450 steps, because full n x n attention shrinks more than the charged
 half; uncharged Muon
 FLOPs grow by 3 steps (0.7%).
 
-### 16.3 Measured
+### 19.3 Measured
 
 Protocol and compute-to-match as in §1.8 (TinyStories tok4k, 5.8M ZoomGPT, seq 256, batch 16, Muon LR 1.6e-2,
 6.8e13 model FLOPs, final loss on the first 2,048 validation windows). One schedule was
@@ -2163,7 +2163,7 @@ batches or LRs (Li et al.'s main claim), AdamW, and the weather model.
 
 ---
 
-## 16. Random layerwise token dropping (`--tokdrop`, experimental)
+## 20. Random layerwise token dropping (`--tokdrop`, experimental)
 
 Off by default. `bantam pretrain --tokdrop KEEP[:END[:GRAIN]]` follows random-LTD
 ([Yao et al. 2022](https://arxiv.org/abs/2211.11586)), adapted to a RoPE decoder and a
@@ -2297,7 +2297,7 @@ stacked runs; models above 5.8M parameters, longer contexts, GPUs, and `--compil
 
 ---
 
-## 16. Progressive depth growth (experimental)
+## 21. Progressive depth growth (experimental)
 
 `bantam pretrain --grow 3:0.25,6:0.75` trains only blocks 0-2 for the first 25% of
 the FLOP budget, then copies them into blocks 3-5 and trains all six for the rest.
@@ -2307,7 +2307,7 @@ and the progressive stacking of [Gong et al. 2019](https://proceedings.mlr.press
 It is off by default. The code is `bantamtrain/grow.py`, a `depth` attribute on
 `ZoomGPT` and a few lines in `cli/pretrain.py`.
 
-### 16.1 How it works
+### 21.1 How it works
 
 - **One model, a running depth.** The model is built at full depth from the start.
   `ZoomGPT.depth` is how many blocks `forward()` and `generate()` run, and
@@ -2363,7 +2363,7 @@ It is off by default. The code is `bantamtrain/grow.py`, a `depth` attribute on
   the idle blocks at their initial values. The eval entry's `depth` says how many
   blocks to run.
 
-### 16.2 What it costs
+### 21.2 What it costs
 
 - **FLOPs.** On the main config a 3-block step costs 0.585x a 6-block step
   (8.86e10 vs 1.51e11 FLOPs). It is not 0.5x because the tied head (17% of a
@@ -2379,9 +2379,9 @@ It is off by default. The code is `bantamtrain/grow.py`, a `depth` attribute on
 - **Wall time** (1 thread, shared machine). In the two `--grow 3:0.25,6:0.75`
   runs, 3-block steps took 1.24 s and 6-block steps 2.14-2.15 s (sd ≤ 0.05 s over
   25-step windows), a ratio of 0.58 that tracks the FLOP ratio. Run totals are in
-  §16.3.
+  §21.3.
 
-### 16.3 Measured
+### 21.3 Measured
 
 Protocol of §1 (TinyStories, 5.8M parameters, Muon, 6.8e13 model FLOPs, final loss
 on the first 2,048 validation windows). The growth setting was chosen from the
@@ -2435,7 +2435,7 @@ Wall time follows the FLOPs: the `--recipe best --grow` runs trained for
 `--grow_init zero` and `--grow_state copy|reset` are implemented and tested
 but have no full run.
 
-### 16.4 Limits
+### 21.4 Limits
 
 - One model size, one dataset, one budget, CPU only. Du et al. and Gong et al.
   report their gains at 100M-7B parameters and with far longer training. This

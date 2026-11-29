@@ -30,7 +30,7 @@ Every length must be a multiple of every zoom level (the zoom merge groups k tok
 
 Measured (TinyStories, 5.8M ZoomGPT, Muon, 6.8e13 FLOPs, CPU): 64:0.3 gave 2.707 (3 seeds)
 against 2.737 for the baseline (1.07x compute to match) and 2.572 against 2.589 on top of
---recipe best (2 seeds); split:64:0.3 matched truncate (1 seed). docs/METHOD.md section 16.
+--recipe best (2 seeds); split:64:0.3 matched truncate (1 seed). docs/METHOD.md section 19.
 """
 import math
 

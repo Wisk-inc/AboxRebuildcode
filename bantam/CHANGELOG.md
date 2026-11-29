@@ -90,7 +90,7 @@ PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
   2.737 +- 0.012 Muon baseline (no measurable change); +10 % (8-bit) / +33 % (4-bit) step
   time. On this CPU `--grad_ckpt 1` saves more (5.6x less kept after the forward vs 1.46x
   at 8 bits, at about the same step time), and the two do not combine. See
-  [docs/METHOD.md §16](docs/METHOD.md).
+  [docs/METHOD.md §17](docs/METHOD.md).
 - **Mini-sequence MLP (`--mlp_chunk N`, opt-in).** `bantam pretrain --mlp_chunk N` runs each
   block's MLP over N tokens at a time under activation recomputation, so the 4d-wide hidden is
   never kept for the whole micro-batch; `bantam finetune --mlp_chunk N` does the same for
@@ -99,7 +99,7 @@ PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
   kept per layer halve (ZoomGPT fp32: 80 -> 40 bytes per token per d), +8 d^2 FLOPs per token
   and layer. `bantam memory --mlp_chunk N --max_seq` models it (a micro-batch of at most N
   tokens is planned unchunked, as the code runs it). After Mini-Sequence
-  Transformer (Luo et al. 2024). See [docs/METHOD.md §16](docs/METHOD.md#16-mini-sequence-mlp).
+  Transformer (Luo et al. 2024). See [docs/METHOD.md §18](docs/METHOD.md#18-mini-sequence-mlp).
 - `bantam pretrain --seq_warmup SPEC` (experimental, off by default): sequence-length
   warm-up (Li, Zhang and He, 2022). The training length grows from START to `--seq` over a
   fraction of the FLOP budget (`64:0.3`), or follows a staircase (`steps:64:0.1,128:0.2`),
@@ -110,12 +110,12 @@ PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
   the baseline needs 1.07x the compute to match; stacked on `--recipe best`, 2.572 ± 0.001
   against 2.589 ± 0.006 (2 seeds each; 1.47x against 1.41x). The cheaper short steps buy
   only 0.7% more tokens (about 0.003 of the gain). Code in `bantamtrain/seqwarm.py`; see
-  [docs/METHOD.md §16](docs/METHOD.md).
+  [docs/METHOD.md §19](docs/METHOD.md).
 - `bantam pretrain --tokdrop KEEP[:END[:GRAIN]]` (experimental, off by default): random
   layerwise token dropping after random-LTD ([Yao et al. 2022](https://arxiv.org/abs/2211.11586)).
   The middle blocks run on a random, sorted subset of positions (original RoPE positions,
   causal) that grows linearly to the full sequence at budget fraction END; the budget
-  charges only the kept positions (`bantamtrain/tokdrop.py`, docs/METHOD.md §16).
+  charges only the kept positions (`bantamtrain/tokdrop.py`, docs/METHOD.md §20).
   Measured on CPU (TinyStories, 5.8M parameters, Muon, 6.8e13 FLOPs), `--tokdrop
   0.0625:0.7` reached a final loss of 2.665 ± 0.006 (n=2) against 2.737 ± 0.012 for the
   baseline. The baseline needs 1.17x the compute to match it (1.12x with optimizer
@@ -127,7 +127,7 @@ PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
   FLOPs are charged at the current depth, the LR schedule continues, evals run at the
   current depth, and resume is exact across the growth step. `--grow_init zero` makes the
   step function-preserving; `--grow_state keep|copy|reset` picks the optimizer state of
-  the new blocks. Code in `bantamtrain/grow.py`; see docs/METHOD.md §16. Measured on
+  the new blocks. Code in `bantamtrain/grow.py`; see docs/METHOD.md §21. Measured on
   the 5.8M-parameter TinyStories protocol (CPU, 2 seeds each): `--grow 3:0.25,6:0.75`
   2.664 ± 0.010 vs 2.737 ± 0.012 for the Muon baseline (1.18x compute to match), and
   with `--recipe best` 2.551 ± 0.007 vs 2.589 ± 0.006 (1.55x vs 1.41x).
