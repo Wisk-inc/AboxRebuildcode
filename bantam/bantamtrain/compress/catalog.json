@@ -8,6 +8,7 @@
   "format": "fp8+fp4",
   "describe": {
    "name": "deepseek-ai/DeepSeek-V4-Pro",
+   "model_type": "deepseek_v4",
    "params": 1598837347742,
    "trunk_params": 25601015651,
    "routed_params": 1547396186112,
@@ -45,6 +46,7 @@
   "format": "fp8+fp4",
   "describe": {
    "name": "deepseek-ai/DeepSeek-V4-Flash",
+   "model_type": "deepseek_v4",
    "params": 290942289362,
    "trunk_params": 7306849879,
    "routed_params": 277025390592,
@@ -82,6 +84,7 @@
   "format": "fp8-block",
   "describe": {
    "name": "deepseek-ai/DeepSeek-V3.2",
+   "model_type": "deepseek_v32",
    "params": 685355329792,
    "trunk_params": 17969173248,
    "routed_params": 653908770816,
@@ -119,6 +122,7 @@
   "format": "fp8-block",
   "describe": {
    "name": "deepseek-ai/DeepSeek-V3",
+   "model_type": "deepseek_v3",
    "params": 684489845504,
    "trunk_params": 17117648384,
    "routed_params": 653908770816,
@@ -156,6 +160,7 @@
   "format": "fp8-block",
   "describe": {
    "name": "deepseek-ai/DeepSeek-R1",
+   "model_type": "deepseek_v3",
    "params": 684489845504,
    "trunk_params": 17117648384,
    "routed_params": 653908770816,
@@ -193,6 +198,7 @@
   "format": "float",
   "describe": {
    "name": "deepseek-ai/DeepSeek-R1-Distill-Qwen-32B",
+   "model_type": "qwen2",
    "params": 32763876352,
    "trunk_params": 32763876352,
    "routed_params": 0,
@@ -230,6 +236,7 @@
   "format": "float",
   "describe": {
    "name": "deepseek-ai/DeepSeek-R1-Distill-Qwen-1.5B",
+   "model_type": "qwen2",
    "params": 1777088000,
    "trunk_params": 1777088000,
    "routed_params": 0,
@@ -267,6 +274,7 @@
   "format": "mxfp4",
   "describe": {
    "name": "moonshotai/Kimi-K3",
+   "model_type": "kimi_k3",
    "params": 2779931837184,
    "trunk_params": 57191006976,
    "routed_params": 2722740830208,
@@ -291,6 +299,7 @@
   "format": "fp8-block",
   "describe": {
    "name": "moonshotai/Kimi-K2-Instruct",
+   "model_type": "kimi_k2",
    "params": 1026408235864,
    "trunk_params": 11722212184,
    "routed_params": 1014686023680,
@@ -328,6 +337,7 @@
   "format": "pack-quantized",
   "describe": {
    "name": "moonshotai/Kimi-K2-Thinking",
+   "model_type": "kimi_k2",
    "params": 1026408240256,
    "trunk_params": 11722216576,
    "routed_params": 1014686023680,
@@ -365,6 +375,7 @@
   "format": "float",
   "describe": {
    "name": "moonshotai/Kimi-Linear-48B-A3B-Instruct",
+   "model_type": "kimi_linear",
    "params": 49122681728,
    "trunk_params": 2012259200,
    "routed_params": 47110422528,
@@ -402,6 +413,7 @@
   "format": "float",
   "describe": {
    "name": "moonshotai/Moonlight-16B-A3B-Instruct",
+   "model_type": "deepseek_v3",
    "params": 15960111936,
    "trunk_params": 1565260608,
    "routed_params": 14394851328,
@@ -439,6 +451,7 @@
   "format": "float",
   "describe": {
    "name": "Qwen/Qwen3-235B-A22B",
+   "model_type": "qwen3_moe",
    "params": 235093634560,
    "trunk_params": 7997238784,
    "routed_params": 227096395776,
@@ -476,6 +489,7 @@
   "format": "float",
   "describe": {
    "name": "Qwen/Qwen3-Coder-30B-A3B-Instruct",
+   "model_type": "qwen3_moe",
    "params": 30532122624,
    "trunk_params": 1541093376,
    "routed_params": 28991029248,
@@ -513,6 +527,7 @@
   "format": "float",
   "describe": {
    "name": "Qwen/Qwen3-30B-A3B",
+   "model_type": "qwen3_moe",
    "params": 30532122624,
    "trunk_params": 1541093376,
    "routed_params": 28991029248,
@@ -550,6 +565,7 @@
   "format": "float",
   "describe": {
    "name": "Qwen/Qwen3-32B",
+   "model_type": "qwen3",
    "params": 32762123264,
    "trunk_params": 32762123264,
    "routed_params": 0,
@@ -587,6 +603,7 @@
   "format": "float",
   "describe": {
    "name": "Qwen/Qwen3-14B",
+   "model_type": "qwen3",
    "params": 14768307200,
    "trunk_params": 14768307200,
    "routed_params": 0,
@@ -624,6 +641,7 @@
   "format": "float",
   "describe": {
    "name": "Qwen/Qwen3-8B",
+   "model_type": "qwen3",
    "params": 8190735360,
    "trunk_params": 8190735360,
    "routed_params": 0,
@@ -661,6 +679,7 @@
   "format": "float",
   "describe": {
    "name": "Qwen/Qwen3-Next-80B-A3B-Instruct",
+   "model_type": "qwen3_next",
    "params": 81324862720,
    "trunk_params": 2404838656,
    "routed_params": 78920024064,
@@ -698,6 +717,7 @@
   "format": "float",
   "describe": {
    "name": "Qwen/Qwen2.5-72B-Instruct",
+   "model_type": "qwen2",
    "params": 72706203648,
    "trunk_params": 72706203648,
    "routed_params": 0,
@@ -735,6 +755,7 @@
   "format": "float",
   "describe": {
    "name": "Qwen/Qwen2.5-1.5B",
+   "model_type": "qwen2",
    "params": 1543714304,
    "trunk_params": 1543714304,
    "routed_params": 0,
@@ -772,6 +793,7 @@
   "format": "float",
   "describe": {
    "name": "Qwen/Qwen2.5-0.5B",
+   "model_type": "qwen2",
    "params": 494032768,
    "trunk_params": 494032768,
    "routed_params": 0,
@@ -809,6 +831,7 @@
   "format": "mxfp4",
   "describe": {
    "name": "openai/gpt-oss-120b",
+   "model_type": "gpt_oss",
    "params": 116829156672,
    "trunk_params": 2127557952,
    "routed_params": 114701598720,
@@ -846,6 +869,7 @@
   "format": "mxfp4",
   "describe": {
    "name": "openai/gpt-oss-20b",
+   "model_type": "gpt_oss",
    "params": 20914757184,
    "trunk_params": 1797824064,
    "routed_params": 19116933120,
@@ -883,6 +907,7 @@
   "format": "fp8-block",
   "describe": {
    "name": "zai-org/GLM-5.3",
+   "model_type": "glm_moe_dsa",
    "params": 753329940480,
    "trunk_params": 18601288704,
    "routed_params": 724775731200,
@@ -920,6 +945,7 @@
   "format": "float",
   "describe": {
    "name": "zai-org/GLM-4.6",
+   "model_type": "glm4_moe",
    "params": 356785898816,
    "trunk_params": 16834078624,
    "routed_params": 335963750400,
@@ -957,6 +983,7 @@
   "format": "float",
   "describe": {
    "name": "zai-org/GLM-4.5",
+   "model_type": "glm4_moe",
    "params": 358337791296,
    "trunk_params": 16834078624,
    "routed_params": 335963750400,
@@ -994,6 +1021,7 @@
   "format": "float",
   "describe": {
    "name": "zai-org/GLM-4.5-Air",
+   "model_type": "glm4_moe",
    "params": 110468824832,
    "trunk_params": 7195588224,
    "routed_params": 99656663040,
@@ -1107,6 +1135,7 @@
   "format": "fp8-block",
   "describe": {
    "name": "MiniMaxAI/MiniMax-M2.7",
+   "model_type": "minimax_m2",
    "params": 228689764864,
    "trunk_params": 4009288192,
    "routed_params": 224680476672,
@@ -1144,6 +1173,7 @@
   "format": "fp8-block",
   "describe": {
    "name": "MiniMaxAI/MiniMax-M2",
+   "model_type": "minimax_m2",
    "params": 228689764864,
    "trunk_params": 4009288192,
    "routed_params": 224680476672,
@@ -1181,6 +1211,7 @@
   "format": "float",
   "describe": {
    "name": "tencent/Hunyuan-A13B-Instruct",
+   "model_type": "hunyuan_v1_moe",
    "params": 80393183232,
    "trunk_params": 3083771904,
    "routed_params": 77309411328,
@@ -1218,6 +1249,7 @@
   "format": "float",
   "describe": {
    "name": "baidu/ERNIE-4.5-300B-A47B-PT",
+   "model_type": "ernie4_5_moe",
    "params": 300474051776,
    "trunk_params": 12979678400,
    "routed_params": 287494373376,
@@ -1255,6 +1287,7 @@
   "format": "float",
   "describe": {
    "name": "ibm-granite/granite-4.2-30b",
+   "model_type": "granite",
    "params": 29276770304,
    "trunk_params": 29276770304,
    "routed_params": 0,
@@ -1292,6 +1325,7 @@
   "format": "float",
   "describe": {
    "name": "ibm-granite/granite-3.1-1b-a400m-base",
+   "model_type": "granitemoe",
    "params": 1334625280,
    "trunk_params": 1334625280,
    "routed_params": 0,
@@ -1329,6 +1363,7 @@
   "format": "float",
   "describe": {
    "name": "ibm-granite/granite-3.1-3b-a800m-base",
+   "model_type": "granitemoe",
    "params": 3298788864,
    "trunk_params": 3298788864,
    "routed_params": 0,
@@ -1366,6 +1401,7 @@
   "format": "float",
   "describe": {
    "name": "microsoft/phi-4",
+   "model_type": "phi3",
    "params": 14659507200,
    "trunk_params": 14659507200,
    "routed_params": 0,
@@ -1403,6 +1439,7 @@
   "format": "float",
   "describe": {
    "name": "microsoft/Phi-4-mini-instruct",
+   "model_type": "phi3",
    "params": 3836021760,
    "trunk_params": 3836021760,
    "routed_params": 0,
@@ -1440,6 +1477,7 @@
   "format": "float",
   "describe": {
    "name": "microsoft/Phi-3.5-MoE-instruct",
+   "model_type": "phimoe",
    "params": 41873153344,
    "trunk_params": 1607834944,
    "routed_params": 40265318400,
@@ -1477,6 +1515,7 @@
   "format": "float",
   "describe": {
    "name": "allenai/OLMoE-1B-7B-0924",
+   "model_type": "olmoe",
    "params": 6919161856,
    "trunk_params": 476710912,
    "routed_params": 6442450944,
@@ -1514,6 +1553,7 @@
   "format": "float",
   "describe": {
    "name": "allenai/Olmo-3-1125-32B",
+   "model_type": "olmo3",
    "params": 32233522176,
    "trunk_params": 32233522176,
    "routed_params": 0,
@@ -1551,6 +1591,7 @@
   "format": "float",
   "describe": {
    "name": "HuggingFaceTB/SmolLM3-3B",
+   "model_type": "smollm3",
    "params": 3075098624,
    "trunk_params": 3075098624,
    "routed_params": 0,
@@ -1588,6 +1629,7 @@
   "format": "float",
   "describe": {
    "name": "HuggingFaceTB/SmolLM2-1.7B",
+   "model_type": "llama",
    "params": 1711376384,
    "trunk_params": 1711376384,
    "routed_params": 0,
@@ -1625,6 +1667,7 @@
   "format": "float",
   "describe": {
    "name": "HuggingFaceTB/SmolLM2-135M",
+   "model_type": "llama",
    "params": 134515008,
    "trunk_params": 134515008,
    "routed_params": 0,
@@ -1666,6 +1709,7 @@
   "format": "float",
   "describe": {
    "name": "unsloth/Llama-3.3-70B-Instruct",
+   "model_type": "llama",
    "params": 70553706496,
    "trunk_params": 70553706496,
    "routed_params": 0,
@@ -1703,6 +1747,7 @@
   "format": "float",
   "describe": {
    "name": "mistralai/Mistral-7B-Instruct-v0.2",
+   "model_type": "mistral",
    "params": 7241732096,
    "trunk_params": 7241732096,
    "routed_params": 0,
@@ -1740,6 +1785,7 @@
   "format": "float",
   "describe": {
    "name": "mistralai/Mixtral-8x7B-Instruct-v0.1",
+   "model_type": "mixtral",
    "params": 46702792704,
    "trunk_params": 1605636096,
    "routed_params": 45097156608,
@@ -1777,6 +1823,7 @@
   "format": "float",
   "describe": {
    "name": "mistralai/Mistral-Large-Instruct-2411",
+   "model_type": "mistral",
    "params": 122610069504,
    "trunk_params": 122610069504,
    "routed_params": 0,
@@ -1818,6 +1865,7 @@
   "format": "float",
   "describe": {
    "name": "unsloth/gemma-3-27b-it",
+   "model_type": "gemma3",
    "params": 27432406640,
    "trunk_params": 27432406640,
    "routed_params": 0,
@@ -1855,6 +1903,7 @@
   "format": "float",
   "describe": {
    "name": "unsloth/gemma-2-9b-it",
+   "model_type": "gemma2",
    "params": 9241705984,
    "trunk_params": 9241705984,
    "routed_params": 0,
@@ -1892,6 +1941,7 @@
   "format": "float",
   "describe": {
    "name": "LGAI-EXAONE/EXAONE-4.0-32B",
+   "model_type": "exaone4",
    "params": 32003216384,
    "trunk_params": 32003216384,
    "routed_params": 0,
@@ -1929,6 +1979,7 @@
   "format": "float",
   "describe": {
    "name": "upstage/solar-pro-preview-instruct",
+   "model_type": "solar",
    "params": 22140032000,
    "trunk_params": 22140032000,
    "routed_params": 0,

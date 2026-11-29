@@ -1,0 +1,17 @@
+{
+ "name": "zai-org/GLM-4.6",
+ "model_type": "glm4_moe",
+ "params": 356785898816,
+ "trunk_params": 16834078624,
+ "routed_params": 335963750400,
+ "aux_params": 3988069792,
+ "moe_layers": 89,
+ "experts_per_layer": 160,
+ "expert_params": 23592960.0,
+ "top_k": 8,
+ "active_params": 33632266144.0,
+ "stored_bytes": 713571826432,
+ "routed_stored_bits": 16.0,
+ "trunk_stored_bits": 16.00001353445027,
+ "tensors": 44689
+}

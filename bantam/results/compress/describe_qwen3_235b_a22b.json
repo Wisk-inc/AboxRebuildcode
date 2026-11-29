@@ -1,8 +1,10 @@
 {
  "name": "Qwen/Qwen3-235B-A22B",
+ "model_type": "qwen3_moe",
  "params": 235093634560,
  "trunk_params": 7997238784,
  "routed_params": 227096395776,
+ "aux_params": 0,
  "moe_layers": 94,
  "experts_per_layer": 128,
  "expert_params": 18874368.0,

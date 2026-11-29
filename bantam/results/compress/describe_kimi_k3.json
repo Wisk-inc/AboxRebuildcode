@@ -1,8 +1,10 @@
 {
  "name": "moonshotai/Kimi-K3",
+ "model_type": "kimi_k3",
  "params": 2779931837184,
  "trunk_params": 57191006976,
  "routed_params": 2722740830208,
+ "aux_params": 0,
  "moe_layers": 92,
  "experts_per_layer": 896,
  "expert_params": 33030144.0,

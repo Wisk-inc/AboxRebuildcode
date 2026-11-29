@@ -15,7 +15,10 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from bantamtrain.compress import plan as P  # noqa: E402
 
 MODELS = ["Qwen/Qwen2.5-72B-Instruct", "openai/gpt-oss-120b", "Qwen/Qwen3-235B-A22B",
-          "deepseek-ai/DeepSeek-V3", "moonshotai/Kimi-K2-Instruct", "moonshotai/Kimi-K3"]
+          "deepseek-ai/DeepSeek-V4-Flash", "MiniMaxAI/MiniMax-M2.7", "baidu/ERNIE-4.5-300B-A47B-PT",
+          "zai-org/GLM-4.6", "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16", "deepseek-ai/DeepSeek-V3",
+          "zai-org/GLM-5.3", "moonshotai/Kimi-K2-Instruct", "moonshotai/Kimi-K2-Thinking",
+          "deepseek-ai/DeepSeek-V4-Pro", "moonshotai/Kimi-K3"]
 
 
 def main(argv=None):
@@ -42,7 +45,7 @@ def main(argv=None):
         desc = res["models"][name]["describe"]
         kw = dict(vram_gb=args.vram_gb, ram_gb=args.ram_gb)
         budget = args.vram_gb - 6.0
-        whole = 8 * budget * P.GIB / desc["params"]
+        whole = 8 * budget * P.GIB / (desc["trunk_params"] + desc["routed_params"])
         plans = {}
         if desc["routed_params"]:
             for tb, eb in ((4.125, 4.125), (4.125, 3.125), (4.125, 2.125)):
@@ -50,7 +53,9 @@ def main(argv=None):
         else:
             for b in (4.125, 3.125, 2.125):
                 plans[f"bits{b}"] = P.plan(desc, bits=b, **kw)
-        res["models"][name].update(bits_per_weight_to_fit_whole=whole, plans=plans)
+        sg = P.suggest(desc, args.vram_gb, args.ram_gb)
+        res["models"][name].update(bits_per_weight_to_fit_whole=whole, plans=plans,
+                                   suggestion={k: v for k, v in sg.items() if k != "plan"})
         json.dump(res, open(args.out, "w"), indent=1)
         fits = [k for k, p in plans.items() if p["fits"]]
         print(f"{name}: {desc['params'] / 1e9:,.1f}B params ({desc['active_params'] / 1e9:,.1f}B per token), "

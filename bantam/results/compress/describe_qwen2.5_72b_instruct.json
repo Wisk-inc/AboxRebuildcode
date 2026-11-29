@@ -1,8 +1,10 @@
 {
  "name": "Qwen/Qwen2.5-72B-Instruct",
+ "model_type": "qwen2",
  "params": 72706203648,
  "trunk_params": 72706203648,
  "routed_params": 0,
+ "aux_params": 0,
  "moe_layers": 0,
  "experts_per_layer": 0,
  "expert_params": 0,

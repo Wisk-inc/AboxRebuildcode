@@ -1,0 +1,17 @@
+{
+ "name": "deepseek-ai/DeepSeek-V4-Pro",
+ "model_type": "deepseek_v4",
+ "params": 1598837347742,
+ "trunk_params": 25601015651,
+ "routed_params": 1547396186112,
+ "aux_params": 25840145979,
+ "moe_layers": 61,
+ "experts_per_layer": 384,
+ "expert_params": 66060288.0,
+ "top_k": 6,
+ "active_params": 49779081059.0,
+ "stored_bytes": 864704792696,
+ "routed_stored_bits": 4.25,
+ "trunk_stored_bits": 8.966513367489524,
+ "tensors": 145116
+}

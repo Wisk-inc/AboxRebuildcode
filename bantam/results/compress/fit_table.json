@@ -5,9 +5,11 @@
   "Qwen/Qwen2.5-72B-Instruct": {
    "describe": {
     "name": "Qwen/Qwen2.5-72B-Instruct",
+    "model_type": "qwen2",
     "params": 72706203648,
     "trunk_params": 72706203648,
     "routed_params": 0,
+    "aux_params": 0,
     "moe_layers": 0,
     "experts_per_layer": 0,
     "expert_params": 0,
@@ -30,6 +32,7 @@
      "reserve_gb": 6.0,
      "params": 72706203648,
      "active_params": 72706203648,
+     "aux_params": 0,
      "kind": "dense",
      "total_gb": 34.9144788980484,
      "fits": true,
@@ -45,6 +48,7 @@
      "reserve_gb": 6.0,
      "params": 72706203648,
      "active_params": 72706203648,
+     "aux_params": 0,
      "kind": "dense",
      "total_gb": 26.45036280155182,
      "fits": true,
@@ -60,19 +64,28 @@
      "reserve_gb": 6.0,
      "params": 72706203648,
      "active_params": 72706203648,
+     "aux_params": 0,
      "kind": "dense",
      "total_gb": 17.986246705055237,
      "fits": true,
      "max_bits": 10.633124472058256
     }
+   },
+   "suggestion": {
+    "kind": "whole",
+    "trunk_bits": 8.125,
+    "expert_bits": 8.125,
+    "how": "bantam chat --model Qwen/Qwen2.5-72B-Instruct --quant 8"
    }
   },
   "openai/gpt-oss-120b": {
    "describe": {
     "name": "openai/gpt-oss-120b",
+    "model_type": "gpt_oss",
     "params": 116829156672,
     "trunk_params": 2127557952,
     "routed_params": 114701598720,
+    "aux_params": 0,
     "moe_layers": 36,
     "experts_per_layer": 128,
     "expert_params": 24891840.0,
@@ -95,6 +108,7 @@
      "reserve_gb": 6.0,
      "params": 116829156672,
      "active_params": 5711982912.0,
+     "aux_params": 0,
      "kind": "moe",
      "experts": 4608,
      "expert_gb": 0.011953390203416348,
@@ -136,6 +150,7 @@
      "reserve_gb": 6.0,
      "params": 116829156672,
      "active_params": 5711982912.0,
+     "aux_params": 0,
      "kind": "moe",
      "experts": 4608,
      "expert_gb": 0.009055598638951778,
@@ -177,6 +192,7 @@
      "reserve_gb": 6.0,
      "params": 116829156672,
      "active_params": 5711982912.0,
+     "aux_params": 0,
      "kind": "moe",
      "experts": 4608,
      "expert_gb": 0.006157807074487209,
@@ -208,14 +224,22 @@
       }
      }
     }
+   },
+   "suggestion": {
+    "kind": "whole",
+    "trunk_bits": 4.125,
+    "expert_bits": 4.125,
+    "how": "bantam quantize --model openai/gpt-oss-120b --out DIR --bits 4"
    }
   },
   "Qwen/Qwen3-235B-A22B": {
    "describe": {
     "name": "Qwen/Qwen3-235B-A22B",
+    "model_type": "qwen3_moe",
     "params": 235093634560,
     "trunk_params": 7997238784,
     "routed_params": 227096395776,
+    "aux_params": 0,
     "moe_layers": 94,
     "experts_per_layer": 128,
     "expert_params": 18874368.0,
@@ -238,6 +262,7 @@
      "reserve_gb": 6.0,
      "params": 235093634560,
      "active_params": 22190763520.0,
+     "aux_params": 0,
      "kind": "moe",
      "experts": 12032,
      "expert_gb": 0.009063720703125,
@@ -279,6 +304,7 @@
      "reserve_gb": 6.0,
      "params": 235093634560,
      "active_params": 22190763520.0,
+     "aux_params": 0,
      "kind": "moe",
      "experts": 12032,
      "expert_gb": 0.006866455078125,
@@ -320,6 +346,7 @@
      "reserve_gb": 6.0,
      "params": 235093634560,
      "active_params": 22190763520.0,
+     "aux_params": 0,
      "kind": "moe",
      "experts": 12032,
      "expert_gb": 0.004669189453125,
@@ -351,25 +378,803 @@
       }
      }
     }
+   },
+   "suggestion": {
+    "kind": "whole",
+    "trunk_bits": 4.125,
+    "expert_bits": 3.125,
+    "how": "bantam quantize --model Qwen/Qwen3-235B-A22B --out DIR --bits 4 --rules 'experts=3'"
+   }
+  },
+  "deepseek-ai/DeepSeek-V4-Flash": {
+   "describe": {
+    "name": "deepseek-ai/DeepSeek-V4-Flash",
+    "model_type": "deepseek_v4",
+    "params": 290942289362,
+    "trunk_params": 7306849879,
+    "routed_params": 277025390592,
+    "aux_params": 6610048891,
+    "moe_layers": 43,
+    "experts_per_layer": 256,
+    "expert_params": 25165824.0,
+    "top_k": 6,
+    "active_params": 13799632471.0,
+    "stored_bytes": 159609485896,
+    "routed_stored_bits": 4.25,
+    "trunk_stored_bits": 9.685114143016321,
+    "tensors": 69187
+   },
+   "bits_per_weight_to_fit_whole": 2.7189815407474005,
+   "plans": {
+    "trunk4.125_experts4.125": {
+     "name": "deepseek-ai/DeepSeek-V4-Flash",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 4.125,
+     "trunk_gb": 3.5088457808451494,
+     "reserve_gb": 6.0,
+     "params": 290942289362,
+     "active_params": 13799632471.0,
+     "aux_params": 6610048891,
+     "kind": "moe",
+     "experts": 11008,
+     "expert_gb": 0.0120849609375,
+     "routed_gb": 133.03125,
+     "disk_gb": 136.54009578084515,
+     "expert_uses_per_token": 258,
+     "per_token_gb": 3.117919921875,
+     "gpu_cache_gb": 86.49115421915485,
+     "gpu_frac": 0.650156667844246,
+     "ram_frac": 0.349843332155754,
+     "trunk_fits": true,
+     "fits": false,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.0234375,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 0.650156667844246,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 1.0907834948635582,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 18.33544428768765
+      },
+      "zipf": {
+       "gpu_hit": 0.9564397223765009,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.13581745740471368,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 147.25647484625847
+      }
+     }
+    },
+    "trunk4.125_experts3.125": {
+     "name": "deepseek-ai/DeepSeek-V4-Flash",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 3.125,
+     "trunk_gb": 3.5088457808451494,
+     "reserve_gb": 6.0,
+     "params": 290942289362,
+     "active_params": 13799632471.0,
+     "aux_params": 6610048891,
+     "kind": "moe",
+     "experts": 11008,
+     "expert_gb": 0.0091552734375,
+     "routed_gb": 100.78125,
+     "disk_gb": 104.29009578084515,
+     "expert_uses_per_token": 258,
+     "per_token_gb": 2.362060546875,
+     "gpu_cache_gb": 86.49115421915485,
+     "gpu_frac": 0.8582068015544048,
+     "ram_frac": 0.14179319844559524,
+     "trunk_fits": true,
+     "fits": false,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.0234375,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 0.8582068015544048,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.3349241198635581,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 59.71501845895014
+      },
+      "zipf": {
+       "gpu_hit": 0.9845273586944654,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.03654731558375179,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 547.2358141918255
+      }
+     }
+    },
+    "trunk4.125_experts2.125": {
+     "name": "deepseek-ai/DeepSeek-V4-Flash",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 2.125,
+     "trunk_gb": 3.5088457808451494,
+     "reserve_gb": 6.0,
+     "params": 290942289362,
+     "active_params": 13799632471.0,
+     "aux_params": 6610048891,
+     "kind": "moe",
+     "experts": 11008,
+     "expert_gb": 0.0062255859375,
+     "routed_gb": 68.53125,
+     "disk_gb": 72.04009578084515,
+     "expert_uses_per_token": 258,
+     "per_token_gb": 1.606201171875,
+     "gpu_cache_gb": 86.49115421915485,
+     "gpu_frac": 1.0,
+     "ram_frac": 0.0,
+     "trunk_fits": true,
+     "fits": true,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.0234375,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 1.0,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.0,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": Infinity
+      },
+      "zipf": {
+       "gpu_hit": 1.0,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.0,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": Infinity
+      }
+     }
+    }
+   },
+   "suggestion": {
+    "kind": "whole",
+    "trunk_bits": 4.125,
+    "expert_bits": 2.125,
+    "how": "bantam quantize --model deepseek-ai/DeepSeek-V4-Flash --out DIR --bits 4 --rules 'experts=2'"
+   }
+  },
+  "MiniMaxAI/MiniMax-M2.7": {
+   "describe": {
+    "name": "MiniMaxAI/MiniMax-M2.7",
+    "model_type": "minimax_m2",
+    "params": 228689764864,
+    "trunk_params": 4009288192,
+    "routed_params": 224680476672,
+    "aux_params": 0,
+    "moe_layers": 62,
+    "experts_per_layer": 256,
+    "expert_params": 14155776.0,
+    "top_k": 8,
+    "active_params": 11030553088.0,
+    "stored_bytes": 230121630720,
+    "routed_stored_bits": 8.001953125,
+    "trunk_stored_bits": 10.747644286080794,
+    "tensors": 96103
+   },
+   "bits_per_weight_to_fit_whole": 3.380536569879955,
+   "plans": {
+    "trunk4.125_experts4.125": {
+     "name": "MiniMaxAI/MiniMax-M2.7",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 4.125,
+     "trunk_gb": 1.9253131225705147,
+     "reserve_gb": 6.0,
+     "params": 228689764864,
+     "active_params": 11030553088.0,
+     "aux_params": 0,
+     "kind": "moe",
+     "experts": 15872,
+     "expert_gb": 0.00679779052734375,
+     "routed_gb": 107.89453125,
+     "disk_gb": 109.81984437257051,
+     "expert_uses_per_token": 496,
+     "per_token_gb": 3.3717041015625,
+     "gpu_cache_gb": 88.07468687742949,
+     "gpu_frac": 0.8163035313935755,
+     "ram_frac": 0.18369646860642452,
+     "trunk_fits": true,
+     "fits": false,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.03125,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 0.8163035313935755,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.6193701366428286,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 32.29086908904905
+      },
+      "zipf": {
+       "gpu_hit": 0.9801944177820566,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.06677856279807298,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 299.497311142748
+      }
+     }
+    },
+    "trunk4.125_experts3.125": {
+     "name": "MiniMaxAI/MiniMax-M2.7",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 3.125,
+     "trunk_gb": 1.9253131225705147,
+     "reserve_gb": 6.0,
+     "params": 228689764864,
+     "active_params": 11030553088.0,
+     "aux_params": 0,
+     "kind": "moe",
+     "experts": 15872,
+     "expert_gb": 0.00514984130859375,
+     "routed_gb": 81.73828125,
+     "disk_gb": 83.66359437257051,
+     "expert_uses_per_token": 496,
+     "per_token_gb": 2.5543212890625,
+     "gpu_cache_gb": 88.07468687742949,
+     "gpu_frac": 1.0,
+     "ram_frac": 0.0,
+     "trunk_fits": true,
+     "fits": true,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.03125,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 1.0,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.0,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": Infinity
+      },
+      "zipf": {
+       "gpu_hit": 1.0,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.0,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": Infinity
+      }
+     }
+    },
+    "trunk4.125_experts2.125": {
+     "name": "MiniMaxAI/MiniMax-M2.7",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 2.125,
+     "trunk_gb": 1.9253131225705147,
+     "reserve_gb": 6.0,
+     "params": 228689764864,
+     "active_params": 11030553088.0,
+     "aux_params": 0,
+     "kind": "moe",
+     "experts": 15872,
+     "expert_gb": 0.00350189208984375,
+     "routed_gb": 55.58203125,
+     "disk_gb": 57.507344372570515,
+     "expert_uses_per_token": 496,
+     "per_token_gb": 1.7369384765625,
+     "gpu_cache_gb": 88.07468687742949,
+     "gpu_frac": 1.0,
+     "ram_frac": 0.0,
+     "trunk_fits": true,
+     "fits": true,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.03125,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 1.0,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.0,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": Infinity
+      },
+      "zipf": {
+       "gpu_hit": 1.0,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.0,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": Infinity
+      }
+     }
+    }
+   },
+   "suggestion": {
+    "kind": "whole",
+    "trunk_bits": 4.125,
+    "expert_bits": 3.125,
+    "how": "bantam quantize --model MiniMaxAI/MiniMax-M2.7 --out DIR --bits 4 --rules 'experts=3'"
+   }
+  },
+  "baidu/ERNIE-4.5-300B-A47B-PT": {
+   "describe": {
+    "name": "baidu/ERNIE-4.5-300B-A47B-PT",
+    "model_type": "ernie4_5_moe",
+    "params": 300474051776,
+    "trunk_params": 12979678400,
+    "routed_params": 287494373376,
+    "aux_params": 0,
+    "moe_layers": 51,
+    "experts_per_layer": 64,
+    "expert_params": 88080384.0,
+    "top_k": 8,
+    "active_params": 48916475072.0,
+    "stored_bytes": 601001587456,
+    "routed_stored_bits": 16.0,
+    "trunk_stored_bits": 16.032964702114654,
+    "tensors": 10242
+   },
+   "bits_per_weight_to_fit_whole": 2.572914728278543,
+   "plans": {
+    "trunk4.125_experts4.125": {
+     "name": "baidu/ERNIE-4.5-300B-A47B-PT",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 4.125,
+     "trunk_gb": 6.233012932352722,
+     "reserve_gb": 6.0,
+     "params": 300474051776,
+     "active_params": 48916475072.0,
+     "aux_params": 0,
+     "kind": "moe",
+     "experts": 3264,
+     "expert_gb": 0.04229736328125,
+     "routed_gb": 138.05859375,
+     "disk_gb": 144.29160668235272,
+     "expert_uses_per_token": 408,
+     "per_token_gb": 17.25732421875,
+     "gpu_cache_gb": 83.76698706764728,
+     "gpu_frac": 0.6067495314296382,
+     "ram_frac": 0.39325046857036183,
+     "trunk_fits": true,
+     "fits": false,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.125,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 0.6067495314296382,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 6.786450835294091,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 2.9470485361783805
+      },
+      "zipf": {
+       "gpu_hit": 0.9423450859288199,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.9949695449305259,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 20.10111776978712
+      }
+     }
+    },
+    "trunk4.125_experts3.125": {
+     "name": "baidu/ERNIE-4.5-300B-A47B-PT",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 3.125,
+     "trunk_gb": 6.233012932352722,
+     "reserve_gb": 6.0,
+     "params": 300474051776,
+     "active_params": 48916475072.0,
+     "aux_params": 0,
+     "kind": "moe",
+     "experts": 3264,
+     "expert_gb": 0.03204345703125,
+     "routed_gb": 104.58984375,
+     "disk_gb": 110.82285668235272,
+     "expert_uses_per_token": 408,
+     "per_token_gb": 13.07373046875,
+     "gpu_cache_gb": 83.76698706764728,
+     "gpu_frac": 0.8009093814871224,
+     "ram_frac": 0.19909061851287757,
+     "trunk_fits": true,
+     "fits": false,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.125,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 0.8009093814871224,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 2.60285708529409,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 7.683864055770949
+      },
+      "zipf": {
+       "gpu_hit": 0.9743848929257647,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.33488500581672387,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 59.72199308005332
+      }
+     }
+    },
+    "trunk4.125_experts2.125": {
+     "name": "baidu/ERNIE-4.5-300B-A47B-PT",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 2.125,
+     "trunk_gb": 6.233012932352722,
+     "reserve_gb": 6.0,
+     "params": 300474051776,
+     "active_params": 48916475072.0,
+     "aux_params": 0,
+     "kind": "moe",
+     "experts": 3264,
+     "expert_gb": 0.02178955078125,
+     "routed_gb": 71.12109375,
+     "disk_gb": 77.35410668235272,
+     "expert_uses_per_token": 408,
+     "per_token_gb": 8.89013671875,
+     "gpu_cache_gb": 83.76698706764728,
+     "gpu_frac": 1.0,
+     "ram_frac": 0.0,
+     "trunk_fits": true,
+     "fits": true,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.125,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 1.0,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.0,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": Infinity
+      },
+      "zipf": {
+       "gpu_hit": 1.0,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.0,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": Infinity
+      }
+     }
+    }
+   },
+   "suggestion": {
+    "kind": "whole",
+    "trunk_bits": 4.125,
+    "expert_bits": 2.125,
+    "how": "bantam quantize --model baidu/ERNIE-4.5-300B-A47B-PT --out DIR --bits 4 --rules 'experts=2'"
+   }
+  },
+  "zai-org/GLM-4.6": {
+   "describe": {
+    "name": "zai-org/GLM-4.6",
+    "model_type": "glm4_moe",
+    "params": 356785898816,
+    "trunk_params": 16834078624,
+    "routed_params": 335963750400,
+    "aux_params": 3988069792,
+    "moe_layers": 89,
+    "experts_per_layer": 160,
+    "expert_params": 23592960.0,
+    "top_k": 8,
+    "active_params": 33632266144.0,
+    "stored_bytes": 713571826432,
+    "routed_stored_bits": 16.0,
+    "trunk_stored_bits": 16.00001353445027,
+    "tensors": 44689
+   },
+   "bits_per_weight_to_fit_whole": 2.1913233293377443,
+   "plans": {
+    "trunk4.125_experts4.125": {
+     "name": "zai-org/GLM-4.6",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 4.125,
+     "trunk_gb": 8.083946807775646,
+     "reserve_gb": 6.0,
+     "params": 356785898816,
+     "active_params": 33632266144.0,
+     "aux_params": 3988069792,
+     "kind": "moe",
+     "experts": 14240,
+     "expert_gb": 0.01132965087890625,
+     "routed_gb": 161.334228515625,
+     "disk_gb": 169.41817532340065,
+     "expert_uses_per_token": 712,
+     "per_token_gb": 8.06671142578125,
+     "gpu_cache_gb": 81.91605319222435,
+     "gpu_frac": 0.5077413140776317,
+     "ram_frac": 0.4922586859223683,
+     "trunk_fits": true,
+     "fits": false,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.05,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 0.5077413140776317,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 3.9709087661700324,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 5.036630448523281
+      },
+      "zipf": {
+       "gpu_hit": 0.9331609122316022,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.5391716329901299,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 37.09393962194246
+      }
+     }
+    },
+    "trunk4.125_experts3.125": {
+     "name": "zai-org/GLM-4.6",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 3.125,
+     "trunk_gb": 8.083946807775646,
+     "reserve_gb": 6.0,
+     "params": 356785898816,
+     "active_params": 33632266144.0,
+     "aux_params": 3988069792,
+     "kind": "moe",
+     "experts": 14240,
+     "expert_gb": 0.00858306884765625,
+     "routed_gb": 122.222900390625,
+     "disk_gb": 130.30684719840065,
+     "expert_uses_per_token": 712,
+     "per_token_gb": 6.11114501953125,
+     "gpu_cache_gb": 81.91605319222435,
+     "gpu_frac": 0.6702185345824738,
+     "ram_frac": 0.3297814654175262,
+     "trunk_fits": true,
+     "fits": false,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.05,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 0.6702185345824738,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 2.0153423599200324,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 9.923872190526273
+      },
+      "zipf": {
+       "gpu_hit": 0.9605421734235683,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.24113250036408843,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 82.94195087680754
+      }
+     }
+    },
+    "trunk4.125_experts2.125": {
+     "name": "zai-org/GLM-4.6",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 2.125,
+     "trunk_gb": 8.083946807775646,
+     "reserve_gb": 6.0,
+     "params": 356785898816,
+     "active_params": 33632266144.0,
+     "aux_params": 3988069792,
+     "kind": "moe",
+     "experts": 14240,
+     "expert_gb": 0.00583648681640625,
+     "routed_gb": 83.111572265625,
+     "disk_gb": 91.19551907340065,
+     "expert_uses_per_token": 712,
+     "per_token_gb": 4.15557861328125,
+     "gpu_cache_gb": 81.91605319222435,
+     "gpu_frac": 0.9856154920330498,
+     "ram_frac": 0.014384507966950233,
+     "trunk_fits": true,
+     "fits": false,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.05,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 0.9856154920330498,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.05977595367003214,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 334.5827004350535
+      },
+      "zipf": {
+       "gpu_hit": 0.9985700935207145,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.005942088784311264,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 3365.819785932088
+      }
+     }
+    }
+   },
+   "suggestion": {
+    "kind": "paged",
+    "trunk_bits": 4.125,
+    "expert_bits": 3.125,
+    "how": "bantam quantize --model zai-org/GLM-4.6 --out DIR --bits 4 --rules 'experts=3'; then --expert_budget_gb 81 to bantam chat / eval / finetune"
+   }
+  },
+  "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16": {
+   "describe": {
+    "name": "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16",
+    "model_type": "nemotron_h",
+    "params": 560524603904,
+    "trunk_params": 34391110144,
+    "routed_params": 526133493760,
+    "aux_params": 0,
+    "moe_layers": 48,
+    "experts_per_layer": 512,
+    "expert_params": 21408426.666666668,
+    "top_k": 22,
+    "active_params": 56998408704.0,
+    "stored_bytes": 1121049257984,
+    "routed_stored_bits": 16.0,
+    "trunk_stored_bits": 16.00001167185352,
+    "tensors": 51023
+   },
+   "bits_per_weight_to_fit_whole": 1.379233146761933,
+   "plans": {
+    "trunk4.125_experts4.125": {
+     "name": "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 4.125,
+     "trunk_gb": 16.515065141022205,
+     "reserve_gb": 6.0,
+     "params": 560524603904,
+     "active_params": 56998408704.0,
+     "aux_params": 0,
+     "kind": "moe",
+     "experts": 24576,
+     "expert_gb": 0.010280609130859375,
+     "routed_gb": 252.65625,
+     "disk_gb": 269.1713151410222,
+     "expert_uses_per_token": 1056,
+     "per_token_gb": 10.8563232421875,
+     "gpu_cache_gb": 73.4849348589778,
+     "gpu_frac": 0.2908494638821632,
+     "ram_frac": 0.4749536178107607,
+     "trunk_fits": true,
+     "fits": false,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.04296875,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 0.2908494638821632,
+       "ram_or_gpu_hit": 0.7658030816929239,
+       "gb_from_ram": 5.15625,
+       "gb_from_disk": 2.542517447465798,
+       "tokens_per_s": 1.6102300408175254
+      },
+      "zipf": {
+       "gpu_hit": 0.8844418953253496,
+       "ram_or_gpu_hit": 0.9750297488773912,
+       "gb_from_ram": 0.9834510199769076,
+       "gb_from_disk": 0.2710851176256359,
+       "tokens_per_s": 11.37669417459378
+      }
+     }
+    },
+    "trunk4.125_experts3.125": {
+     "name": "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 3.125,
+     "trunk_gb": 16.515065141022205,
+     "reserve_gb": 6.0,
+     "params": 560524603904,
+     "active_params": 56998408704.0,
+     "aux_params": 0,
+     "kind": "moe",
+     "experts": 24576,
+     "expert_gb": 0.007788340250651042,
+     "routed_gb": 191.40625,
+     "disk_gb": 207.9213151410222,
+     "expert_uses_per_token": 1056,
+     "per_token_gb": 8.2244873046875,
+     "gpu_cache_gb": 73.4849348589778,
+     "gpu_frac": 0.38392129232445543,
+     "ram_frac": 0.6160787076755445,
+     "trunk_fits": true,
+     "fits": false,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.04296875,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 0.38392129232445543,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 5.066931509965797,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 3.9471620961647855
+      },
+      "zipf": {
+       "gpu_hit": 0.9104174458335031,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.7367705794638336,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 27.145492175535157
+      }
+     }
+    },
+    "trunk4.125_experts2.125": {
+     "name": "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 2.125,
+     "trunk_gb": 16.515065141022205,
+     "reserve_gb": 6.0,
+     "params": 560524603904,
+     "active_params": 56998408704.0,
+     "aux_params": 0,
+     "kind": "moe",
+     "experts": 24576,
+     "expert_gb": 0.005296071370442709,
+     "routed_gb": 130.15625,
+     "disk_gb": 146.6713151410222,
+     "expert_uses_per_token": 1056,
+     "per_token_gb": 5.592651367187501,
+     "gpu_cache_gb": 73.4849348589778,
+     "gpu_frac": 0.5645901357712579,
+     "ram_frac": 0.43540986422874206,
+     "trunk_fits": true,
+     "fits": false,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.04296875,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 0.5645901357712579,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 2.4350955724657983,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 8.213229996450542
+      },
+      "zipf": {
+       "gpu_hit": 0.9465054389148184,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.29917643019013607,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 66.8501859831985
+      }
+     }
+    }
+   },
+   "suggestion": {
+    "kind": "paged",
+    "trunk_bits": 4.125,
+    "expert_bits": 3.125,
+    "how": "bantam quantize --model nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16 --out DIR --bits 4 --rules 'experts=3'; then --expert_budget_gb 73 to bantam chat / eval / finetune"
    }
   },
   "deepseek-ai/DeepSeek-V3": {
    "describe": {
     "name": "deepseek-ai/DeepSeek-V3",
-    "params": 684531386000,
-    "trunk_params": 19307726480,
-    "routed_params": 665223659520,
-    "moe_layers": 59,
+    "model_type": "deepseek_v3",
+    "params": 684489845504,
+    "trunk_params": 17117648384,
+    "routed_params": 653908770816,
+    "aux_params": 13463426304,
+    "moe_layers": 58,
     "experts_per_layer": 256,
-    "expert_params": 44042880.0,
+    "expert_params": 44040192.0,
     "top_k": 8,
-    "active_params": 40095965840.0,
+    "active_params": 37552297472.0,
     "stored_bytes": 688574839360,
-    "routed_stored_bits": 8.00146475434849,
-    "trunk_stored_bits": 9.62490584608696,
+    "routed_stored_bits": 8.001953125,
+    "trunk_stored_bits": 8.918138691918115,
     "tensors": 91991
    },
-   "bits_per_weight_to_fit_whole": 1.1293771609180825,
+   "bits_per_weight_to_fit_whole": 1.1521068189858836,
    "plans": {
     "trunk4.125_experts4.125": {
      "name": "deepseek-ai/DeepSeek-V3",
@@ -377,38 +1182,39 @@
      "ram_gb": 128.0,
      "trunk_bits": 4.125,
      "expert_bits": 4.125,
-     "trunk_gb": 9.271825166651979,
+     "trunk_gb": 8.220120750367641,
      "reserve_gb": 6.0,
-     "params": 684531386000,
-     "active_params": 40095965840.0,
+     "params": 684489845504,
+     "active_params": 37552297472.0,
+     "aux_params": 13463426304,
      "kind": "moe",
-     "experts": 15104,
-     "expert_gb": 0.021149972453713417,
-     "routed_gb": 319.44918394088745,
-     "disk_gb": 328.72100910753943,
-     "expert_uses_per_token": 472,
-     "per_token_gb": 9.982786998152733,
-     "gpu_cache_gb": 80.72817483334802,
-     "gpu_frac": 0.2527105370483162,
-     "ram_frac": 0.37564660056294097,
+     "experts": 14848,
+     "expert_gb": 0.021148681640625,
+     "routed_gb": 314.015625,
+     "disk_gb": 322.23574575036764,
+     "expert_uses_per_token": 464,
+     "per_token_gb": 9.81298828125,
+     "gpu_cache_gb": 81.77987924963236,
+     "gpu_frac": 0.26043251589672445,
+     "ram_frac": 0.38214658904314075,
      "trunk_fits": true,
      "fits": false,
      "active_fits": true,
      "min_gpu_frac_for_one_token": 0.03125,
      "paging": {
       "uniform": {
-       "gpu_hit": 0.2527105370483162,
-       "ram_or_gpu_hit": 0.6283571376112571,
-       "gb_from_ram": 3.7499999999999996,
-       "gb_from_disk": 3.7100315346106076,
-       "tokens_per_s": 1.3937194722945037
+       "gpu_hit": 0.26043251589672445,
+       "ram_or_gpu_hit": 0.6425791049398653,
+       "gb_from_ram": 3.7500000000000004,
+       "gb_from_disk": 3.5073670546989884,
+       "tokens_per_s": 1.452322215646084
       },
       "zipf": {
-       "gpu_hit": 0.8651464398780093,
-       "ram_or_gpu_hit": 0.9544490681207691,
-       "gb_from_ram": 0.8914891161226897,
-       "gb_from_disk": 0.4547252505177268,
-       "tokens_per_s": 9.129484826044575
+       "gpu_hit": 0.8678768648273048,
+       "ram_or_gpu_hit": 0.9565673502515853,
+       "gb_from_ram": 0.8703186941268394,
+       "gb_from_disk": 0.42620408300482876,
+       "tokens_per_s": 9.578339257467333
       }
      }
     },
@@ -418,38 +1224,39 @@
      "ram_gb": 128.0,
      "trunk_bits": 4.125,
      "expert_bits": 3.125,
-     "trunk_gb": 9.271825166651979,
+     "trunk_gb": 8.220120750367641,
      "reserve_gb": 6.0,
-     "params": 684531386000,
-     "active_params": 40095965840.0,
+     "params": 684489845504,
+     "active_params": 37552297472.0,
+     "aux_params": 13463426304,
      "kind": "moe",
-     "experts": 15104,
-     "expert_gb": 0.016022706404328346,
-     "routed_gb": 242.00695753097534,
-     "disk_gb": 251.27878269762732,
-     "expert_uses_per_token": 472,
-     "per_token_gb": 7.562717422842979,
-     "gpu_cache_gb": 80.72817483334802,
-     "gpu_frac": 0.3335779089037774,
-     "ram_frac": 0.49585351274308204,
+     "experts": 14848,
+     "expert_gb": 0.016021728515625,
+     "routed_gb": 237.890625,
+     "disk_gb": 246.11074575036764,
+     "expert_uses_per_token": 464,
+     "per_token_gb": 7.43408203125,
+     "gpu_cache_gb": 81.77987924963236,
+     "gpu_frac": 0.34377092098367623,
+     "ram_frac": 0.5044334975369458,
      "trunk_fits": true,
      "fits": false,
      "active_fits": true,
      "min_gpu_frac_for_one_token": 0.03125,
      "paging": {
       "uniform": {
-       "gpu_hit": 0.3335779089037774,
-       "ram_or_gpu_hit": 0.8294314216468595,
-       "gb_from_ram": 3.75,
-       "gb_from_disk": 1.2899619593008538,
-       "tokens_per_s": 2.689760737897793
+       "gpu_hit": 0.34377092098367623,
+       "ram_or_gpu_hit": 0.848204418520622,
+       "gb_from_ram": 3.7499999999999996,
+       "gb_from_disk": 1.1284608046989892,
+       "tokens_per_s": 2.8677232287075647
       },
       "zipf": {
-       "gpu_hit": 0.8923569026322983,
-       "ram_or_gpu_hit": 0.9816671538732515,
-       "gb_from_ram": 0.675428193098441,
-       "gb_from_disk": 0.13864613481306,
-       "tokens_per_s": 18.664377050420182
+       "gpu_hit": 0.8951331181063595,
+       "ram_or_gpu_hit": 0.9838311333579461,
+       "gb_from_ram": 0.6593883213893584,
+       "gb_from_disk": 0.12020068096937012,
+       "tokens_per_s": 19.94378170140734
       }
      }
     },
@@ -459,60 +1266,223 @@
      "ram_gb": 128.0,
      "trunk_bits": 4.125,
      "expert_bits": 2.125,
-     "trunk_gb": 9.271825166651979,
+     "trunk_gb": 8.220120750367641,
      "reserve_gb": 6.0,
-     "params": 684531386000,
-     "active_params": 40095965840.0,
+     "params": 684489845504,
+     "active_params": 37552297472.0,
+     "aux_params": 13463426304,
      "kind": "moe",
-     "experts": 15104,
-     "expert_gb": 0.010895440354943275,
-     "routed_gb": 164.56473112106323,
-     "disk_gb": 173.8365562877152,
-     "expert_uses_per_token": 472,
-     "per_token_gb": 5.142647847533226,
-     "gpu_cache_gb": 80.72817483334802,
-     "gpu_frac": 0.49055574838790794,
-     "ram_frac": 0.5094442516120921,
+     "experts": 14848,
+     "expert_gb": 0.010894775390625,
+     "routed_gb": 161.765625,
+     "disk_gb": 169.98574575036764,
+     "expert_uses_per_token": 464,
+     "per_token_gb": 5.05517578125,
+     "gpu_cache_gb": 81.77987924963236,
+     "gpu_frac": 0.505545472034818,
+     "ram_frac": 0.49445452796518197,
      "trunk_fits": true,
      "fits": false,
      "active_fits": true,
      "min_gpu_frac_for_one_token": 0.03125,
      "paging": {
       "uniform": {
-       "gpu_hit": 0.49055574838790794,
+       "gpu_hit": 0.505545472034818,
        "ram_or_gpu_hit": 1.0,
-       "gb_from_ram": 2.6198923839911004,
+       "gb_from_ram": 2.499554554698989,
        "gb_from_disk": 0.0,
-       "tokens_per_s": 7.6339013473264625
+       "tokens_per_s": 8.001425678988038
       },
       "zipf": {
-       "gpu_hit": 0.9301696004562071,
+       "gpu_hit": 0.9330084942237867,
        "ram_or_gpu_hit": 1.0,
-       "gb_from_ram": 0.35911315390627163,
+       "gb_from_ram": 0.3386538375493828,
        "gb_from_disk": 0.0,
-       "tokens_per_s": 55.692752500010045
+       "tokens_per_s": 59.05735527678343
       }
      }
     }
+   },
+   "suggestion": {
+    "kind": "paged",
+    "trunk_bits": 4.125,
+    "expert_bits": 3.125,
+    "how": "bantam quantize --model deepseek-ai/DeepSeek-V3 --out DIR --bits 4 --rules 'experts=3'; then --expert_budget_gb 81 to bantam chat / eval / finetune"
+   }
+  },
+  "zai-org/GLM-5.3": {
+   "describe": {
+    "name": "zai-org/GLM-5.3",
+    "model_type": "glm_moe_dsa",
+    "params": 753329940480,
+    "trunk_params": 18601288704,
+    "routed_params": 724775731200,
+    "aux_params": 9952920576,
+    "moe_layers": 75,
+    "experts_per_layer": 256,
+    "expert_params": 37748736.0,
+    "top_k": 8,
+    "active_params": 41250530304.0,
+    "stored_bytes": 755617140416,
+    "routed_stored_bits": 8.001953125,
+    "trunk_stored_bits": 8.873290182981076,
+    "tensors": 118629
+   },
+   "bits_per_weight_to_fit_whole": 1.039975803098995,
+   "plans": {
+    "trunk4.125_experts4.125": {
+     "name": "zai-org/GLM-5.3",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 4.125,
+     "trunk_gb": 8.932584419846535,
+     "reserve_gb": 6.0,
+     "params": 753329940480,
+     "active_params": 41250530304.0,
+     "aux_params": 9952920576,
+     "kind": "moe",
+     "experts": 19200,
+     "expert_gb": 0.01812744140625,
+     "routed_gb": 348.046875,
+     "disk_gb": 356.97945941984653,
+     "expert_uses_per_token": 600,
+     "per_token_gb": 10.87646484375,
+     "gpu_cache_gb": 81.06741558015347,
+     "gpu_frac": 0.2329209695681177,
+     "ram_frac": 0.3447811447811448,
+     "trunk_fits": true,
+     "fits": false,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.03125,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 0.2329209695681177,
+       "ram_or_gpu_hit": 0.5777021143492624,
+       "gb_from_ram": 3.7499999999999996,
+       "gb_from_disk": 4.593108106870204,
+       "tokens_per_s": 1.1853140054885543
+      },
+      "zipf": {
+       "gpu_hit": 0.8604316755724716,
+       "ram_or_gpu_hit": 0.9474431784364392,
+       "gb_from_ram": 0.9463775519017964,
+       "gb_from_disk": 0.5716324220353108,
+       "tokens_per_s": 7.753100819104685
+      }
+     }
+    },
+    "trunk4.125_experts3.125": {
+     "name": "zai-org/GLM-5.3",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 3.125,
+     "trunk_gb": 8.932584419846535,
+     "reserve_gb": 6.0,
+     "params": 753329940480,
+     "active_params": 41250530304.0,
+     "aux_params": 9952920576,
+     "kind": "moe",
+     "experts": 19200,
+     "expert_gb": 0.01373291015625,
+     "routed_gb": 263.671875,
+     "disk_gb": 272.60445941984653,
+     "expert_uses_per_token": 600,
+     "per_token_gb": 8.23974609375,
+     "gpu_cache_gb": 81.06741558015347,
+     "gpu_frac": 0.30745567982991534,
+     "ram_frac": 0.45511111111111113,
+     "trunk_fits": true,
+     "fits": false,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.03125,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 0.30745567982991534,
+       "ram_or_gpu_hit": 0.7625667909410265,
+       "gb_from_ram": 3.7500000000000004,
+       "gb_from_disk": 1.9563893568702035,
+       "tokens_per_s": 2.141400101318249
+      },
+      "zipf": {
+       "gpu_hit": 0.8870244471807793,
+       "ram_or_gpu_hit": 0.9740337205191069,
+       "gb_from_ram": 0.7169343201095103,
+       "gb_from_disk": 0.21395554992191002,
+       "tokens_per_s": 15.057566303376872
+      }
+     }
+    },
+    "trunk4.125_experts2.125": {
+     "name": "zai-org/GLM-5.3",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 2.125,
+     "trunk_gb": 8.932584419846535,
+     "reserve_gb": 6.0,
+     "params": 753329940480,
+     "active_params": 41250530304.0,
+     "aux_params": 9952920576,
+     "kind": "moe",
+     "experts": 19200,
+     "expert_gb": 0.00933837890625,
+     "routed_gb": 179.296875,
+     "disk_gb": 188.22945941984653,
+     "expert_uses_per_token": 600,
+     "per_token_gb": 5.60302734375,
+     "gpu_cache_gb": 81.06741558015347,
+     "gpu_frac": 0.45214070563222847,
+     "ram_frac": 0.5478592943677716,
+     "trunk_fits": true,
+     "fits": false,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.03125,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 0.45214070563222847,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 3.0696706068702047,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 6.515357040341125
+      },
+      "zipf": {
+       "gpu_hit": 0.9239670716818192,
+       "ram_or_gpu_hit": 1.0,
+       "gb_from_ram": 0.4260145763921505,
+       "gb_from_disk": 0.0,
+       "tokens_per_s": 46.94675043604566
+      }
+     }
+    }
+   },
+   "suggestion": {
+    "kind": "paged",
+    "trunk_bits": 4.125,
+    "expert_bits": 3.125,
+    "how": "bantam quantize --model zai-org/GLM-5.3 --out DIR --bits 4 --rules 'experts=3'; then --expert_budget_gb 81 to bantam chat / eval / finetune"
    }
   },
   "moonshotai/Kimi-K2-Instruct": {
    "describe": {
     "name": "moonshotai/Kimi-K2-Instruct",
-    "params": 1026470731056,
-    "trunk_params": 11722775856,
-    "routed_params": 1014747955200,
+    "model_type": "kimi_k2",
+    "params": 1026408235864,
+    "trunk_params": 11722212184,
+    "routed_params": 1014686023680,
+    "aux_params": 0,
     "moe_layers": 60,
     "experts_per_layer": 384,
-    "expert_params": 44042880.0,
+    "expert_params": 44040192.0,
     "top_k": 8,
-    "active_params": 32863358256.0,
+    "active_params": 32861504344.0,
     "stored_bytes": 1029173256720,
-    "routed_stored_bits": 8.00146475434849,
-    "trunk_stored_bits": 9.71749840475667,
+    "routed_stored_bits": 8.001953125,
+    "trunk_stored_bits": 9.717965678482381,
     "tensors": 139644
    },
-   "bits_per_weight_to_fit_whole": 0.7531574840762052,
+   "bits_per_weight_to_fit_whole": 0.7532033417768051,
    "plans": {
     "trunk4.125_experts4.125": {
      "name": "moonshotai/Kimi-K2-Instruct",
@@ -520,38 +1490,39 @@
      "ram_gb": 128.0,
      "trunk_bits": 4.125,
      "expert_bits": 4.125,
-     "trunk_gb": 5.629431736422703,
+     "trunk_gb": 5.629161053686403,
      "reserve_gb": 6.0,
-     "params": 1026470731056,
-     "active_params": 32863358256.0,
+     "params": 1026408235864,
+     "active_params": 32861504344.0,
+     "aux_params": 0,
      "kind": "moe",
      "experts": 23040,
-     "expert_gb": 0.021149972453713417,
-     "routed_gb": 487.29536533355713,
-     "disk_gb": 492.92479706997983,
+     "expert_gb": 0.021148681640625,
+     "routed_gb": 487.265625,
+     "disk_gb": 492.8947860536864,
      "expert_uses_per_token": 480,
-     "per_token_gb": 10.15198677778244,
-     "gpu_cache_gb": 84.3705682635773,
-     "gpu_frac": 0.17314051038803754,
-     "ram_frac": 0.24625721592459462,
+     "per_token_gb": 10.1513671875,
+     "gpu_cache_gb": 84.3708389463136,
+     "gpu_frac": 0.17315163355985475,
+     "ram_frac": 0.24627224627224628,
      "trunk_fits": true,
      "fits": false,
      "active_fits": true,
      "min_gpu_frac_for_one_token": 0.020833333333333332,
      "paging": {
       "uniform": {
-       "gpu_hit": 0.17314051038803754,
-       "ram_or_gpu_hit": 0.41939772631263217,
-       "gb_from_ram": 2.5,
-       "gb_from_disk": 5.89426660562458,
-       "tokens_per_s": 1.0340854346294626
+       "gpu_hit": 0.17315163355985475,
+       "ram_or_gpu_hit": 0.41942387983210105,
+       "gb_from_ram": 2.5000000000000004,
+       "gb_from_disk": 5.893641376118467,
+       "tokens_per_s": 1.0341809546444323
       },
       "zipf": {
        "gpu_hit": 0.8349029965345495,
-       "ram_or_gpu_hit": 0.9181969148708528,
-       "gb_from_ram": 0.8455987576198413,
-       "gb_from_disk": 0.8304638386129142,
-       "tokens_per_s": 6.214359517487473
+       "ram_or_gpu_hit": 0.9182066569488418,
+       "gb_from_ram": 0.8456460449282903,
+       "gb_from_disk": 0.830314258805458,
+       "tokens_per_s": 6.21509351255786
       }
      }
     },
@@ -561,38 +1532,39 @@
      "ram_gb": 128.0,
      "trunk_bits": 4.125,
      "expert_bits": 3.125,
-     "trunk_gb": 5.629431736422703,
+     "trunk_gb": 5.629161053686403,
      "reserve_gb": 6.0,
-     "params": 1026470731056,
-     "active_params": 32863358256.0,
+     "params": 1026408235864,
+     "active_params": 32861504344.0,
+     "aux_params": 0,
      "kind": "moe",
      "experts": 23040,
-     "expert_gb": 0.016022706404328346,
-     "routed_gb": 369.1631555557251,
-     "disk_gb": 374.7925872921478,
+     "expert_gb": 0.016021728515625,
+     "routed_gb": 369.140625,
+     "disk_gb": 374.7697860536864,
      "expert_uses_per_token": 480,
-     "per_token_gb": 7.690899074077606,
-     "gpu_cache_gb": 84.3705682635773,
-     "gpu_frac": 0.22854547371220957,
-     "ram_frac": 0.3250595250204649,
+     "per_token_gb": 7.6904296875,
+     "gpu_cache_gb": 84.3708389463136,
+     "gpu_frac": 0.22856015629900828,
+     "ram_frac": 0.3250793650793651,
      "trunk_fits": true,
      "fits": false,
      "active_fits": true,
      "min_gpu_frac_for_one_token": 0.020833333333333332,
      "paging": {
       "uniform": {
-       "gpu_hit": 0.22854547371220957,
-       "ram_or_gpu_hit": 0.5536049987326745,
-       "gb_from_ram": 2.5000000000000004,
-       "gb_from_disk": 3.4331789019197445,
-       "tokens_per_s": 1.624816461749248
+       "gpu_hit": 0.22856015629900828,
+       "ram_or_gpu_hit": 0.5536395213783734,
+       "gb_from_ram": 2.5,
+       "gb_from_disk": 3.4327038761184667,
+       "tokens_per_s": 1.6249956360295303
       },
       "zipf": {
        "gpu_hit": 0.861049258613065,
-       "ram_or_gpu_hit": 0.9443326992979164,
-       "gb_from_ram": 0.6405245368491207,
-       "gb_from_disk": 0.42813159142605434,
-       "tokens_per_s": 10.731008907783268
+       "ram_or_gpu_hit": 0.9443400798451793,
+       "gb_from_ram": 0.6405422042997071,
+       "gb_from_disk": 0.42804870236251263,
+       "tokens_per_s": 10.732270910812584
       }
      }
     },
@@ -602,49 +1574,366 @@
      "ram_gb": 128.0,
      "trunk_bits": 4.125,
      "expert_bits": 2.125,
-     "trunk_gb": 5.629431736422703,
+     "trunk_gb": 5.629161053686403,
      "reserve_gb": 6.0,
-     "params": 1026470731056,
-     "active_params": 32863358256.0,
+     "params": 1026408235864,
+     "active_params": 32861504344.0,
+     "aux_params": 0,
      "kind": "moe",
      "experts": 23040,
-     "expert_gb": 0.010895440354943275,
-     "routed_gb": 251.03094577789307,
-     "disk_gb": 256.66037751431577,
+     "expert_gb": 0.010894775390625,
+     "routed_gb": 251.015625,
+     "disk_gb": 256.6447860536864,
      "expert_uses_per_token": 480,
-     "per_token_gb": 5.229811370372772,
-     "gpu_cache_gb": 84.3705682635773,
-     "gpu_frac": 0.3360962848708964,
-     "ram_frac": 0.4780287132653896,
+     "per_token_gb": 5.2294921875,
+     "gpu_cache_gb": 84.3708389463136,
+     "gpu_frac": 0.33611787691030626,
+     "ram_frac": 0.4780578898225957,
      "trunk_fits": true,
      "fits": false,
      "active_fits": true,
      "min_gpu_frac_for_one_token": 0.020833333333333332,
      "paging": {
       "uniform": {
-       "gpu_hit": 0.3360962848708964,
-       "ram_or_gpu_hit": 0.8141249981362859,
+       "gpu_hit": 0.33611787691030626,
+       "ram_or_gpu_hit": 0.8141757667329019,
        "gb_from_ram": 2.5,
-       "gb_from_disk": 0.9720911982149123,
-       "tokens_per_s": 3.7897424917432456
+       "gb_from_disk": 0.971766376118467,
+       "tokens_per_s": 3.79040905797332
       },
       "zipf": {
        "gpu_hit": 0.8973550857211636,
-       "ram_or_gpu_hit": 0.9806381851942015,
-       "gb_from_ram": 0.43555490058398033,
-       "gb_from_disk": 0.10125863922241668,
-       "tokens_per_s": 27.59133323830779
+       "ram_or_gpu_hit": 0.9806482227856987,
+       "gb_from_ram": 0.4355808095513531,
+       "gb_from_disk": 0.10119996775642894,
+       "tokens_per_s": 27.596728879523866
       }
      }
     }
+   },
+   "suggestion": {
+    "kind": "paged",
+    "trunk_bits": 4.125,
+    "expert_bits": 3.125,
+    "how": "bantam quantize --model moonshotai/Kimi-K2-Instruct --out DIR --bits 4 --rules 'experts=3'; then --expert_budget_gb 84 to bantam chat / eval / finetune"
+   }
+  },
+  "moonshotai/Kimi-K2-Thinking": {
+   "describe": {
+    "name": "moonshotai/Kimi-K2-Thinking",
+    "model_type": "kimi_k2",
+    "params": 1026408240256,
+    "trunk_params": 11722216576,
+    "routed_params": 1014686023680,
+    "aux_params": 0,
+    "moe_layers": 60,
+    "experts_per_layer": 384,
+    "expert_params": 44040192.0,
+    "top_k": 8,
+    "active_params": 32861508736.0,
+    "stored_bytes": 594205920512,
+    "routed_stored_bits": 4.500004359654018,
+    "trunk_stored_bits": 16.000031447977232,
+    "tensors": 208276
+   },
+   "bits_per_weight_to_fit_whole": 0.7532033385538487,
+   "plans": {
+    "trunk4.125_experts4.125": {
+     "name": "moonshotai/Kimi-K2-Thinking",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 4.125,
+     "trunk_gb": 5.629163162782788,
+     "reserve_gb": 6.0,
+     "params": 1026408240256,
+     "active_params": 32861508736.0,
+     "aux_params": 0,
+     "kind": "moe",
+     "experts": 23040,
+     "expert_gb": 0.021148681640625,
+     "routed_gb": 487.265625,
+     "disk_gb": 492.8947881627828,
+     "expert_uses_per_token": 480,
+     "per_token_gb": 10.1513671875,
+     "gpu_cache_gb": 84.37083683721721,
+     "gpu_frac": 0.17315162923142222,
+     "ram_frac": 0.24627224627224628,
+     "trunk_fits": true,
+     "fits": false,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.020833333333333332,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 0.17315162923142222,
+       "ram_or_gpu_hit": 0.4194238755036685,
+       "gb_from_ram": 2.5,
+       "gb_from_disk": 5.893641420057974,
+       "tokens_per_s": 1.0341809479309134
+      },
+      "zipf": {
+       "gpu_hit": 0.8349029965345495,
+       "ram_or_gpu_hit": 0.9182066569488418,
+       "gb_from_ram": 0.8456460449282903,
+       "gb_from_disk": 0.830314258805458,
+       "tokens_per_s": 6.21509351255786
+      }
+     }
+    },
+    "trunk4.125_experts3.125": {
+     "name": "moonshotai/Kimi-K2-Thinking",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 3.125,
+     "trunk_gb": 5.629163162782788,
+     "reserve_gb": 6.0,
+     "params": 1026408240256,
+     "active_params": 32861508736.0,
+     "aux_params": 0,
+     "kind": "moe",
+     "experts": 23040,
+     "expert_gb": 0.016021728515625,
+     "routed_gb": 369.140625,
+     "disk_gb": 374.7697881627828,
+     "expert_uses_per_token": 480,
+     "per_token_gb": 7.6904296875,
+     "gpu_cache_gb": 84.37083683721721,
+     "gpu_frac": 0.22856015058547732,
+     "ram_frac": 0.3250793650793651,
+     "trunk_fits": true,
+     "fits": false,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.020833333333333332,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 0.22856015058547732,
+       "ram_or_gpu_hit": 0.5536395156648424,
+       "gb_from_ram": 2.5,
+       "gb_from_disk": 3.4327039200579748,
+       "tokens_per_s": 1.6249956194542245
+      },
+      "zipf": {
+       "gpu_hit": 0.861049258613065,
+       "ram_or_gpu_hit": 0.9443400798451793,
+       "gb_from_ram": 0.6405422042997071,
+       "gb_from_disk": 0.42804870236251263,
+       "tokens_per_s": 10.732270910812584
+      }
+     }
+    },
+    "trunk4.125_experts2.125": {
+     "name": "moonshotai/Kimi-K2-Thinking",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 2.125,
+     "trunk_gb": 5.629163162782788,
+     "reserve_gb": 6.0,
+     "params": 1026408240256,
+     "active_params": 32861508736.0,
+     "aux_params": 0,
+     "kind": "moe",
+     "experts": 23040,
+     "expert_gb": 0.010894775390625,
+     "routed_gb": 251.015625,
+     "disk_gb": 256.6447881627828,
+     "expert_uses_per_token": 480,
+     "per_token_gb": 5.2294921875,
+     "gpu_cache_gb": 84.37083683721721,
+     "gpu_frac": 0.33611786850805486,
+     "ram_frac": 0.4780578898225957,
+     "trunk_fits": true,
+     "fits": false,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.020833333333333332,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 0.33611786850805486,
+       "ram_or_gpu_hit": 0.8141757583306506,
+       "gb_from_ram": 2.5,
+       "gb_from_disk": 0.9717664200579745,
+       "tokens_per_s": 3.79040896778936
+      },
+      "zipf": {
+       "gpu_hit": 0.8973550857211636,
+       "ram_or_gpu_hit": 0.9806482227856987,
+       "gb_from_ram": 0.4355808095513531,
+       "gb_from_disk": 0.10119996775642894,
+       "tokens_per_s": 27.596728879523866
+      }
+     }
+    }
+   },
+   "suggestion": {
+    "kind": "paged",
+    "trunk_bits": 4.125,
+    "expert_bits": 3.125,
+    "how": "bantam quantize --model moonshotai/Kimi-K2-Thinking --out DIR --bits 4 --rules 'experts=3'; then --expert_budget_gb 84 to bantam chat / eval / finetune"
+   }
+  },
+  "deepseek-ai/DeepSeek-V4-Pro": {
+   "describe": {
+    "name": "deepseek-ai/DeepSeek-V4-Pro",
+    "model_type": "deepseek_v4",
+    "params": 1598837347742,
+    "trunk_params": 25601015651,
+    "routed_params": 1547396186112,
+    "aux_params": 25840145979,
+    "moe_layers": 61,
+    "experts_per_layer": 384,
+    "expert_params": 66060288.0,
+    "top_k": 6,
+    "active_params": 49779081059.0,
+    "stored_bytes": 864704792696,
+    "routed_stored_bits": 4.25,
+    "trunk_stored_bits": 8.966513367489524,
+    "tensors": 145116
+   },
+   "bits_per_weight_to_fit_whole": 0.4914783779739237,
+   "plans": {
+    "trunk4.125_experts4.125": {
+     "name": "deepseek-ai/DeepSeek-V4-Pro",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 4.125,
+     "trunk_gb": 12.293945713943685,
+     "reserve_gb": 6.0,
+     "params": 1598837347742,
+     "active_params": 49779081059.0,
+     "aux_params": 25840145979,
+     "kind": "moe",
+     "experts": 23424,
+     "expert_gb": 0.0317230224609375,
+     "routed_gb": 743.080078125,
+     "disk_gb": 755.3740238389437,
+     "expert_uses_per_token": 366,
+     "per_token_gb": 11.610626220703125,
+     "gpu_cache_gb": 77.70605428605631,
+     "gpu_frac": 0.10457292097256939,
+     "ram_frac": 0.16148999755557134,
+     "trunk_fits": true,
+     "fits": false,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.015625,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 0.10457292097256939,
+       "ram_or_gpu_hit": 0.26606291852814073,
+       "gb_from_ram": 1.8750000000000004,
+       "gb_from_disk": 8.521469122483495,
+       "tokens_per_s": 0.7627167389391404
+      },
+      "zipf": {
+       "gpu_hit": 0.7877870764874082,
+       "ram_or_gpu_hit": 0.8755428965918836,
+       "gb_from_ram": 1.018900025924328,
+       "gb_from_disk": 1.445024908183037,
+       "tokens_per_s": 3.885349082773018
+      }
+     }
+    },
+    "trunk4.125_experts3.125": {
+     "name": "deepseek-ai/DeepSeek-V4-Pro",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 3.125,
+     "trunk_gb": 12.293945713943685,
+     "reserve_gb": 6.0,
+     "params": 1598837347742,
+     "active_params": 49779081059.0,
+     "aux_params": 25840145979,
+     "kind": "moe",
+     "experts": 23424,
+     "expert_gb": 0.0240325927734375,
+     "routed_gb": 562.939453125,
+     "disk_gb": 575.2333988389437,
+     "expert_uses_per_token": 366,
+     "per_token_gb": 8.795928955078125,
+     "gpu_cache_gb": 77.70605428605631,
+     "gpu_frac": 0.1380362556837916,
+     "ram_frac": 0.21316679677335415,
+     "trunk_fits": true,
+     "fits": false,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.015625,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 0.1380362556837916,
+       "ram_or_gpu_hit": 0.3512030524571458,
+       "gb_from_ram": 1.8750000000000002,
+       "gb_from_disk": 5.706771856858495,
+       "tokens_per_s": 1.100106232144233
+      },
+      "zipf": {
+       "gpu_hit": 0.8138543634911058,
+       "ram_or_gpu_hit": 0.9016479367808296,
+       "gb_from_ram": 0.7722260333688542,
+       "gb_from_disk": 0.8650977606611757,
+       "tokens_per_s": 6.16535369931517
+      }
+     }
+    },
+    "trunk4.125_experts2.125": {
+     "name": "deepseek-ai/DeepSeek-V4-Pro",
+     "vram_gb": 96.0,
+     "ram_gb": 128.0,
+     "trunk_bits": 4.125,
+     "expert_bits": 2.125,
+     "trunk_gb": 12.293945713943685,
+     "reserve_gb": 6.0,
+     "params": 1598837347742,
+     "active_params": 49779081059.0,
+     "aux_params": 25840145979,
+     "kind": "moe",
+     "experts": 23424,
+     "expert_gb": 0.0163421630859375,
+     "routed_gb": 382.798828125,
+     "disk_gb": 395.0927738389437,
+     "expert_uses_per_token": 366,
+     "per_token_gb": 5.981231689453125,
+     "gpu_cache_gb": 77.70605428605631,
+     "gpu_frac": 0.2029944936526347,
+     "ram_frac": 0.31348058349022667,
+     "trunk_fits": true,
+     "fits": false,
+     "active_fits": true,
+     "min_gpu_frac_for_one_token": 0.015625,
+     "paging": {
+      "uniform": {
+       "gpu_hit": 0.2029944936526347,
+       "ram_or_gpu_hit": 0.5164750771428613,
+       "gb_from_ram": 1.8749999999999998,
+       "gb_from_disk": 2.8920745912334955,
+       "tokens_per_s": 1.9727620233205914
+      },
+      "zipf": {
+       "gpu_hit": 0.8501168393520341,
+       "ram_or_gpu_hit": 0.937894670540026,
+       "gb_from_ram": 0.5250195455330838,
+       "gb_from_disk": 0.3714663646499235,
+       "tokens_per_s": 12.60754220927355
+      }
+     }
+    }
+   },
+   "suggestion": {
+    "kind": "paged",
+    "trunk_bits": 4.125,
+    "expert_bits": 3.125,
+    "how": "bantam quantize --model deepseek-ai/DeepSeek-V4-Pro --out DIR --bits 4 --rules 'experts=3'; then --expert_budget_gb 77 to bantam chat / eval / finetune"
    }
   },
   "moonshotai/Kimi-K3": {
    "describe": {
     "name": "moonshotai/Kimi-K3",
+    "model_type": "kimi_k3",
     "params": 2779931837184,
     "trunk_params": 57191006976,
     "routed_params": 2722740830208,
+    "aux_params": 0,
     "moe_layers": 92,
     "experts_per_layer": 896,
     "expert_params": 33030144.0,
@@ -667,6 +1956,7 @@
      "reserve_gb": 6.0,
      "params": 2779931837184,
      "active_params": 105811378944.0,
+     "aux_params": 0,
      "kind": "moe",
      "experts": 82432,
      "expert_gb": 0.01586151123046875,
@@ -708,6 +1998,7 @@
      "reserve_gb": 6.0,
      "params": 2779931837184,
      "active_params": 105811378944.0,
+     "aux_params": 0,
      "kind": "moe",
      "experts": 82432,
      "expert_gb": 0.01201629638671875,
@@ -749,6 +2040,7 @@
      "reserve_gb": 6.0,
      "params": 2779931837184,
      "active_params": 105811378944.0,
+     "aux_params": 0,
      "kind": "moe",
      "experts": 82432,
      "expert_gb": 0.00817108154296875,
@@ -780,6 +2072,12 @@
       }
      }
     }
+   },
+   "suggestion": {
+    "kind": "paged",
+    "trunk_bits": 4.125,
+    "expert_bits": 3.125,
+    "how": "bantam quantize --model moonshotai/Kimi-K3 --out DIR --bits 4 --rules 'experts=3'; then --expert_budget_gb 62 to bantam chat / eval / finetune"
    }
   }
  }

@@ -837,6 +837,12 @@ estimates: they bracket the unknown cache hit rate between evenly spread routing
 worst case) and a Zipf-distributed expert popularity (an assumption), and they count
 paging only, not compute.
 
+The output ends with a suggestion: the highest-precision setup that fits the GPU (the
+whole model at 16, 8.125, 4.125, 3.125 or 2.125 bits per weight; for a
+mixture-of-experts model the trunk at 4.125 bits and the experts lower; or the experts
+paged at 3.125 bits) and the command that produces it. For an architecture Bantam has
+no class for, the suggestion says so instead of naming a command.
+
 ---
 
 ## bantam models

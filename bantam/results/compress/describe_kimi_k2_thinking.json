@@ -1,0 +1,17 @@
+{
+ "name": "moonshotai/Kimi-K2-Thinking",
+ "model_type": "kimi_k2",
+ "params": 1026408240256,
+ "trunk_params": 11722216576,
+ "routed_params": 1014686023680,
+ "aux_params": 0,
+ "moe_layers": 60,
+ "experts_per_layer": 384,
+ "expert_params": 44040192.0,
+ "top_k": 8,
+ "active_params": 32861508736.0,
+ "stored_bytes": 594205920512,
+ "routed_stored_bits": 4.500004359654018,
+ "trunk_stored_bits": 16.000031447977232,
+ "tensors": 208276
+}

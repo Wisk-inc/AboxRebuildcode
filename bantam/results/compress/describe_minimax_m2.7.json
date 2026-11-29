@@ -1,0 +1,17 @@
+{
+ "name": "MiniMaxAI/MiniMax-M2.7",
+ "model_type": "minimax_m2",
+ "params": 228689764864,
+ "trunk_params": 4009288192,
+ "routed_params": 224680476672,
+ "aux_params": 0,
+ "moe_layers": 62,
+ "experts_per_layer": 256,
+ "expert_params": 14155776.0,
+ "top_k": 8,
+ "active_params": 11030553088.0,
+ "stored_bytes": 230121630720,
+ "routed_stored_bits": 8.001953125,
+ "trunk_stored_bits": 10.747644286080794,
+ "tensors": 96103
+}

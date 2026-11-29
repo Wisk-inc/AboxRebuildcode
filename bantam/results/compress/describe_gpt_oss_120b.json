@@ -1,8 +1,10 @@
 {
  "name": "openai/gpt-oss-120b",
+ "model_type": "gpt_oss",
  "params": 116829156672,
  "trunk_params": 2127557952,
  "routed_params": 114701598720,
+ "aux_params": 0,
  "moe_layers": 36,
  "experts_per_layer": 128,
  "expert_params": 24891840.0,

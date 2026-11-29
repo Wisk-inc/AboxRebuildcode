@@ -1,0 +1,17 @@
+{
+ "name": "nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16",
+ "model_type": "nemotron_h",
+ "params": 560524603904,
+ "trunk_params": 34391110144,
+ "routed_params": 526133493760,
+ "aux_params": 0,
+ "moe_layers": 48,
+ "experts_per_layer": 512,
+ "expert_params": 21408426.666666668,
+ "top_k": 22,
+ "active_params": 56998408704.0,
+ "stored_bytes": 1121049257984,
+ "routed_stored_bits": 16.0,
+ "trunk_stored_bits": 16.00001167185352,
+ "tensors": 51023
+}

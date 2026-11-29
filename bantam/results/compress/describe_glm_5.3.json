@@ -1,0 +1,17 @@
+{
+ "name": "zai-org/GLM-5.3",
+ "model_type": "glm_moe_dsa",
+ "params": 753329940480,
+ "trunk_params": 18601288704,
+ "routed_params": 724775731200,
+ "aux_params": 9952920576,
+ "moe_layers": 75,
+ "experts_per_layer": 256,
+ "expert_params": 37748736.0,
+ "top_k": 8,
+ "active_params": 41250530304.0,
+ "stored_bytes": 755617140416,
+ "routed_stored_bits": 8.001953125,
+ "trunk_stored_bits": 8.873290182981076,
+ "tensors": 118629
+}
