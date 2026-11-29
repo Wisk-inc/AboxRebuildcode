@@ -52,6 +52,28 @@ def load():
         return json.load(f)
 
 
+def resolve(name, quiet=False):
+    """A short name of a catalog model -> its hub id: `deepseek-v3`, `kimi-k2-thinking`,
+    `qwen3-235b-a22b` (the part after the organization, any case; or a fragment that
+    only one catalog id contains). Local paths and `org/name` ids are returned as given."""
+    if not isinstance(name, str) or "/" in name or os.path.exists(name):
+        return name
+    try:
+        ids = [e["id"] for e in load()]
+    except (OSError, ValueError):
+        return name
+    low = name.lower()
+    hits = [i for i in ids if i.split("/")[-1].lower() == low] or [i for i in ids if low in i.lower()]
+    if len(hits) == 1:
+        if not quiet:
+            import sys
+            print(f"[models] {name} -> {hits[0]}", file=sys.stderr, flush=True)
+        return hits[0]
+    if len(hits) > 1:
+        raise SystemExit(f"bantam: error: '{name}' matches several catalog models: {', '.join(hits[:6])}")
+    return name
+
+
 def weight_format(config, desc):
     """How the weights are stored, from config.quantization_config and the stored bits."""
     text = config.get("text_config", config)

@@ -42,6 +42,8 @@ def main(argv=None):
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     from ..compress import plan as P
+    from ..compress.catalog import resolve
+    args.model = resolve(args.model)
     if os.path.isfile(args.model):
         desc = json.load(open(args.model))
     else:

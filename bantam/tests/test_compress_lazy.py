@@ -926,3 +926,20 @@ def test_quantize_command_reports_its_device(tmp_path, capsys):
                    "--seq", "32", "--min_numel", "1024", "--threads", "1", "--device", "cpu"]) == 0
     man = json.load(open(tmp_path / "q" / "bantam_compress.json"))
     assert man["device"] == "cpu" and "peak_vram_gb" not in man
+
+
+def test_catalog_short_names_resolve_to_hub_ids(tmp_path, capsys, monkeypatch):
+    from bantamtrain.compress import catalog
+    assert catalog.resolve("deepseek-v3", quiet=True) == "deepseek-ai/DeepSeek-V3"
+    assert catalog.resolve("KIMI-K2-THINKING", quiet=True) == "moonshotai/Kimi-K2-Thinking"
+    assert catalog.resolve("gpt-oss-120b", quiet=True) == "openai/gpt-oss-120b"
+    assert catalog.resolve("some-org/some-model") == "some-org/some-model"       # ids pass through
+    assert catalog.resolve(str(tmp_path)) == str(tmp_path)                       # so do paths
+    assert catalog.resolve("no-such-model-anywhere", quiet=True) == "no-such-model-anywhere"
+    with pytest.raises(SystemExit, match="several"):
+        catalog.resolve("deepseek", quiet=True)
+    monkeypatch.chdir(tmp_path)
+    os.makedirs(tmp_path / "deepseek-v3")                                         # a local directory wins
+    assert catalog.resolve("deepseek-v3", quiet=True) == "deepseek-v3"
+    assert bantam(["models", "--resolve", "qwen3-235b-a22b"]) == 0
+    assert capsys.readouterr().out.strip() == "Qwen/Qwen3-235B-A22B"

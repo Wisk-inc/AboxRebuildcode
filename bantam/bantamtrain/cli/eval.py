@@ -105,8 +105,9 @@ def main(argv=None):
         ap.error("--seq must be >= 2, --windows and --batch >= 1")
     if args.threads:
         torch.set_num_threads(args.threads)
+    from ..compress.catalog import resolve
     rows = []
-    for name in args.model:
+    for name in map(resolve, args.model):
         try:
             rows.append(evaluate(name, args))
         except ValueError as e:

@@ -3,14 +3,14 @@
 
     python experiments/lazy_remote.py --out results/compress/lazy_remote.json
 
-Three runs of the same quantization (same calibration text and seed), each in its own
-process so the peak memory is its own:
+Runs of the same quantization (same calibration text and seed), each in its own process
+so the peak memory is its own:
 
     eager        local files, each block's experts held whole (--lazy_experts off)
-    lazy         local files, one expert at a time
+    lazy         local files, one expert at a time (not run by default)
     lazy_remote  the hub by ranged requests, one expert at a time: no shard is downloaded
 
-and then the three directories are compared: stored tensors, perplexity on WikiText-2.
+and then the directories are compared: stored tensors, perplexity on WikiText-2.
 """
 import argparse
 import json
@@ -34,11 +34,13 @@ def main():
     ap.add_argument("--seq", type=int, default=256)
     ap.add_argument("--windows", type=int, default=16)
     ap.add_argument("--dir", required=True, help="where the three output directories go")
+    ap.add_argument("--runs", default="eager,lazy_remote", help="comma list of eager, lazy, lazy_remote")
     ap.add_argument("--threads", type=int, default=4)
     ap.add_argument("--out", required=True)
     args = ap.parse_args()
-    runs = {"eager": ["--lazy_experts", "off"], "lazy": ["--lazy_experts", "on"],
-            "lazy_remote": ["--lazy_experts", "on", "--remote", "1"]}
+    known = {"eager": ["--lazy_experts", "off"], "lazy": ["--lazy_experts", "on"],
+             "lazy_remote": ["--lazy_experts", "on", "--remote", "1"]}
+    runs = {k: known[k] for k in args.runs.split(",")}
     res = {"model": args.model, "bits": args.bits, "calibration": [args.nsamples, args.seq], "runs": {}}
     for name, extra in runs.items():
         out = os.path.join(args.dir, name)
@@ -56,7 +58,7 @@ def main():
     tok = AutoTokenizer.from_pretrained(args.model)
     ids = tok(read_text("wikitext", "test"), return_tensors="pt").input_ids[0]
     torch.set_num_threads(args.threads)
-    ref = LocalCheckpoint(os.path.join(args.dir, "eager"))
+    ref = LocalCheckpoint(os.path.join(args.dir, next(iter(runs))))
     for name in runs:
         ck = LocalCheckpoint(os.path.join(args.dir, name))
         same = sum(1 for k in ref.where if k in ck.where and torch.equal(ref.tensor(k), ck.tensor(k)))

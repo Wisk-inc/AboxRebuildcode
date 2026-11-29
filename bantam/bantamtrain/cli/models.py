@@ -2,8 +2,11 @@
 
     bantam models                                 # every catalog model on a 96 GiB GPU
     bantam models --vram_gb 24 --ram_gb 64 --family qwen
-    bantam models --add deepseek-ai/DeepSeek-V4-Flash --vram_gb 96
+    bantam models --add some-org/some-model --vram_gb 96
     bantam models --json
+
+Catalog models can be named without their organization in `bantam fit`, `quantize` and
+`eval`: `bantam fit --model deepseek-v3`, `bantam quantize --model qwen3-8b --out q`.
 
 Lists released models with their exact parameter counts (from checkpoint headers), the
 format they are released in, what one 96 GiB GPU (or yours) can do with each (fit whole
@@ -27,10 +30,14 @@ def main(argv=None):
     ap.add_argument("--family", default="", help="only models whose id contains this text")
     ap.add_argument("--add", default="", help="comma-separated hub ids to count now and include")
     ap.add_argument("--only", default="", choices=["", "full", "fits"], help="filter the table")
+    ap.add_argument("--resolve", default="", help="print the hub id of a short name (deepseek-v3) and exit")
     ap.add_argument("--json", action="store_true")
     args = ap.parse_args(argv)
     from ..compress import catalog as C
     entries = C.load()
+    if args.resolve:
+        print(C.resolve(args.resolve, quiet=True))
+        return 0
     known = {e["id"] for e in entries}
     for repo in [r for r in args.add.split(",") if r]:
         if repo in known:

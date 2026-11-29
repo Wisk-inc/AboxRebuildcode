@@ -99,6 +99,8 @@ def main(argv=None):
         ap.error("--nsamples and --batch must be >= 1, --seq >= 8")
     if os.path.exists(os.path.join(args.out, "bantam_compress.json")):
         ap.error(f"{args.out} already holds a compressed model")
+    from ..compress.catalog import resolve
+    args.model = resolve(args.model)                    # a catalog short name: deepseek-v3, ...
     from transformers import AutoTokenizer
 
     from ..compress.pipeline import Spec

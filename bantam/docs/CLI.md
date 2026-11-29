@@ -862,6 +862,7 @@ page the routed experts of a mixture-of-experts model), and how Bantam supports 
 | `--family` | `''` | only models whose id contains this text (`deepseek`, `qwen`, `kimi`, ...) |
 | `--only` | `''` | `full`: only models Bantam can quantize and run; `fits`: only those that fit whole |
 | `--add` | `''` | comma-separated hub ids to count now and include (header reads only) |
+| `--resolve` | `''` | print the hub id of a short name and exit |
 | `--json` | off | the rows as JSON |
 
 The support column:
@@ -880,6 +881,11 @@ bantam models --family deepseek --vram_gb 24
 bantam models --only fits --vram_gb 16
 bantam models --add some-org/some-model
 ```
+
+Catalog models can be named without their organization wherever `bantam fit`,
+`bantam quantize` and `bantam eval` take `--model`: `deepseek-v3`, `kimi-k2-thinking`,
+`qwen3-235b-a22b` (any case; a local directory of that name wins; an ambiguous fragment
+is refused).
 
 Nothing in the table was measured on those models: the sizes are exact, the placement
 is arithmetic, and the paged speeds are the bracket described under `bantam fit`.
