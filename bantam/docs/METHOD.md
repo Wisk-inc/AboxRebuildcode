@@ -41,6 +41,7 @@ Contents
 15. [Where the code lives](#15-where-the-code-lives)
 16. [Optimizer step inside backward (`--fused_step`)](#16-optimizer-step-inside-backward---fused_step)
 16. [Mini-sequence MLP](#16-mini-sequence-mlp)
+16. [Sequence-length warm-up (experimental)](#16-sequence-length-warm-up-experimental)
 
 ---
 
@@ -1563,8 +1564,8 @@ next to it, and between its checkpoints the delta saved 0-9 %.
   path, so the scoreboard's FP8 row is a literature-based estimate. The chunked
   loss its later rows assume is `bantam pretrain --ce_chunk` (off by default);
   its memory saving has not been measured on a GPU.
-- Zoom above 5.8M parameters, on other data, against sequence-length warm-up at
-  equal FLOPs, or in wall-clock.
+- Zoom above 5.8M parameters, on other data, or in wall-clock. (Sequence-length
+  warm-up at equal FLOPs, alone and stacked with Zoom: §16.)
 - Mean merge and bag loss under the `k = 2`, batch × 2 recipe.
 - Muon with a separate (AdamW-tuned) LR for the embedding/head.
 - The Polar Express, 8-bit and bf16 runs with 0.3 numerics (the committed
@@ -2042,3 +2043,117 @@ throughput. There the LM head is the largest intermediate (32x its input for Lla
 vocabulary, against about 7x for the MLP).
 [Liger Kernel](https://github.com/linkedin/Liger-Kernel)'s fused linear cross-entropy does
 the head half on GPUs and computes its gradients during the forward instead of recomputing.
+| Sequence-length warm-up | `bantamtrain/seqwarm.py` (hooks in `bantamtrain/cli/pretrain.py`) |
+| Result tables, compute-to-target | `experiments/summarize.py` |
+
+---
+
+## 16. Sequence-length warm-up (experimental)
+
+`bantam pretrain --seq_warmup SPEC` (`bantamtrain/seqwarm.py`; off by default) trains on
+short windows first and grows the length to `--seq`. This is sequence-length warm-up
+(SLW) from Li, Zhang and He, "The Stability-Efficiency Dilemma" (NeurIPS 2022,
+[arXiv:2108.06084](https://arxiv.org/abs/2108.06084)). Composer's
+[SeqLengthWarmup](https://docs.mosaicml.com/projects/composer/en/stable/method_cards/seq_length_warmup.html),
+[GrowLength](https://arxiv.org/abs/2310.00576) (Jin et al., 2023) and the length
+curriculum of [Dataset Decomposition](https://arxiv.org/abs/2405.13226) (Pouransari et al.,
+NeurIPS 2024) are variants. [modded-nanogpt](https://github.com/KellerJordan/modded-nanogpt)
+grows the attention window rather than the sequence.
+
+What the prior work reports, and under which conditions: Li et al. (GPT-2 117M/1.5B,
+GPT-3 125M, Adam, sequence 1-2K, truncation with a fixed number of sequences per step,
+token-matched) train stably at 8x the batch and 4x (GPT-3 125M: 40x) the LR, and reach
+the baseline's quality with up to 2.2x fewer tokens (GPT-3 125M: 10x less data at 99% of
+the accuracy). At the baseline's own batch and LR the gain is small (GPT-2 117M:
+WikiText perplexity 27.01 vs 27.78 at the same tokens). Composer's method card reports about
+1.5x faster training to the same loss for GPT-style models; 30% was the longest warm-up
+that kept full quality on GPT-2 125M. GrowLength and Dataset Decomposition keep tokens per batch
+constant; their wall-clock gains come mostly from cheaper attention at long contexts
+(Dataset Decomposition: 8K context, "significant only when the target sequence length is
+long enough").
+
+### 16.1 How it works
+
+- **Schedule.** `START:FRAC` ramps the length linearly from START to `--seq` over the
+  first FRAC of the FLOP budget (Li et al.'s pacing), rounded down to a multiple of 8 as
+  in Li et al. and Composer (`START:FRAC:STEP` for another step). `steps:L:F,...` is a
+  staircase. Every length must be a multiple of every `--zoom` level.
+- **Tokens per step stay constant.** A step at length `s` trains on `batch·seq/s` rows,
+  rounded to the nearest whole row. Li et al. and Composer's default instead keep the
+  number of sequences and train on fewer tokens per step. Here the batch grows, as in
+  GrowLength and Dataset Decomposition, so the LR schedule (a function of the budget
+  fraction) and the tokens per step are those of the run without warm-up.
+- **Two ways to form the rows.** `truncate` (default): every row is the next window of
+  the shuffled stream cut to its first `s` tokens (`ChunkStream.next(rows, length=s)`),
+  so a step at `s = 64` reads 64 places in the corpus instead of 16. `split:` cuts each
+  of the step's usual 16 windows into `seq/s` consecutive rows (Composer's
+  `truncate=False`), so the run trains on exactly the tokens and targets of the run
+  without warm-up, in the same order (a test checks this); only attention stops at the
+  row boundaries, like a block-diagonal mask. `s` must then divide `--seq`, so
+  `split:64:0.3` is 64 for 10% of the budget and 128 for 20%.
+- **FLOPs.** Each step is charged `flops_per_step(rows, s, k)`. Only attention gets
+  cheaper; the MLP and the head cost the same per token. At seq 256 a token costs 0.952x
+  at `s = 64` and 0.968x at `s = 128`, so a `64:0.3` ramp buys only about 0.7% more
+  tokens for the same budget (1.855M vs 1.843M; `split:64:0.3` 1.864M).
+- **Evaluation** always scores full `--seq` windows. On resume the length follows from
+  the restored budget fraction and the stream position from the checkpoint; `--resume`
+  refuses a changed `--seq_warmup`. The run log adds `seq_warmup` (the schedule and its
+  breakpoints), `seq_warmup_by_length` (steps, tokens and FLOPs at each length) and a
+  `seq` field in `train[]`.
+
+### 16.2 What it costs
+
+`experiments/seqwarm_bench.py` (main config, 4,096 tokens per step, Muon, 1 thread on the
+shared machine, 5 interleaved rounds of 4 steps; `results/upgrades04/seqwarm_bench.json`):
+
+| length | rows | charged FLOPs per token | wall-clock per step: median [min, max of round medians] | bytes saved for backward |
+|---|---|---|---|---|
+| 64 | 64 | 0.952x | 2.087 s [1.995, 2.118], 0.94x | 578.7 MiB |
+| 128 | 32 | 0.968x | 2.128 s [2.037, 2.196], 0.96x | 578.7 MiB |
+| 256 | 16 | 1.000x | 2.217 s [2.158, 2.282], 1.00x | 578.7 MiB |
+
+Wall-clock follows the FLOPs. At constant tokens per step it saves no memory here: the
+saved activations (counted with `saved_tensors_hooks`) do not depend on `s`, because CPU
+SDPA keeps O(n) per row, not the n x n scores. The 6.8e13 runs took 944-977 s of
+training time against 790-1111 s for the reference runs; those were measured at other
+times on the shared machine, so no wall-clock gain is claimed. The exact matmul count
+(`model_flops_exact`) of a `64:0.3` run is 7.32e13, against 7.39e13 computed for the
+baseline's 450 steps, because full n x n attention shrinks more than the charged causal
+half; uncharged Muon
+FLOPs grow by 3 steps (0.7%).
+
+### 16.3 Measured
+
+Protocol and compute-to-match as in §1.8 (TinyStories tok4k, 5.8M ZoomGPT, seq 256, batch 16, Muon LR 1.6e-2,
+6.8e13 model FLOPs, final loss on the first 2,048 validation windows). One schedule was
+chosen before any run: `64:0.3`, Composer's suggested 30% duration with Li et al.'s
+GPT-2 1.5B start length. All runs are listed; files in `results/upgrades04/`.
+
+| run | `--seq_warmup` | seeds | final val loss | steps | baseline compute to match |
+|---|---|---|---|---|---|
+| Muon baseline | off | 3 | 2.737 ± 0.012 | 450 | 1.00x |
+| SLW, truncate | `64:0.3` | 3 | **2.707 ± 0.004** (2.7052, 2.7115, 2.7036) | 453 | **1.07x** (1.073, 1.058, 1.077) |
+| SLW, split (same tokens as the baseline) | `split:64:0.3` | 1 | 2.706 | 455 | 1.07x |
+| `--recipe best` | off | 2 | 2.589 ± 0.006 | 432 | 1.41x |
+| `--recipe best` + SLW | `64:0.3` | 2 | **2.572 ± 0.001** (2.5733, 2.5716) | 433 | **1.47x** (1.463, 1.470) |
+
+Per seed against the baseline of the same seed: −0.030 (seed 0), −0.015 (seed 1) and
+−0.046 (seed 2, run by the review after the first two) for truncate, −0.030 for split
+(seed 0), and −0.012 and −0.022 for the stack against
+`--recipe best`. The extra tokens that the cheaper short steps buy (0.7%, split 1.1%)
+explain only about 0.003-0.005 of that (the baseline curve gains about 0.45 nats per
+e-fold of compute here). The gain is largest early: on the periodic eval (first 256
+windows) the truncate runs lead their baselines by 0.15-0.17 nats at 10% of the budget
+and by 0.06-0.07 at 30%, where the ramp ends, and keep 0.016-0.045 at the end. Split mode
+gives the same final loss as truncate on seed 0, which suggests that the gain does not come
+from reading more distinct windows per step but from the short contexts early (one seed). With
+`--recipe best` (QK-norm, Zoom k=2 for the first third with batch × 2) the two warm-ups
+overlap (k=2 on rows of 64-256 tokens) and the gain is about 0.017 (2 seeds each), a
+little smaller than alone but outside the seed spread of either. Alone, all three
+warm-up seeds are below all five baseline runs (2.7250-2.7495), and the mean gain of 0.030
+is about 2.5x the baseline's seed sd of 0.012 (Welch t = 4.2, 3 vs 3 seeds). The stacked
+gain (2 seeds) and the split ablation (1 seed) are closer to the noise.
+
+Not measured: other schedules, start lengths or durations (no sweep was run), longer
+contexts (where attention is a larger share and SLW should save more FLOPs), larger
+batches or LRs (Li et al.'s main claim), AdamW, and the weather model.

@@ -1,0 +1,62 @@
+{
+ "command": "OMP_NUM_THREADS=1 python3 experiments/seqwarm_bench.py --out results/upgrades04/seqwarm_bench.json",
+ "torch": "2.15.0+cpu",
+ "python": "3.13.18",
+ "conditions": "CPU, 1 thread(s), shared 4-core machine (other jobs running); 4096 tokens per step; Muon fp32; random tokens",
+ "lengths": {
+  "64": {
+   "rows": 64,
+   "flops_per_token": 35192832.0,
+   "flops_vs_full": 0.9521276595744681,
+   "exact_flops_per_token": 35979264.0,
+   "saved_bytes": 606828036,
+   "round_medians_s": [
+    1.9950729419979325,
+    2.086512366500756,
+    2.033551691500179,
+    2.093765009998606,
+    2.118000114000097
+   ],
+   "median_s": 2.086512366500756,
+   "min_s": 1.9950729419979325,
+   "max_s": 2.118000114000097,
+   "time_vs_full": 0.9412580046278551
+  },
+  "128": {
+   "rows": 32,
+   "flops_per_token": 35782656.0,
+   "flops_vs_full": 0.9680851063829787,
+   "exact_flops_per_token": 37355520.0,
+   "saved_bytes": 606827780,
+   "round_medians_s": [
+    2.0373017674992298,
+    2.1956740360001277,
+    2.039269468999919,
+    2.1691915420014993,
+    2.1278822695003328
+   ],
+   "median_s": 2.1278822695003328,
+   "min_s": 2.0373017674992298,
+   "max_s": 2.1956740360001277,
+   "time_vs_full": 0.9599206078188128
+  },
+  "256": {
+   "rows": 16,
+   "flops_per_token": 36962304.0,
+   "flops_vs_full": 1.0,
+   "exact_flops_per_token": 40108032.0,
+   "saved_bytes": 606827652,
+   "round_medians_s": [
+    2.216727354500108,
+    2.253428926500419,
+    2.2821934425010113,
+    2.197649678999369,
+    2.157993823500874
+   ],
+   "median_s": 2.216727354500108,
+   "min_s": 2.157993823500874,
+   "max_s": 2.2821934425010113,
+   "time_vs_full": 1.0
+  }
+ }
+}
