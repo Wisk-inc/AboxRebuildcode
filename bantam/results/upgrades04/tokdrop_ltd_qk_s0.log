@@ -1,0 +1,13 @@
+[tokdrop_ltd_qk_s0] params=5.77M zoom=1:1 optim=muon budget=6.800e+13 world=1 device=cpu amp=None compile=False threads=1 pid=7141
+  frac=0.000 step=0 tok=0.00M t=0s val=8.3515
+  frac=0.100 step=88 tok=0.36M t=114s val=3.4962
+  frac=0.200 step=165 tok=0.68M t=227s val=3.0751
+  frac=0.301 step=234 tok=0.96M t=338s val=2.8986
+  frac=0.402 step=296 tok=1.21M t=446s val=2.7605
+  frac=0.500 step=351 tok=1.44M t=550s val=2.6370
+  frac=0.600 step=402 tok=1.65M t=652s val=2.5579
+  frac=0.701 step=449 tok=1.84M t=755s val=2.4708
+  frac=0.801 step=494 tok=2.02M t=855s val=2.4065
+  frac=0.901 step=539 tok=2.21M t=955s val=2.3494
+  frac=1.001 step=584 tok=2.39M t=1054s val=2.3132
+[tokdrop_ltd_qk_s0] final val=2.5933 tokens=2.4M steps=584 train_time=1054s

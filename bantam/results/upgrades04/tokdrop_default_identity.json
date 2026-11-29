@@ -1,0 +1,47 @@
+{
+ "what": "default path (no --tokdrop) is bit-identical to the base commit 93e1fcd",
+ "method": "git archive 93e1fcd bantam/bantamtrain into a temp dir; the same tiny pretrain run with that code and with this branch; compare every logged train loss, eval loss, final loss, step count and FLOP counter",
+ "command": "python3 -m bantamtrain pretrain --data <synthetic tests/test_pretrain_cli.make_data corpus> --budget 1e10 --d 32 --layers 4 --heads 2 --seq 64 --batch 4 --threads 1 --evals 4 --eval_seqs 8 --final_eval_seqs 16 --optim muon --lr 1.6e-2 --zoom 2:0.5,1:0.5 --qk_norm 1 [--grad_ckpt 1]",
+ "versions": {
+  "torch": "2.15.0+cpu",
+  "python": "3.13.18"
+ },
+ "cases": [
+  {
+   "grad_ckpt": false,
+   "identical": {
+    "train_losses": true,
+    "eval_losses": true,
+    "final_val_loss": true,
+    "steps": true,
+    "tokens": true,
+    "model_flops": true,
+    "model_flops_exact": true
+   },
+   "final_val_loss": 2.129180908203125,
+   "steps": 169,
+   "new_arg_keys": [
+    "tokdrop"
+   ],
+   "new_log_keys": []
+  },
+  {
+   "grad_ckpt": true,
+   "identical": {
+    "train_losses": true,
+    "eval_losses": true,
+    "final_val_loss": true,
+    "steps": true,
+    "tokens": true,
+    "model_flops": true,
+    "model_flops_exact": true
+   },
+   "final_val_loss": 2.129180908203125,
+   "steps": 169,
+   "new_arg_keys": [
+    "tokdrop"
+   ],
+   "new_log_keys": []
+  }
+ ]
+}

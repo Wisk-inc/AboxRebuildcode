@@ -245,8 +245,11 @@ class ZoomGPT(nn.Module):
         if k > 1:
             x = self.merge[str(k)](x.view(B, T // k, k, self.d))
         cos, sin = self._rope(x.shape[1], k)
-        for blk in self.blocks:
-            if self.grad_ckpt and self.training:
+        td = getattr(self, "tokdrop", None) if self.training else None  # bantamtrain.tokdrop
+        for i, blk in enumerate(self.blocks):
+            if td is not None and td.drops(i, x.shape[1]):
+                x = td(blk, x, cos, sin, self.grad_ckpt)
+            elif self.grad_ckpt and self.training:
                 x = checkpoint(blk, x, cos, sin, use_reentrant=False)
             else:
                 x = blk(x, cos, sin)

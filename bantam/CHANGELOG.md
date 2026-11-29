@@ -111,6 +111,16 @@ PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
   against 2.589 ± 0.006 (2 seeds each; 1.47x against 1.41x). The cheaper short steps buy
   only 0.7% more tokens (about 0.003 of the gain). Code in `bantamtrain/seqwarm.py`; see
   [docs/METHOD.md §16](docs/METHOD.md).
+- `bantam pretrain --tokdrop KEEP[:END[:GRAIN]]` (experimental, off by default): random
+  layerwise token dropping after random-LTD ([Yao et al. 2022](https://arxiv.org/abs/2211.11586)).
+  The middle blocks run on a random, sorted subset of positions (original RoPE positions,
+  causal) that grows linearly to the full sequence at budget fraction END; the budget
+  charges only the kept positions (`bantamtrain/tokdrop.py`, docs/METHOD.md §16).
+  Measured on CPU (TinyStories, 5.8M parameters, Muon, 6.8e13 FLOPs), `--tokdrop
+  0.0625:0.7` reached a final loss of 2.665 ± 0.006 (n=2) against 2.737 ± 0.012 for the
+  baseline. The baseline needs 1.17x the compute to match it (1.12x with optimizer
+  FLOPs counted). On top of `--recipe best` it added nothing (2.587 vs 2.589, n=1).
+  With `--qk_norm 1` and no Zoom it reached 2.593 (n=1), close to the recipe.
 
 ## [0.3.0] - 2026-11-26
 

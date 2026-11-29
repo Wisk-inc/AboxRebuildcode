@@ -158,6 +158,11 @@ On TinyStories at 5.8M parameters (CPU, Muon, 6.8e13 FLOPs) `--seq_warmup 64:0.3
 2.589 on top of `--recipe best` (2 seeds; 1.47x against 1.41x). At seq 256 the short steps save only ~5% of
 the FLOPs per token, so most of the gain is not from the extra tokens. It is not part of
 `--recipe best`.
+**Token dropping (experimental, off by default)**
+
+| flag | default | meaning |
+|---|---|---|
+| `--tokdrop KEEP[:END[:GRAIN]]` | `''` | random layerwise token dropping (random-LTD, Yao et al. 2022): in training, every block but the first and the last runs on a random, sorted KEEP fraction of the positions of each sequence (original RoPE positions, causal), drawn per block, sequence and step; the others skip the block. The fraction rises linearly to 1 at budget fraction END (default 0.7) and is rounded to multiples of GRAIN positions (default 16). The budget charges only the kept positions, so the run takes more steps. Eval and the saved model are a plain transformer. `0.0625:0.7` is random-LTD's GPT schedule. See [METHOD.md §16](METHOD.md#16-random-layerwise-token-dropping---tokdrop-experimental) |
 
 **Optimizer and schedule**
 
