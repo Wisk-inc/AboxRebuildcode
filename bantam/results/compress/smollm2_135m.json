@@ -138,6 +138,50 @@
    "wall_s": 820.7680978775024,
    "packed_max_logit_diff": 0.0,
    "packed_bytes": 55157760
+  },
+  "gptq3_act_tok": {
+   "params": 134515008,
+   "bits_per_weight": 3.156756365740741,
+   "quantized_weights": 106168320,
+   "spec": {
+    "bits": 3,
+    "order": "act",
+    "recover": 60,
+    "recover_loss": "token"
+   },
+   "mean_layer_err": 0.010993605483719943,
+   "quantize_s": 761.3405427932739,
+   "calib": {
+    "nsamples": 64,
+    "seq": 512,
+    "seed": 0
+   },
+   "ppl": 26.87588465555938,
+   "nll": 3.2912294033222236,
+   "wall_s": 801.0010743141174,
+   "packed_max_logit_diff": 0.0,
+   "packed_bytes": 41886720
+  },
+  "gptq3_act|layers\\.11\\.=4": {
+   "params": 134515008,
+   "bits_per_weight": 3.1901065779320987,
+   "quantized_weights": 106168320,
+   "spec": {
+    "bits": 3,
+    "order": "act"
+   },
+   "mean_layer_err": 0.010680871960696153,
+   "quantize_s": 162.69645643234253,
+   "calib": {
+    "nsamples": 64,
+    "seq": 512,
+    "seed": 0
+   },
+   "ppl": 27.939681485159767,
+   "nll": 3.330047953805345,
+   "wall_s": 199.65559148788452,
+   "packed_max_logit_diff": 0.0,
+   "packed_bytes": 42329088
   }
  }
 }

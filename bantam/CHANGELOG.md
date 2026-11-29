@@ -34,11 +34,13 @@ PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
     error-weighted scales, column order by input energy (`--order act`) and sequential
     blocks; `--method aware` and `rtn`; `--rules` for per-layer widths; `--rank` (QERA's
     closed-form low-rank correction) and `--recover` (block-wise distillation of scales,
-    codebooks and norm gains with fixed codes, discarded when it does not help). The
-    model is processed one decoder block at a time from the source safetensors: the
-    float model is never built. WikiText-2 perplexity at 4 bits: SmolLM2-135M 22.04
-    (float 20.49, NF4 25.43), Qwen2.5-0.5B 17.45 (16.52, 18.63); at 3 bits 28.08 and
-    21.40; at 2 bits both are unusable (117, 100).
+    codebooks and norm gains with fixed codes, discarded when it does not help;
+    `--recover_loss token` weighs every position by its own norm). The model is
+    processed one decoder block at a time from the source safetensors: the float model
+    is never built. WikiText-2 perplexity at 4 bits: SmolLM2-135M 22.04 (float 20.49,
+    NF4 25.43), Qwen2.5-0.5B 17.45 (16.52, 18.63); at 3 bits 28.08 and 21.40; at 2 bits
+    both are unusable (117, 100). `--recover 60` on SmolLM2-135M: 21.60 at 4 bits, 26.86
+    at 3.
   - **Mixture-of-experts models**: every expert is calibrated on the tokens routed to
     it. `--lazy_experts` (automatic above 1 GiB of experts per block) reads, quantizes
     and writes a block's experts one expert at a time, with the same statistics, so the

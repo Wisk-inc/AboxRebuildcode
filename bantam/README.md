@@ -589,13 +589,16 @@ bantam finetune --model q3 --dataset databricks/databricks-dolly-15k --out runs/
 | float | 16 | 20.49 | 16.52 |
 | NF4, round to nearest (Bantam 0.3) | 4.25 | 25.43 | 18.63 |
 | `bantam quantize --bits 4` | 4.16 / 4.13 | 22.04 | 17.45 |
+| ... with `--recover 60` | 4.16 | 21.60 | |
 | `bantam quantize --bits 3` | 3.16 / 3.13 | 28.08 | 21.40 |
+| ... with `--recover 60` | 3.16 | 26.86 | |
 | `bantam quantize --bits 2` | 2.16 / 2.13 | 117.4 | 99.57 |
 
-(WikiText-2 perplexity, lower is better; `bantam quantize` defaults; one seed. At 2 bits
-these small models are unusable.) On a 1.3B-parameter mixture-of-experts model (Granite
-3.1, 4 bits), paging with half of each layer's experts in memory found 70 % of the
-experts a token needed already there, and with a quarter 48 %, with identical outputs.
+(WikiText-2 perplexity, lower is better; `bantam quantize` defaults; one seed;
+`--recover` was measured on the smaller model only. At 2 bits these small models are
+unusable.) On a 1.3B-parameter mixture-of-experts model (Granite 3.1, 4 bits), paging
+with half of each layer's experts in memory found 70 % of the experts a token needed
+already there, and with a quarter 48 %, with identical outputs.
 
 The largest model taken through the whole path is that 1.3B one: quantized one block
 at a time to 717 MB (2.67 GB as released), it answers prompts in `bantam chat` with a
@@ -1120,7 +1123,7 @@ bantam/
   llm/, weather/            old entry points: llm/train.py = bantam pretrain, and so on
   experiments/              run_queue.py, queues/, summarize.py, plots, compare_published.py,
                             race_finetune.py; compress_eval.py, moe_paging.py, lazy_remote.py,
-                            k3_probe.py, build_catalog.py, fit_table.py
+                            k3_probe.py, first_position.py, build_catalog.py, fit_table.py
   tests/                    pytest suite (CPU)
   results/                  the JSON log of every run, SUMMARY.md, plots/
   docs/                     METHOD, GUIDE, CLI, COMPARISON, SCOREBOARD_5B

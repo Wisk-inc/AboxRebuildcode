@@ -2550,7 +2550,10 @@ one block in memory.
   quantized block, fed the quantized prefix's activations, reproduces the float block's
   output on the float prefix's activations (BRECQ, Li et al. 2021; EfficientQAT's
   Block-AP, Chen et al. 2024). It adds nothing to the stored size. A result that does
-  not lower the block's error on the calibration set is discarded.
+  not lower the block's error on the calibration set is discarded. The error is the
+  mean squared error of the block's output; `--recover_loss token` uses every
+  position's squared error over its own squared norm instead, which made no difference
+  where it was measured (22.6).
 
 A compressed directory is also a base model for `bantam finetune`: LoRA adapters trained
 on the low-bit base are a third way to recover quality, on your own data.
@@ -2667,7 +2670,9 @@ for SmolLM2-135M, 20,440 for Qwen2.5-0.5B). One seed.
 | float | 16 | 20.49 | 16.52 |
 | NF4, round to nearest (Bantam 0.3) | 4.25 | 25.43 | 18.63 |
 | `bantam quantize --bits 4` | 4.16 / 4.13 | 22.04 | 17.45 |
+| ... with `--recover 60` | 4.16 | 21.60 | |
 | `bantam quantize --bits 3` | 3.16 / 3.13 | 28.08 | 21.40 |
+| ... with `--recover 60` | 3.16 | 26.86 | |
 | `bantam quantize --bits 2` | 2.16 / 2.13 | 117.4 | 99.57 |
 
 At 4 bits the calibrated format loses about a third of what round-to-nearest NF4 loses
@@ -2700,9 +2705,26 @@ Block-wise recovery at the full protocol (SmolLM2-135M, float 20.49;
 |---|---|---|
 | GPTQ, fitted codebook, `--order act` | 22.04 | 28.08 |
 | ... with `--recover 60` | 21.60 | 26.86 |
+| ... with `--recover 60 --recover_loss token` |  | 26.88 |
 
 Here recovery is worth more than in the shorter ablation above: it closes 16 % of the
 gap to the float model at 3 bits and 29 % at 4 bits, at no cost in size.
+
+`--recover_loss token` counts every position's squared error over its own squared norm
+instead. The reason to try it (`experiments/first_position.py`,
+`first_position_smollm2_135m.json`): from its 12th block on, this model carries a vector
+about 150 times larger than the others in the residual of a window's first position.
+After block 12, 8 positions of 4,096 hold 98 % of the squared norm of the block's output
+and, in the 3-bit model, 81 % of its squared error (49 % after block 22). The token loss
+gives the same perplexity at 3 bits (26.88 against 26.86). The first position's relative
+error is 7.0 % after every block from 12 to 27: it is made once, in block 12, and
+carried along the residual stream, so for the later blocks it is a constant in either
+loss. Giving block 12 four bits instead of three (3.19 bits per weight overall) moves
+the perplexity from 28.08 to 27.94, less than its proportional share of the way to the
+4-bit model (22.04): that block is not a special case for the bit allocation either. The
+mean squared error stays the default. (The large vector is also why the relative error
+of a block's output in the log of `bantam quantize` falls from 0.03 to about 0.001 at
+that block: the denominator grows.)
 
 **Expert paging.** `ibm-granite/granite-3.1-1b-a400m-base` (1.3B parameters; 24 layers of 32 experts, 8 per
 token) was quantized to 4 bits with one decoder block in memory (4.126 bits per
