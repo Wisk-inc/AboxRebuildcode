@@ -1171,3 +1171,237 @@ the trained 3-block model into a 6-block one at 25 % of the budget; the loss jum
 about 0.25 at that step and is back below its pre-growth value 23 steps later. All of
 this is one small model on a CPU; the papers these techniques come from report their
 gains at 100M parameters and more, and the gains here may not carry over.
+
+## 20. Compressing large models (0.4, experimental)
+
+`bantam quantize`, `fit`, `models` and `eval`; the method is in `docs/METHOD.md` §22.
+Two kinds of evidence, kept apart:
+
+- **Measured on this machine** (4 CPU cores, 16 GB RAM): quality after quantization on
+  SmolLM2-135M and Qwen2.5-0.5B, expert paging and one-expert-at-a-time compression on a
+  1.3B-parameter mixture-of-experts model (sections 20.1 to 20.3).
+- **Checked on the real files of large released models**, by reading headers and
+  single tensors over HTTP: parameter counts, weight-format readers, and the loader's
+  mapping (20.4, 20.5). None of those models was compressed or run.
+
+Result files are in `results/compress/`.
+
+### 20.1 Quality after quantization
+
+Protocol of the GPTQ and AWQ papers (`experiments/compress_eval.py`): only the linear
+layers inside the decoder blocks are quantized, embeddings and output head stay in
+float; calibration on 64 windows of 512 tokens of the WikiText-2 train split;
+perplexity on the WikiText-2 test split in non-overlapping windows of 512 tokens
+(40,880 tokens for SmolLM2-135M, 20,440 for Qwen2.5-0.5B). One seed.
+
+| format | bits per quantized weight | SmolLM2-135M | Qwen2.5-0.5B |
+|---|---|---|---|
+| float | 16 | 20.49 | 16.52 |
+| int8, round to nearest (0.3) | 8.16 | 20.58 | |
+| NF4, round to nearest (0.3) | 4.25 | 25.43 | 18.63 |
+| `--bits 4` (GPTQ, fitted codebook, `--order act`) | 4.16 / 4.13 | 22.04 | 17.45 |
+| `--bits 3` | 3.16 / 3.13 | 28.08 | 21.40 |
+| `--bits 2` | 2.16 / 2.13 | 117.4 | 99.57 |
+
+(SmolLM2's 576-wide layers do not divide into blocks of 128 weights, so a smaller block
+is used and its formats cost 0.03 bits more.) At 4 bits the calibrated format loses
+about a third of what NF4 loses on SmolLM2-135M (+1.55 against +4.94 perplexity) and
+under half on Qwen2.5-0.5B (+0.93 against +2.11), with slightly fewer bits. At 3 bits
+the loss is 30 to 37 % in perplexity. At 2 bits both models are unusable: this method
+does not reach 2 bits on models of this size.
+
+What each ingredient is worth, at 3 bits on SmolLM2-135M with a shorter protocol (32
+windows of 256 calibration tokens, 10,220 test tokens; float 24.11, NF4 30.09;
+`results/compress/smollm2_135m_ablation.json`):
+
+| variant | bits per weight | perplexity |
+|---|---|---|
+| error-weighted scales, no error feedback (`--method aware`) | 3.16 | 59.70 |
+| GPTQ with the Gaussian codebook (`--fit_codebook 0`) | 3.16 | 49.77 |
+| GPTQ with a codebook fitted per tensor | 3.16 | 38.08 |
+| ... with scales per 64 weights (`--block 64`) | 3.25 | 36.42 |
+| ... with columns ordered by input energy (`--order act`) | 3.16 | 34.37 |
+| ... with block-wise recovery, 60 steps (`--recover 60`) | 3.16 | 33.62 |
+| ... with both | 3.16 | 33.68 |
+| ... with a rank-8 correction (`--rank 8`) | 3.53 | 34.24 |
+| damping 0.1 / 0.003 instead of 0.01 | 3.16 | 39.60 / 38.34 |
+
+The fitted codebook and the column order are the two large steps. Recovery and the
+column order each bring the same gain and do not add up.
+
+
+### 20.2 Expert paging on a real mixture-of-experts model
+
+`ibm-granite/granite-3.1-1b-a400m-base` (1.3B parameters; 24 layers of 32 experts, 8 per
+token) was quantized to 4 bits with one decoder block in memory (4.126 bits per
+quantized weight, 717 MB on disk) and then scored one token at a time with the KV cache
+over 4 passages of 128 WikiText-2 test tokens, so the pager sees the access pattern of
+generation (`experiments/moe_paging.py`, `moe_paging.json`). On those 508 tokens the
+float model's perplexity is 10.13 and the 4-bit model's 11.83 (a larger gap than on the
+dense models above: the 4,096 calibration tokens are shared among 32 experts per layer,
+and 508 tokens is a short text). One expert is 0.81 MB of codes; a token uses 192 of the
+768.
+
+| share of each layer's experts the cache holds | hit rate | read per token | perplexity | hit rate if routing were uniform / Zipf (the planner's two cases) |
+|---|---|---|---|---|
+| 100 % | 99.2 % | 1.3 MB | 11.829 | 100 % / 100 % |
+| 50 % | 69.8 % | 47.0 MB | 11.829 | 50 % / 83 % |
+| 25 % | 48.2 % | 80.7 MB | 11.829 | 25 % / 67 % |
+| 12.5 % | 23.5 % | 119.2 MB | 11.829 | 12.5 % / 51 % |
+
+Cache-aware routing at the 25 % cache (`--cache_bias`: resident experts get a bonus on
+their router logit; this changes the outputs):
+
+| bias | hit rate | read per token | perplexity |
+|---|---|---|---|
+| 0 | 48.2 % | 80.7 MB | 11.829 |
+| 0.5 | 59.9 % | 62.5 MB | 12.107 |
+| 1 | 70.5 % | 46.0 MB | 13.390 |
+| 2 | 92.2 % | 12.1 MB | 87.514 |
+
+The perplexity is the same in every row of the first table: paging does not change the
+outputs. The hit rates are those of a least-recently-used cache per layer. They lie
+between the two cases `bantam fit` reports for a paged model (routing spread evenly: the
+hit rate equals the cached share; Zipf-distributed popularity with the most popular
+experts cached), nearer the first as the cache gets small. That is the only check of the
+planner's bracket this project has: one small model, one text. The router bias trades
+reads for quality, and not cheaply: a bias of 0.5 cuts the bytes read by 23 % for 2 %
+more perplexity; a bias of 1 cuts the bytes read by 43 % for 13 % more perplexity; a
+bias of 2 breaks the model (perplexity 88).
+
+### 20.3 One expert at a time, read from the hub
+
+The same 1.3B-parameter model, quantized to 4 bits twice with the same calibration text
+(16 windows of 256 tokens), each run in its own process (`experiments/lazy_remote.py`,
+`lazy_remote.json`): once from the downloaded files with each block's experts held
+whole, and once with `--remote 1 --lazy_experts on`, reading the hub by ranged requests
+and handling one expert at a time.
+
+| run | time | peak RSS | read from the hub | size on disk | perplexity |
+|---|---|---|---|---|---|
+| local files, a block's experts held whole | 20 min | 2.55 GiB | - | 717.1 MB | 12.64 |
+| read from the hub by ranged requests, one expert at a time | 46 min | 1.97 GiB | 2.67 GB in 1,563 requests | 717.1 MB | 12.58 |
+
+The remote run read 2.67 GB, which is the checkpoint's size: every byte once, and no
+shard was written to disk. Its peak memory is 22 % lower even on this model, whose
+blocks hold only 0.2 GiB of experts each; the difference that matters is on models whose
+single block does not fit (22.5). It took 2.3 times as long (46 against 20 minutes):
+1,563 requests, most of them for one expert's two matrices.
+
+The two results are the same size and not the same bytes, and the reason is the
+calibration, not the path. The first block's codes are identical. In the second block
+the attention projections differ in 0.1 % of their code bytes and the experts in 27 %:
+with 16 windows of 256 tokens, 440 of the 768 experts received fewer tokens than their
+input width (1,024; the median expert got 934), so their least-squares problem is
+underdetermined and a difference in the last bits of the input picks another, equally
+good solution. From the third block on the inputs differ by that much and about a third
+of all code bytes differ (33 % and 36 % in block 13). The perplexities are within 0.5 %
+of each other (12.64 and 12.58 on 4,080 WikiText-2 test tokens). On models where every
+expert gets more tokens than its width, the two paths give identical files (tested on
+tiny models). `bantam quantize` now reports how many experts were underdetermined and
+how much more calibration text would fix it.
+
+### 20.4 Checks on the real files of large models
+
+**Format readers** (single tensors fetched by ranged requests; `probe_*.json`,
+`k3_probe.json`):
+
+| model | format | tensors read | result |
+|---|---|---|---|
+| deepseek-ai/DeepSeek-V4-Flash | FP8 with E8M0 scales (trunk), packed FP4 (experts) | 3 + 3 | bit-identical to transformers' `Fp8Dequantize`; FP4 re-encodes exactly |
+| openai/gpt-oss-20b | stacked MXFP4 | 3 expert slices | bit-identical to transformers' `convert_moe_packed_tensors` |
+| moonshotai/Kimi-K2-Thinking | int4 pack-quantized | 3 experts | decoded shape equals the stored `weight_shape`; all 15 levels of the symmetric code in use; every group's largest weight is exactly 7 scales |
+| moonshotai/Kimi-K3 | MXFP4 (compressed-tensors layout) | 18 matrices of 6 experts | re-encoding the decoded weights gives back the stored bytes exactly; std 0.0250, 11.6 % zeros |
+
+`experiments/k3_probe.py` fetched 18 matrices of 6 routed experts (layers 2, 46 and 90;
+105 MB) by ranged requests (`k3_probe.json`). Decoding them and encoding the result
+again gives back the stored bytes exactly, for all of them. Their weights have a
+standard deviation of 0.025; 11.6 % are zero. The 4-bit codes carry 3.76 bits of entropy
+each and the 8-bit scales 0.66, so an entropy coder could store the experts losslessly
+at about 3.78 bits per weight instead of 4.25 (zstd -19 reaches 3.77 bits per code): 11
+% less disk, nothing less in memory. Re-encoding them into Bantam's formats without
+calibration data changes the weights, relative to their norm, by 4.9 % at 4.125 bits,
+16.5 % at 3.125 and 34.6 % at 2.125. What that does to the model's outputs cannot be
+measured without running the model.
+
+**Parameter counts** come from the headers of every shard (`bantam fit`), and the split
+between the trunk and the routed experts from the architecture itself where it has a
+transformers class. They agree with the publishers' figures where a model's card or
+name states them: DeepSeek-V3 684.5B stored, 671.0B in the model, 37.6B per token
+(card: 685B, 671B, 37B); Kimi K2 1,026.4B and 32.9B per token (1T, 32B);
+Qwen3-235B-A22B 235.1B and 22.2B; ERNIE-4.5-300B-A47B 300.5B and 47.9B;
+Nemotron-3-Ultra-550B-A55B 549.3B in the model and 56.1B; Hunyuan-A13B 80.4B and 12.7B;
+Granite-3.1-1B-A400M 1.33B and 0.43B.
+
+**The loader's mapping** (`bantam fit --check 1`): for 51 of the 55 catalog models,
+every parameter of the transformers class built from the model's config is covered by
+stored tensors of the right size (10.2 trillion parameters in all). The other four
+are two gated repositories and two architectures that exist only as remote code (Kimi
+K3, Solar Pro). The models above 100B parameters:
+
+| model | class | parameters covered | stored but unused | routed experts | one at a time |
+|---|---|---|---|---|---|
+| `deepseek-ai/DeepSeek-V4-Pro` | DeepseekV4 | 1,573.0B | 25.8B | 23,424 | yes |
+| `deepseek-ai/DeepSeek-V4-Flash` | DeepseekV4 | 284.3B | 6.6B | 11,008 | yes |
+| `deepseek-ai/DeepSeek-V3.2` | DeepseekV32 | 671.9B | 13.5B | 14,848 | yes |
+| `deepseek-ai/DeepSeek-V3` | DeepseekV3 | 671.0B | 13.5B | 14,848 | yes |
+| `deepseek-ai/DeepSeek-R1` | DeepseekV3 | 671.0B | 13.5B | 14,848 | yes |
+| `moonshotai/Kimi-K2-Instruct` | DeepseekV3 | 1,026.4B | - | 23,040 | yes |
+| `moonshotai/Kimi-K2-Thinking` | DeepseekV3 | 1,026.4B | - | 23,040 | yes |
+| `Qwen/Qwen3-235B-A22B` | Qwen3Moe | 235.1B | - | 12,032 | yes |
+| `openai/gpt-oss-120b` | GptOss | 116.8B | - | 4,608 | yes |
+| `zai-org/GLM-5.3` | GlmMoeDsa | 743.4B | 10.0B | 19,200 | yes |
+| `zai-org/GLM-4.6` | Glm4Moe | 352.8B | 4.0B | 14,240 | yes |
+| `zai-org/GLM-4.5` | Glm4Moe | 352.8B | 5.5B | 14,240 | yes |
+| `zai-org/GLM-4.5-Air` | Glm4Moe | 106.9B | 3.6B | 5,760 | yes |
+| `nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16` | NemotronH | 549.3B | 11.2B | 24,576 | yes |
+| `nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16` | NemotronH | 120.7B | 2.9B | 20,480 | yes |
+| `MiniMaxAI/MiniMax-M2.7` | MiniMaxM2 | 228.7B | - | 15,872 | yes |
+| `MiniMaxAI/MiniMax-M2` | MiniMaxM2 | 228.7B | - | 15,872 | yes |
+| `baidu/ERNIE-4.5-300B-A47B-PT` | Ernie4_5_Moe | 299.5B | 1.0B | 3,264 | yes |
+| `mistralai/Mistral-Large-Instruct-2411` | Mistral | 122.6B | - | 0 | |
+
+Building these skeletons takes one to two seconds and 0.4 GiB each, on the 16 GB
+machine, for up to 1,573B parameters.
+
+**Architectures**: 110 causal-LM families of transformers 5.24 go through quantize,
+load, generate, expert paging and a LoRA step as tiny random models
+(`tests/test_compress_families.py`), 47 of them mixture-of-experts families.
+
+### 20.5 What one 96 GiB card can hold
+
+`bantam models --vram_gb 96 --ram_gb 128`: sizes are exact, "paged" speeds are the
+range between evenly spread routing and a Zipf-distributed expert popularity from
+paging alone (7 GiB/s disk, 20 GiB/s RAM to GPU), and nothing in the table was run.
+
+| model | parameters | used per token | released as | one 96 GiB GPU, 128 GiB RAM | Bantam |
+|---|---|---|---|---|---|
+| `deepseek-ai/DeepSeek-V4-Pro` | 1,598.8B | 49.8B | fp8+fp4 | experts paged at 3.125 bits (14% on the GPU): 1.1 to 6.2 tokens/s from paging | full (tested family, checkpoint checked) |
+| `deepseek-ai/DeepSeek-V4-Flash` | 290.9B | 13.8B | fp8+fp4 | fits whole: trunk 4.125, experts 2.125 bits | full (tested family, checkpoint checked) |
+| `deepseek-ai/DeepSeek-V3` | 684.5B | 37.6B | fp8-block | experts paged at 3.125 bits (34% on the GPU): 2.9 to 19.9 tokens/s from paging | full (tested family, checkpoint checked) |
+| `deepseek-ai/DeepSeek-R1` | 684.5B | 37.6B | fp8-block | experts paged at 3.125 bits (34% on the GPU): 2.9 to 19.9 tokens/s from paging | full (tested family, checkpoint checked) |
+| `moonshotai/Kimi-K3` | 2,779.9B | 105.8B | mxfp4 | experts paged at 3.125 bits (6% on the GPU): 0.5 to 2.3 tokens/s from paging | plan only (custom architecture (kimi_k3)) |
+| `moonshotai/Kimi-K2-Instruct` | 1,026.4B | 32.9B | fp8-block | experts paged at 3.125 bits (23% on the GPU): 1.6 to 10.7 tokens/s from paging | full (tested family (as deepseek_v3), checkpoint checked) |
+| `moonshotai/Kimi-K2-Thinking` | 1,026.4B | 32.9B | pack-quantized | experts paged at 3.125 bits (23% on the GPU): 1.6 to 10.7 tokens/s from paging | full (tested family (as deepseek_v3), checkpoint checked) |
+| `moonshotai/Kimi-Linear-48B-A3B-Instruct` | 49.1B | 3.5B | float | fits whole at 8.125 bits | full (tested family, checkpoint checked) |
+| `Qwen/Qwen3-235B-A22B` | 235.1B | 22.2B | float | fits whole: trunk 4.125, experts 3.125 bits | full (tested family, checkpoint checked) |
+| `Qwen/Qwen3-Next-80B-A3B-Instruct` | 81.3B | 3.9B | float | fits whole at 8.125 bits | full (tested family, checkpoint checked) |
+| `Qwen/Qwen3-32B` | 32.8B | 32.8B | float | fits whole in 16-bit floats | full (tested family, checkpoint checked) |
+| `Qwen/Qwen2.5-72B-Instruct` | 72.7B | 72.7B | float | fits whole at 8.125 bits | full (tested family, checkpoint checked) |
+| `openai/gpt-oss-120b` | 116.8B | 5.7B | mxfp4 | fits whole at 4.125 bits | full (tested family, checkpoint checked) |
+| `openai/gpt-oss-20b` | 20.9B | 4.2B | mxfp4 | fits whole in 16-bit floats | full (tested family, checkpoint checked) |
+| `zai-org/GLM-5.3` | 753.3B | 41.3B | fp8-block | experts paged at 3.125 bits (31% on the GPU): 2.1 to 15.1 tokens/s from paging | full (tested family, checkpoint checked) |
+| `zai-org/GLM-4.6` | 356.8B | 33.6B | float | experts paged at 3.125 bits (67% on the GPU): 9.9 to 82.9 tokens/s from paging | full (tested family, checkpoint checked) |
+| `zai-org/GLM-4.5-Air` | 110.5B | 13.4B | float | fits whole at 4.125 bits | full (tested family, checkpoint checked) |
+| `nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16` | 560.5B | 56.1B | float | experts paged at 3.125 bits (39% on the GPU): 4.1 to 28.4 tokens/s from paging | full (tested family, checkpoint checked) |
+| `MiniMaxAI/MiniMax-M2.7` | 228.7B | 11.0B | fp8-block | fits whole: trunk 4.125, experts 3.125 bits | full (tested family, checkpoint checked) |
+| `baidu/ERNIE-4.5-300B-A47B-PT` | 300.5B | 47.9B | float | fits whole: trunk 4.125, experts 2.125 bits | full (tested family, checkpoint checked) |
+| `mistralai/Mistral-Large-Instruct-2411` | 122.6B | 122.6B | float | fits whole at 4.125 bits | full (tested family, checkpoint checked) |
+| `unsloth/Llama-3.3-70B-Instruct` | 70.6B | 70.6B | float | fits whole at 8.125 bits | full (tested family, checkpoint checked) |
+| `unsloth/gemma-3-27b-it` | 27.4B | 27.4B | float | fits whole in 16-bit floats | full (native class, checkpoint checked) |
+| `microsoft/phi-4` | 14.7B | 14.7B | float | fits whole in 16-bit floats | full (tested family, checkpoint checked) |
+
+Kimi K3 (2,779.9B parameters) cannot be held in 96 GiB at any width: 90 GiB is 0.28
+bits per weight. One token uses 105.8B of them, which fits at 4 bits, so it could run
+with its experts paged from disk at about 0.5 to 2 tokens per second from paging
+alone. Bantam cannot run it: its architecture is remote code.

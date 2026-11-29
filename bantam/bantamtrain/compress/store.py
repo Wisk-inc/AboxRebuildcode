@@ -358,7 +358,8 @@ def _block_tensors(prefix, block, entries):
 def _manifest_modules(state):
     return {n: {"bits": e["bits"], "block": e["block"], "conv1d": bool(e.get("conv1d")),
                 "rank": 0 if e.get("lr_a") is None else int(e["lr_a"].shape[1]),
-                "err": e.get("err"), **({"tokens": e["tokens"]} if "tokens" in e else {})}
+                "err": e.get("err"), **({"tokens": e["tokens"]} if "tokens" in e else {}),
+                **({"shape": list(e["shape"])} if e.get("shape") else {})}
             for n, e in state.items()}
 
 
@@ -658,6 +659,22 @@ def stream_compress(src, out_dir, spec, batches, dtype=torch.float32, embed_bits
         manifest["remote"] = {"requests": ck.requests, "bytes_read": ck.bytes_read}
     json.dump(manifest, open(os.path.join(out_dir, MANIFEST), "w"), indent=1)
     return manifest
+
+
+def expert_calibration(manifest):
+    """How well the routed experts were calibrated: {"experts", "median_tokens", "width",
+    "underdetermined"} from a manifest, or None for a model without routed experts. An
+    expert that received fewer calibration tokens than its input width has an
+    underdetermined fit (its statistics are shrunk toward the layer's): two runs can then
+    give different, equally good codes, and more calibration text would do better."""
+    rows = [(m["tokens"], m["shape"][1]) for n, m in manifest["modules"].items()
+            if ".items." in n and n.endswith(".gate_up") and m.get("shape") and "tokens" in m]
+    if not rows:
+        return None
+    toks = sorted(t for t, _ in rows)
+    width = max(w for _, w in rows)
+    return {"experts": len(rows), "median_tokens": toks[len(toks) // 2], "min_tokens": toks[0], "width": width,
+            "underdetermined": sum(1 for t, w in rows if t < w)}
 
 
 def is_compressed(path):

@@ -63,29 +63,23 @@ def mixtral_dirs(tmp_path_factory, batches):
 
 
 def test_lazy_experts_give_the_eager_result(mixtral_dirs):
+    """One expert at a time uses the same statistics in the same order: with enough
+    calibration tokens per expert the stored tensors are identical, all of them."""
     d, mans = mixtral_dirs
     assert mans["eager"]["lazy_expert_modules"] == 0 and mans["lazy"]["lazy_expert_modules"] == 2
     assert mans["lazy"]["quantized_weights"] == mans["eager"]["quantized_weights"]
     assert abs(mans["lazy"]["bits_per_weight"] - mans["eager"]["bits_per_weight"]) < 1e-9
     a, b = S.LocalCheckpoint(str(d / "eager")), S.LocalCheckpoint(str(d / "lazy"))
     assert set(a.where) == set(b.where)
-    # the first block sees the same inputs both ways: identical codes for every expert
-    first = [k for k in a.where if k.startswith("model.layers.0.") and ".items." in k]
-    assert len(first) >= 6 * 2 * 3
-    for k in first:
+    for k in a.where:
         assert torch.equal(a.tensor(k), b.tensor(k)), k
     # the experts were written to their own shards, not with the block
     assert any(".x0000." in v[0] for k, v in b.where.items() if ".items." in k)
     assert not any(".x" in v[0] for v in a.where.values())
-    x = torch.randint(3, V, (2, 16), generator=torch.Generator().manual_seed(2))
-    ya = S.load_compressed(str(d / "eager"))(input_ids=x).logits
-    yb = S.load_compressed(str(d / "lazy"))(input_ids=x).logits
-    assert float((ya - yb).norm() / ya.norm()) < 0.02
-    for k in a.where:                                  # later blocks: same layout, close errors
-        assert a.where[k][1:3] == b.where[k][1:3]
-    ea = [m["err"] for n, m in mans["eager"]["modules"].items() if ".items." in n and m["err"] is not None]
-    eb = [m["err"] for n, m in mans["lazy"]["modules"].items() if ".items." in n and m["err"] is not None]
-    assert len(ea) == len(eb) and abs(sum(ea) - sum(eb)) < 0.05 * sum(ea)
+    cal = S.expert_calibration(mans["lazy"])
+    assert cal["experts"] == 12 and cal["underdetermined"] == 0 and cal["median_tokens"] >= cal["width"] == 64
+    assert S.expert_calibration(mans["eager"]) == cal
+    assert all(m["shape"] == [96 * 2, 64] for n, m in mans["lazy"]["modules"].items() if n.endswith(".gate_up"))
 
 
 def test_lazy_directory_pages_like_any_other(mixtral_dirs):
@@ -998,3 +992,26 @@ def test_readme_python_snippet_for_compression(tmp_path):
     for call in ("plan.describe(", "plan.format_suggestion(plan.suggest(", "check_source(", "stream_compress(",
                  "load_compressed(", "expert_budget="):
         assert call in readme
+
+
+def test_quantize_notes_underdetermined_experts(tmp_path, capsys):
+    """Few calibration tokens for many experts: the command says so and the manifest keeps it."""
+    m, _ = build("qwen3_moe")
+    src = tmp_path / "src"
+    m.save_pretrained(src)
+    text = tmp_path / "calib.txt"
+    text.write_text(" ".join(str(i % 97) for i in range(4000)))
+    from tokenizers import Tokenizer, models, pre_tokenizers
+    tok = Tokenizer(models.WordLevel({str(i): i for i in range(V)}, unk_token="0"))
+    tok.pre_tokenizer = pre_tokenizers.Whitespace()
+    T.PreTrainedTokenizerFast(tokenizer_object=tok, unk_token="0").save_pretrained(src)
+    assert bantam(["quantize", "--model", str(src), "--out", str(tmp_path / "few"), "--nsamples", "2", "--seq", "16",
+                   "--batch", "2", "--min_numel", "1024"]) == 0
+    out = capsys.readouterr().out
+    assert "fewer calibration tokens than their input width (64" in out and "--nsamples" in out
+    cal = json.load(open(tmp_path / "few" / "bantam_compress.json"))["expert_calibration"]
+    assert cal["experts"] == 12 and cal["underdetermined"] > 0 and cal["median_tokens"] < 64
+    assert bantam(["quantize", "--model", str(src), "--out", str(tmp_path / "many"), "--nsamples", "64", "--seq", "16",
+                   "--batch", "8", "--min_numel", "1024"]) == 0
+    more = json.load(open(tmp_path / "many" / "bantam_compress.json"))["expert_calibration"]
+    assert more["median_tokens"] > cal["median_tokens"] and more["underdetermined"] <= cal["underdetermined"]

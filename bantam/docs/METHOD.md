@@ -2456,3 +2456,505 @@ but have no full run.
   163.27/log10(C) − 5.74`, was fitted at 410M-7B parameters and does not apply
   here: for N = 5.8M and C = 6.8e13 it gives d ≈ 1e12 tokens, against 2.2M
   tokens for the whole run.
+
+---
+
+## 22. Compressing large models (`bantam quantize`, `fit`, `models`, `eval`; experimental)
+
+Sections 5 and 6 quantize a frozen base to 4 or 8 bits by rounding. This section is
+about going further on models that are too large for the machine: fewer bits with less
+damage, without ever holding the float model, and running a mixture-of-experts model
+whose experts do not fit in memory. Everything is post-training: no access to the
+model's training data or optimizer is needed.
+
+What is measured and what is not, in one place: the quality numbers (22.6) are from
+135M to 1.3B-parameter models on a 4-core CPU. For the released models with hundreds of
+billions of parameters, three things were checked on the real files, none of which
+needs the weights on this machine: the parameter counts (from the checkpoint headers),
+the readers of their weight formats (on single tensors fetched by ranged requests), and
+that Bantam's loader maps every stored tensor to a parameter of the architecture
+(22.8). None of those models has been compressed or run here.
+
+### 22.1 The low-bit formats: `c4`, `c3`, `c2`
+
+`bantamtrain.qweights` gains three formats next to int8, int4 and NF4. A weight matrix
+is stored as
+
+    W[r, j] = cb[code[r, j]] * s[r, j // block]
+
+- `code`: 4, 3 or 2 bits per weight, bit-packed per row (`pack_codes`: 8 three-bit
+  codes in 3 bytes, 4 two-bit codes in 1 byte);
+- `cb`: a codebook of 16, 8 or 4 levels **per tensor**, stored with it. It starts as
+  the Lloyd-Max levels of a unit Gaussian and can be fitted to the tensor;
+- `s`: one fp16 scale per row and per `block` consecutive input columns (128 by
+  default), chosen to minimize the squared error of its block, not as the block's
+  largest weight.
+
+At block 128 that is 4.125, 3.125 and 2.125 bits per weight. NF4 and int4 use blocks of
+64 and cost 4.25. The layers are ordinary `QLinear` modules, so a model in these formats
+fine-tunes with LoRA (`bantam finetune`), runs in `bantam chat`, and its frozen codes
+cost the same memory in training as in inference (section 5).
+
+An optional low-rank correction, `W = cb[code] * s + A B`, can be stored with a layer
+(`set_lowrank`); `A` and `B` are fp16.
+
+### 22.2 Calibrated quantization
+
+Rounding each weight to its nearest level ignores which weights matter. `bantam
+quantize` follows GPTQ (Frantar et al. 2022): it runs calibration text through the
+model, records for every linear layer the second moments `H = sum x x^T` of its inputs
+(`compress.gptq.Hessian`), and quantizes the columns of `W` one at a time; after each
+column, the columns not yet quantized are shifted to cancel the output error it caused,
+using the Cholesky factor of `H^-1`. Four details matter at 3 bits and below, and each
+is measured in section 22.6:
+
+1. **Fitted codebook.** The levels of each tensor are fitted with Lloyd's algorithm on
+   its scale-normalized weights, weighted by the input energy of each column
+   (`fit_codebook`).
+2. **Error-weighted scales.** A block's scale minimizes the error of its weights
+   weighted by how much each column's error costs (the Hessian diagonal, or `1/U_jj^2`
+   inside GPTQ), not the plain squared error.
+3. **Column order.** `--order act` (the default of the command) quantizes the columns
+   in order of decreasing input energy, GPTQ's `act_order`: the most important columns
+   go first, while the most columns are left to absorb their error. The block scales
+   are then fixed beforehand, because a storage block is no longer a contiguous run of
+   the processing order.
+4. **Sequential blocks.** Blocks are processed in order and each block is calibrated on
+   the outputs of the already-quantized blocks before it, so later layers compensate
+   for earlier errors instead of adding to them.
+
+`--method aware` keeps 1 and 2 but skips the error feedback; `--method rtn` uses no
+calibration data at all.
+
+**Linear layers that are not plain products.** Some architectures subclass `nn.Linear`
+and give it a forward of its own. DeepSeek-V4's output projection is one
+(`DeepseekV4GroupedLinear`): its weight is `g` stacked blocks and block `i` is applied to
+the `i`-th group of attention heads only. Such a layer is quantized in place and keeps
+its forward (`qweights._quantize_subclass`); a grouped one is calibrated with one
+Hessian per row group (`pipeline.GroupedHessian`), since rows of group `i` never see the
+other groups' inputs. LoRA and the recovery step, which assume `y = x W^T`, leave these
+layers alone (`qweights.plain_forward`).
+
+### 22.3 Quality recovery
+
+Two optional steps run per block after its codes are chosen. Neither needs more than
+one block in memory.
+
+- **Low-rank correction** (`--rank r`). The residual `W - Wq` is approximated by the
+  rank-`r` matrix that minimizes the output error on the calibration inputs: with
+  `H = L L^T`, the top singular triplets of `(W - Wq) L`, mapped back through `L^-1`
+  (the closed form of QERA, Zhang et al. 2024). It costs `16 r (in + out) / (in * out)`
+  extra bits per weight.
+- **Block-wise distillation** (`--recover steps`). The codes stay fixed; the scales,
+  the codebook levels and the low-rank factors are trained with Adam so that the
+  quantized block, fed the quantized prefix's activations, reproduces the float block's
+  output on the float prefix's activations (BRECQ, Li et al. 2021; EfficientQAT's
+  Block-AP, Chen et al. 2024). It adds nothing to the stored size. A result that does
+  not lower the block's error on the calibration set is discarded.
+
+A compressed directory is also a base model for `bantam finetune`: LoRA adapters trained
+on the low-bit base are a third way to recover quality, on your own data.
+
+### 22.4 One block in memory
+
+`compress.store.stream_compress` builds the model's skeleton with every parameter on
+PyTorch's `meta` device, loads everything outside the decoder blocks, and then, for
+each block: reads its tensors from the source safetensors (through transformers' own
+key-conversion rules, `get_model_conversion_mapping`, so every model family loads as
+`from_pretrained` would load it), calibrates and quantizes it, writes one shard, and
+releases it. Peak memory is one float block, its Hessians and the calibration
+activations, whatever the model's size. `load_compressed` builds the same skeleton and
+assigns the stored tensors: its peak is the compressed size.
+
+**The skeleton costs nothing.** A parameter is normally created as a real tensor and
+moved afterwards; the 3-D experts tensor of one DeepSeek-V4-Flash layer is then a single
+16 GiB allocation, which a 16 GB machine refuses although no page of it would be
+touched. Inside `qweights._params_on_meta` the tensor factories therefore put anything
+of 64 MiB or more straight on the meta device. Measured on the 16 GB sandbox: the
+skeletons of DeepSeek-V3 (671.0B parameters), DeepSeek-V4-Flash (284.3B) and
+DeepSeek-V4-Pro (1,573B) each build in one to two seconds with 0.36 GiB of memory.
+
+**Sources read without downloading** (`--remote 1`). `compress.remote.RemoteCheckpoint`
+reads a hub repository's safetensors headers and then single tensors by HTTP range
+requests; `prefetch` merges the ranges of the tensors a block needs into few requests.
+With `--remote 1` the shards never touch the local disk: only the tensors of the block
+being quantized are ever on the machine. The result is identical to quantizing the
+downloaded files (tested, and measured on a real model in 22.6).
+
+**Release formats.** Large models are often released already quantized. The source
+reader decodes these on the fly, so they can be re-quantized to fewer bits, paged, or
+fine-tuned like float checkpoints:
+
+| format | stored as | models | check on real tensors |
+|---|---|---|---|
+| float | F32, F16, BF16 | most | |
+| block-scaled FP8 | `weight` F8_E4M3 + `weight_scale_inv` F32, one scale per 128 x 128 block | DeepSeek-V3, R1, V3.2, Kimi K2, MiniMax-M2, GLM-5.3 | equals PyTorch's float8 conversion for all 256 codes; one DeepSeek-V3 expert |
+| FP8 with E8M0 scales | `weight` F8_E4M3 + `scale` F8_E8M0 (a power of two per block) | DeepSeek-V4 (trunk) | 3 tensors of V4-Flash, bit-identical to transformers' `Fp8Dequantize` |
+| packed FP4 | `weight` I8 (two E2M1 codes per byte) + `scale` F8_E8M0 per 32 weights | DeepSeek-V4 (routed experts) | 3 experts of V4-Flash, bit-identical to `Fp8Dequantize`; exact re-encoding |
+| MXFP4, compressed-tensors | `weight_packed` U8 + `weight_scale` U8 | Kimi K3 (routed experts) | 6 experts of Kimi K3, exact re-encoding |
+| MXFP4, stacked | `*_blocks` (E, out, in/32, 16) + `*_scales` | gpt-oss | 3 expert slices of gpt-oss-20b, bit-identical to transformers' `convert_moe_packed_tensors` |
+| int4 pack-quantized | `weight_packed` I32 (eight 4-bit codes per word) + `weight_scale` + `weight_shape` | Kimi-K2-Thinking, llm-compressor W4A16 models | 3 experts of Kimi-K2-Thinking: decoded shape equals the stored one, every group's largest weight is exactly 7 scales |
+| int8 int-quantized | `weight` I8 + `weight_scale` (+ zero point) | llm-compressor W8A8 models | synthetic only |
+
+(`compress.fp8`, `compress.mxfp4`, `compress.packq`; the probes are
+`results/compress/probe_*.json` and `k3_probe.json`.) A format that is not in the table
+makes a model "plan only" in `bantam models`.
+
+### 22.5 Mixture-of-experts models
+
+A mixture-of-experts layer sends each token to `top_k` of its `E` experts. transformers
+stores the experts of nearly every MoE family in one layout (two 3-D parameters,
+`gate_up_proj` (E, 2I, H) and `down_proj` (E, H, I), in an `...Experts` module called as
+`experts(hidden, indices, weights)`), and `compress.moe` works on that layout. gpt-oss
+differs (transposed matrices applied as `x @ W`, a bias per expert, its own gate
+function) and has its own adapter (`moe.LAYOUTS`).
+
+- **Calibration per expert.** Each expert is quantized against the tokens that were
+  actually routed to it. With few routed tokens its Hessian is shrunk toward the
+  layer's shared one (all tokens); an expert no calibration token reached is rounded
+  with fitted scales. `--expert_stats shared` keeps one Hessian per layer and
+  per-expert diagonals. An expert that receives fewer tokens than its input width has
+  an underdetermined fit: a layer of `E` experts with `top_k` active needs about
+  `E / top_k` times the calibration text of a dense layer of the same width. The manifest
+  records the tokens each expert received, and the command says when experts fell short
+  (`store.expert_calibration`).
+- **One expert at a time** (`--lazy_experts`, automatic above 1 GiB of experts per
+  block). "One block in memory" is not enough for the largest models: one block of
+  DeepSeek-V3 holds 256 experts, 11.3B parameters, 45 GB as float32, and one of Kimi
+  K3 holds 29.6B. `moe.LazyExperts` stands in for the experts module while its block is
+  compressed. The block's other layers are calibrated and quantized first (the routed
+  experts' output only goes to the residual stream, so no layer of the block reads it);
+  the block is then run once more to record what each expert receives; and the experts
+  are read from the source, quantized and written **one by one**
+  (`quantize_lazy_experts`), with the same statistics as the in-memory path (a Hessian
+  per expert, shrunk toward the layer's). Reading one expert applies the family's own
+  conversion rules to that expert's tensors (`_Source.expert_fetcher`; for every tested
+  MoE family the result equals the slice `from_pretrained` builds). The peak is one
+  expert, its two Hessians and the calibration activations; the experts' codes go to
+  their own shards (`block_00012.x0003.safetensors`). The stored tensors are identical
+  to the in-memory path's, all of them, when every expert is well calibrated (tested);
+  22.6 shows what underdetermined experts do to that. `--recover` needs a block's float
+  output and cannot be combined with it.
+- **Paging.** `load_compressed(dir, expert_budget=bytes)` (or `--expert_budget_gb` of
+  `bantam chat`, `eval` and `finetune`) keeps at most that many bytes of routed experts
+  in memory. An expert's codes are read from the directory when a token is routed to it
+  and the least recently used experts of the same layer are dropped (`moe.Pager`). The
+  outputs are bit-identical to the fully loaded model; only the speed changes. The
+  pager counts hits, misses and bytes read.
+- **Cache-aware routing** (`--cache_bias b`, off by default). Experts already in memory
+  get `b` added to their router logit for the top-k choice only; the mixing weights of
+  the chosen experts follow the router's own rule. This changes the model's outputs:
+  it trades quality for fewer reads (Skliar et al. 2024).
+- **Fine-tuning.** `--lora_targets all-linear` adapts the trunk and leaves the routed
+  experts alone, as it does on the float model, whose experts are 3-D parameters and not
+  linear modules; `--lora_targets gate_up,down` adapts them (not with paging: an adapter
+  needs its expert in memory).
+
+`bantam fit` (22.7) estimates what such a model needs on a given GPU.
+
+### 22.6 Measured
+
+All on the 4-core, 16 GB CPU sandbox. Result files: `results/compress/`.
+
+**Quality after quantization.** Protocol of the GPTQ and AWQ papers
+(`experiments/compress_eval.py`): only the linear layers inside the decoder blocks are
+quantized; calibration on 64 windows of 512 tokens of the WikiText-2 train split;
+perplexity on the test split in non-overlapping windows of 512 tokens (40,880 tokens
+for SmolLM2-135M, 20,440 for Qwen2.5-0.5B). One seed.
+
+| format | bits per quantized weight | SmolLM2-135M | Qwen2.5-0.5B |
+|---|---|---|---|
+| float | 16 | 20.49 | 16.52 |
+| NF4, round to nearest (Bantam 0.3) | 4.25 | 25.43 | 18.63 |
+| `bantam quantize --bits 4` | 4.16 / 4.13 | 22.04 | 17.45 |
+| `bantam quantize --bits 3` | 3.16 / 3.13 | 28.08 | 21.40 |
+| `bantam quantize --bits 2` | 2.16 / 2.13 | 117.4 | 99.57 |
+
+At 4 bits the calibrated format loses about a third of what round-to-nearest NF4 loses
+on SmolLM2-135M (+1.55 against +4.94 perplexity) and under half on Qwen2.5-0.5B (+0.93
+against +2.11), with slightly fewer bits. At 3 bits the loss is 30 to 37 % in
+perplexity; at 2 bits both models are unusable.
+
+What each ingredient of 22.2 and 22.3 is worth, at 3 bits on SmolLM2-135M with a
+shorter protocol (32 windows of 256 calibration tokens, 10,220 test tokens; float
+24.11, NF4 30.09; `smollm2_135m_ablation.json`):
+
+| variant | bits per weight | perplexity |
+|---|---|---|
+| error-weighted scales, no error feedback (`--method aware`) | 3.16 | 59.70 |
+| GPTQ with the Gaussian codebook (`--fit_codebook 0`) | 3.16 | 49.77 |
+| GPTQ with a codebook fitted per tensor | 3.16 | 38.08 |
+| ... with scales per 64 weights (`--block 64`) | 3.25 | 36.42 |
+| ... with columns ordered by input energy (`--order act`) | 3.16 | 34.37 |
+| ... with block-wise recovery, 60 steps (`--recover 60`) | 3.16 | 33.62 |
+| ... with both | 3.16 | 33.68 |
+| ... with a rank-8 correction (`--rank 8`) | 3.53 | 34.24 |
+
+The fitted codebook and the column order are the two large steps. Recovery and the
+column order bring the same gain and do not add up. 
+
+**Expert paging.** `ibm-granite/granite-3.1-1b-a400m-base` (1.3B parameters; 24 layers of 32 experts, 8 per
+token) was quantized to 4 bits with one decoder block in memory (4.126 bits per
+quantized weight, 717 MB on disk) and then scored one token at a time with the KV cache
+over 4 passages of 128 WikiText-2 test tokens, so the pager sees the access pattern of
+generation (`experiments/moe_paging.py`, `moe_paging.json`). On those 508 tokens the
+float model's perplexity is 10.13 and the 4-bit model's 11.83 (a larger gap than on the
+dense models above: the 4,096 calibration tokens are shared among 32 experts per layer,
+and 508 tokens is a short text). One expert is 0.81 MB of codes; a token uses 192 of the
+768.
+
+| share of each layer's experts the cache holds | hit rate | read per token | perplexity | hit rate if routing were uniform / Zipf (the planner's two cases) |
+|---|---|---|---|---|
+| 100 % | 99.2 % | 1.3 MB | 11.829 | 100 % / 100 % |
+| 50 % | 69.8 % | 47.0 MB | 11.829 | 50 % / 83 % |
+| 25 % | 48.2 % | 80.7 MB | 11.829 | 25 % / 67 % |
+| 12.5 % | 23.5 % | 119.2 MB | 11.829 | 12.5 % / 51 % |
+
+Cache-aware routing at the 25 % cache (`--cache_bias`: resident experts get a bonus on
+their router logit; this changes the outputs):
+
+| bias | hit rate | read per token | perplexity |
+|---|---|---|---|
+| 0 | 48.2 % | 80.7 MB | 11.829 |
+| 0.5 | 59.9 % | 62.5 MB | 12.107 |
+| 1 | 70.5 % | 46.0 MB | 13.390 |
+| 2 | 92.2 % | 12.1 MB | 87.514 |
+
+The perplexity is the same in every row of the first table: paging does not change the
+outputs. The hit rates are those of a least-recently-used cache per layer. They lie
+between the two cases `bantam fit` reports for a paged model (routing spread evenly: the
+hit rate equals the cached share; Zipf-distributed popularity with the most popular
+experts cached), nearer the first as the cache gets small. That is the only check of the
+planner's bracket this project has: one small model, one text. The router bias trades
+reads for quality, and not cheaply: a bias of 0.5 cuts the bytes read by 23 % for 2 %
+more perplexity; a bias of 1 cuts the bytes read by 43 % for 13 % more perplexity; a
+bias of 2 breaks the model (perplexity 88).
+
+**One expert at a time, read from the hub.** The same 1.3B-parameter model, quantized to 4 bits twice with the same calibration text
+(16 windows of 256 tokens), each run in its own process (`experiments/lazy_remote.py`,
+`lazy_remote.json`): once from the downloaded files with each block's experts held
+whole, and once with `--remote 1 --lazy_experts on`, reading the hub by ranged requests
+and handling one expert at a time.
+
+| run | time | peak RSS | read from the hub | size on disk | perplexity |
+|---|---|---|---|---|---|
+| local files, a block's experts held whole | 20 min | 2.55 GiB | - | 717.1 MB | 12.64 |
+| read from the hub by ranged requests, one expert at a time | 46 min | 1.97 GiB | 2.67 GB in 1,563 requests | 717.1 MB | 12.58 |
+
+The remote run read 2.67 GB, which is the checkpoint's size: every byte once, and no
+shard was written to disk. Its peak memory is 22 % lower even on this model, whose
+blocks hold only 0.2 GiB of experts each; the difference that matters is on models whose
+single block does not fit (22.5). It took 2.3 times as long (46 against 20 minutes):
+1,563 requests, most of them for one expert's two matrices.
+
+The two results are the same size and not the same bytes, and the reason is the
+calibration, not the path. The first block's codes are identical. In the second block
+the attention projections differ in 0.1 % of their code bytes and the experts in 27 %:
+with 16 windows of 256 tokens, 440 of the 768 experts received fewer tokens than their
+input width (1,024; the median expert got 934), so their least-squares problem is
+underdetermined and a difference in the last bits of the input picks another, equally
+good solution. From the third block on the inputs differ by that much and about a third
+of all code bytes differ (33 % and 36 % in block 13). The perplexities are within 0.5 %
+of each other (12.64 and 12.58 on 4,080 WikiText-2 test tokens). On models where every
+expert gets more tokens than its width, the two paths give identical files (tested on
+tiny models). `bantam quantize` now reports how many experts were underdetermined and
+how much more calibration text would fix it.
+
+**Kimi K3's released experts.** `experiments/k3_probe.py` fetched 18 matrices of 6 routed experts (layers 2, 46 and 90;
+105 MB) by ranged requests (`k3_probe.json`). Decoding them and encoding the result
+again gives back the stored bytes exactly, for all of them. Their weights have a
+standard deviation of 0.025; 11.6 % are zero. The 4-bit codes carry 3.76 bits of entropy
+each and the 8-bit scales 0.66, so an entropy coder could store the experts losslessly
+at about 3.78 bits per weight instead of 4.25 (zstd -19 reaches 3.77 bits per code): 11
+% less disk, nothing less in memory. Re-encoding them into Bantam's formats without
+calibration data changes the weights, relative to their norm, by 4.9 % at 4.125 bits,
+16.5 % at 3.125 and 34.6 % at 2.125. What that does to the model's outputs cannot be
+measured without running the model.
+
+### 22.7 What fits on one GPU: `bantam fit`
+
+`compress.plan.describe` counts a checkpoint's parameters exactly from its safetensors
+headers. For a hub repository it reads only those headers, with range requests
+(`compress.remote.RemoteCheckpoint`), so a multi-terabyte model is counted in a minute or
+two from any machine. Tensors of routed experts (`...experts.<n>...`, or the stacked 3-D
+layout) are separated from the trunk that every token uses; packed tensors are counted
+as the weights they encode (two per byte of FP4, eight per int32 word of int4), scales
+and integer index tables as none. Modules a decoder does not run are counted in the
+total and set apart: DeepSeek's checkpoints ship their multi-token-prediction module
+(`mtp.0.*` in V4; layer 61 of the 61-layer V3). With that, DeepSeek-V3 comes out at
+684.5B stored parameters, 671.0B in the model and 37.6B used per token, which are the
+figures DeepSeek publishes (685B, 671B, 37B).
+
+Tensor names do not always show which weights are routed experts (Granite-MoE's
+checkpoints use an older naming), and a checkpoint may hold tensors the architecture
+ignores. Where the model has a transformers class, `bantam fit --check 1` and the
+catalog therefore take the split from the class itself (`store.expert_split`,
+`plan.refine`). With it the per-token counts match the sizes in the models' names:
+0.43B for Granite-3.1-1B-A400M, 47.9B for ERNIE-4.5-300B-A47B, 56.1B for
+Nemotron-3-Ultra-550B-A55B.
+
+`plan` then does arithmetic. For a dense model: its size at a given width against the
+VRAM budget. For a mixture-of-experts model: the trunk's size, the size of one expert,
+how many expert uses one token makes (`top_k` times the number of MoE layers), what
+fraction of the experts a GPU cache and a RAM cache hold, and the token rate that
+paging alone would allow. The last number needs the cache hit rate, which depends on
+how the model routes and cannot be read off a checkpoint. `plan` therefore reports two
+cases: routing spread evenly over the experts (the worst case for a cache: the hit rate
+equals the cached fraction) and a Zipf-distributed expert popularity with the most
+popular experts cached (an assumption, and an optimistic one for models trained with a
+load-balancing loss). A measured hit rate can be passed with `--hit_rate`.
+
+**Kimi K3 on one 96 GB card.** Counted from the 96 shard headers of
+`moonshotai/Kimi-K3` (`results/compress/describe_kimi_k3.json`):
+
+| | |
+|---|---|
+| parameters | 2,779.9B in 497,220 tensors; 1,453.7 GiB (1,560.9 GB) as released |
+| trunk (attention, shared experts, projections, embeddings: used by every token) | 57.2B, released in bf16: 106.5 GiB |
+| routed experts | 92 layers x 896 experts = 82,432, each 33.03M weights (three matrices of 3072 x 3584), released in MXFP4 at 4.25 bits per weight: 1,347 GiB |
+| used per token | 16 experts in each of 92 layers = 1,472 experts = 48.6B weights, plus the trunk: 105.8B |
+
+What follows from the counts alone:
+
+- **The whole model cannot be held in 96 GiB at any useful precision.** 90 GiB of
+  weights for 2.78 trillion parameters is 0.28 bits per weight. No quantization method
+  keeps a model working at a quarter of a bit per weight; the best published
+  post-training methods lose measurable quality at 2 bits.
+- **The trunk alone does not fit as released** (106.5 GiB in bf16). At 4.25 bits per
+  weight it is 28.3 GiB, which leaves about 62 GiB for experts.
+- **One token's experts do fit**: 24.1 GiB at the released 4.25 bits. That is what
+  makes running the model on one card conceivable at all: the experts live on disk and
+  are paged in as tokens are routed to them.
+- **Paging sets the speed.** 62 GiB caches 4.6 % of the experts at 4.25 bits (9.2 % at
+  2.125 bits). With 128 GiB of RAM and a 7 GiB/s NVMe drive, `bantam fit` gives, from
+  paging alone and before any compute:
+
+  | expert width in memory | experts on disk | one token's experts | evenly spread routing | Zipf popularity (assumed) |
+  |---|---|---|---|---|
+  | 4.25 bits (as released) | 1,347 GiB | 24.1 GiB | 0.3 tokens/s | 1.5 tokens/s |
+  | 3.125 bits | 991 GiB | 17.7 GiB | 0.5 tokens/s | 2.3 tokens/s |
+  | 2.125 bits | 674 GiB | 12.0 GiB | 0.7 tokens/s | 4.1 tokens/s |
+
+So the honest answer for Kimi K3 is: it can be made to run on one RTX PRO 6000
+Blackwell, with the trunk re-quantized to about 4 bits, the experts on a fast 1-2 TB
+NVMe drive and paged, at a speed somewhere around one token per second, more if its
+routing is strongly local. It cannot be made to fit. And Bantam cannot do it today:
+Kimi K3's architecture is its repository's own code, not a transformers class, so
+Bantam reads, counts and decodes its tensors but does not run it (22.9).
+
+### 22.8 Choosing a model: `bantam models`
+
+`bantam models` prints, for a GPU and an amount of RAM, what can be done with each
+model of a catalog shipped with the package (`compress/catalog.json`, built by
+`experiments/build_catalog.py` from header reads): its exact parameter count, the
+parameters one token uses, the format it is released in, the highest-precision setup
+that fits (`plan.suggest`: the whole model at 16, 8.125, 4.125, 3.125 or 2.125 bits per
+weight, a mixture-of-experts model with its trunk at 4.125 bits and its experts lower,
+or its experts paged), and how Bantam supports it. `--add org/name` counts any other
+repository on the spot.
+
+"Full" support means two things were established for the model, neither on its
+weights as a whole:
+
+**1. Its architecture goes through the whole path as a tiny random model.**
+`tests/test_compress_families.py` builds a two-to-eight-layer random model of each
+family, saves it as `save_pretrained` would, and runs: quantize one block at a time ->
+compressed directory -> load -> logits close to the float model's -> generate ->
+(mixture-of-experts) page the experts within a third of their size with identical
+logits -> a LoRA step whose adapters receive gradients while the codes stay fixed. It
+also requires that at least 90 % of the blocks' matrix weights end up as codes, so an
+experts layout Bantam does not understand cannot pass unnoticed. 110 of the causal-LM
+families of transformers 5.24 pass: 18 with explicit configurations, 92 more from one
+generic set of small sizes or their own (`SWEEP`, `SPECIAL`; marked slow). Of them 47
+are mixture-of-experts families, and for each a `QExperts` given the float weights
+reproduces the family's own experts module to 1e-5 (orientation, gate, biases and
+calling convention are read off the module by `moe.Layout`).
+
+Families that do not pass and are not listed: stacks whose blocks take different
+arguments from one layer to the next (LFM3; the calibration replays the first block's
+call), JetMoE's older parallel-experts layout, and families whose tiny configuration
+could not be built from the generic sizes (Gemma 3n and 4, BART-style encoder-decoders,
+and a few others); the latter are untested, not known to fail.
+
+**2. The released checkpoint matches the class, tensor by tensor**
+(`store.check_source`, `bantam fit --check 1`). The skeleton is built with no weight
+memory, every stored tensor is mapped to a parameter with the family's conversion
+rules, and the element counts are compared: a parameter without a stored tensor, or
+with one of another size, fails the check; stored tensors the class has no place for
+are reported. Only `config.json` and the safetensors headers are read. For the catalog,
+51 of the 55 models pass (10.2 trillion parameters in all); the other four are two
+gated repositories and two custom architectures. The 19 models above 100B parameters:
+
+| model | class | parameters covered | stored but unused | routed experts | one at a time |
+|---|---|---|---|---|---|
+| `deepseek-ai/DeepSeek-V4-Pro` | DeepseekV4 | 1,573.0B | 25.8B | 23,424 | yes |
+| `deepseek-ai/DeepSeek-V4-Flash` | DeepseekV4 | 284.3B | 6.6B | 11,008 | yes |
+| `deepseek-ai/DeepSeek-V3.2` | DeepseekV32 | 671.9B | 13.5B | 14,848 | yes |
+| `deepseek-ai/DeepSeek-V3` | DeepseekV3 | 671.0B | 13.5B | 14,848 | yes |
+| `deepseek-ai/DeepSeek-R1` | DeepseekV3 | 671.0B | 13.5B | 14,848 | yes |
+| `moonshotai/Kimi-K2-Instruct` | DeepseekV3 | 1,026.4B | - | 23,040 | yes |
+| `moonshotai/Kimi-K2-Thinking` | DeepseekV3 | 1,026.4B | - | 23,040 | yes |
+| `Qwen/Qwen3-235B-A22B` | Qwen3Moe | 235.1B | - | 12,032 | yes |
+| `openai/gpt-oss-120b` | GptOss | 116.8B | - | 4,608 | yes |
+| `zai-org/GLM-5.3` | GlmMoeDsa | 743.4B | 10.0B | 19,200 | yes |
+| `zai-org/GLM-4.6` | Glm4Moe | 352.8B | 4.0B | 14,240 | yes |
+| `zai-org/GLM-4.5` | Glm4Moe | 352.8B | 5.5B | 14,240 | yes |
+| `zai-org/GLM-4.5-Air` | Glm4Moe | 106.9B | 3.6B | 5,760 | yes |
+| `nvidia/NVIDIA-Nemotron-3-Ultra-550B-A55B-BF16` | NemotronH | 549.3B | 11.2B | 24,576 | yes |
+| `nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-BF16` | NemotronH | 120.7B | 2.9B | 20,480 | yes |
+| `MiniMaxAI/MiniMax-M2.7` | MiniMaxM2 | 228.7B | - | 15,872 | yes |
+| `MiniMaxAI/MiniMax-M2` | MiniMaxM2 | 228.7B | - | 15,872 | yes |
+| `baidu/ERNIE-4.5-300B-A47B-PT` | Ernie4_5_Moe | 299.5B | 1.0B | 3,264 | yes |
+| `mistralai/Mistral-Large-Instruct-2411` | Mistral | 122.6B | - | 0 | |
+
+The "stored but unused" columns are multi-token-prediction modules and similar extras
+that ship with the checkpoints. What the check does not establish: that the values
+are right (the format readers of 22.4 cover that, on a few tensors per format), or
+that the quantized model is any good (nothing but running it can).
+
+**Aliases.** Kimi K2's repositories declare `model_type: kimi_k2` with remote code;
+the architecture is DeepSeek-V3's. `store.ALIASES` reads such a config into the class
+it is an alias of, and no remote code is run. The entry is backed by the check above:
+all 1,026.4B parameters of `moonshotai/Kimi-K2-Instruct` and `Kimi-K2-Thinking` are
+covered by `DeepseekV3ForCausalLM` built from their configs.
+
+**Plan only.** A model whose architecture exists only as its repository's own code
+(Kimi K3, Solar Pro) can be counted and planned, and its tensors can be decoded, but
+Bantam does not run remote code and has no class for it.
+
+### 22.9 Limits
+
+- **Nothing large has been run.** The quality numbers are from 135M to 1.3B-parameter
+  models on a 4-core CPU. For the models of the catalog, counts, format readers and the
+  loader's mapping were checked on the real files; no such model was compressed,
+  loaded or evaluated. Large models are known to lose less from quantization than small
+  ones; that is the literature's finding, not a measurement here.
+- **CPU only.** `--device cuda` places the same tensors on a GPU and has not been run.
+  GPTQ on a CPU takes minutes per block for a 0.5B model; the models this section is
+  about need a GPU for it, and a large one days.
+- **Not the state of the art at 2 bits.** GPTQ with scalar codebooks is a 2022 method
+  with refinements. Vector and trellis quantizers (AQLM, QuIP#, QTIP), PV-Tuning and
+  quantization-aware training reach better quality at 2 bits; Kimi K3 itself was
+  trained quantization-aware for its 4-bit format. Bantam's 2-bit results are a
+  baseline, not a recommendation.
+- **No fused kernels.** A layer is dequantized on every call (or kept as a float copy
+  with `set_dense`). On a GPU that is a small cost per layer; it is not measured.
+- **Expert paging is measured on a 1.3B-parameter model on a CPU**, where "the GPU" is
+  ordinary memory and "the disk" is the page cache. The hit rates carry over as far as
+  routing behaviour does; the speeds do not.
+- **Remote code is not run.** Architectures that exist only as a repository's own
+  modeling code are plan-only. Kimi K3 is the case that matters here: its text model
+  declares `model_type: kimi_linear`, but transformers' Kimi-Linear class cannot be built
+  from its config (`results/compress/probe_kimi_k3_class.json`): K3 uses an activation
+  transformers does not have (`situ`), routed experts in a latent space of width 3584
+  with their own projections and norms, attention residual blocks and output gates.
+  Bantam reads K3's tensors, counts them and decodes its MXFP4 experts (verified on real
+  weights); it does not run the model.
+- **Blocks must be called alike.** The calibration records the first block's call and
+  replays it for the others with the hidden states replaced. Stacks whose layers take
+  different arguments (LFM3) are not supported; hybrid stacks whose layers share a
+  signature (Jamba, Granite-MoE-Hybrid, Nemotron-H, Kimi-Linear) are.
+- **One expert at a time excludes `--recover`**, which needs a block's float output.
+- **Calibration data.** Results depend on the calibration text; WikiText-2 is used for
+  both calibration (train split) and scoring (test split), as in the GPTQ and AWQ
+  papers.

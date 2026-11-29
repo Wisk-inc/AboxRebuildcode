@@ -946,6 +946,12 @@ experts that are already in memory when it is nearly indifferent: fewer reads, s
 different outputs. From Python, `model.expert_pager.summary()` gives the hit rate and the
 bytes read.
 
+Give a mixture-of-experts model more calibration text than a dense one. Each expert is
+fitted on the tokens routed to it, and a layer of 256 experts with 8 active per token
+gives each expert a thirty-second of the text. `bantam quantize` prints a note when
+experts received fewer tokens than their input width and suggests an `--nsamples`; the
+counts per expert are in the manifest.
+
 Compressing such a model has the same problem one level down: a single block of a large
 mixture-of-experts model can itself exceed your RAM (one block of DeepSeek-V3 is 45 GB
 as floats). `bantam quantize` then reads, quantizes and writes that block's experts one

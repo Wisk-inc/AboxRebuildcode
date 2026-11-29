@@ -130,6 +130,10 @@ def main(argv=None):
         man["peak_vram_gb"] = torch.cuda.max_memory_allocated(device) / 2 ** 30
     man.update(seconds=time.time() - t0, peak_rss_gb=peak, device=str(device), calibration={
         "source": args.calib, "nsamples": args.nsamples, "seq": args.seq, "seed": args.seed})
+    from ..compress.store import expert_calibration
+    cal = expert_calibration(man)
+    if cal:
+        man["expert_calibration"] = cal
     json.dump(man, open(os.path.join(args.out, "bantam_compress.json"), "w"), indent=1)
     print(f"[quantize] done in {man['seconds']:.0f}s: {man['quantized_weights'] / 1e6:.1f}M weights at "
           f"{man['bits_per_weight']:.3f} bits each, {man['bytes'] / 1e6:.1f} MB on disk, "
@@ -138,6 +142,12 @@ def main(argv=None):
              if man.get("lazy_expert_modules") else "")
           + (f", {man['remote']['bytes_read'] / 1e9:.2f} GB read from the hub in "
              f"{man['remote']['requests']} requests" if man.get("remote") else ""), flush=True)
+    if cal and cal["underdetermined"]:
+        need = -(-2 * cal["width"] * args.nsamples // max(cal["median_tokens"], 1))
+        print(f"[quantize] note: {cal['underdetermined']} of {cal['experts']} routed experts received fewer "
+              f"calibration tokens than their input width ({cal['width']}; the median expert got "
+              f"{cal['median_tokens']}). Their fit leans on the layer's shared statistics; about --nsamples "
+              f"{need} would give the median expert twice its width.", flush=True)
     return 0
 
 

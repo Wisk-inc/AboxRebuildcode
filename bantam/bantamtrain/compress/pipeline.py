@@ -267,7 +267,7 @@ def quantize_layer(m, H, k, spec):
         cb = fit_codebook(W, k, block, weight=hd) if spec.fit_cb else None
         res = gptq(W, H, k, block, cb=cb, percdamp=spec.percdamp,
                    compensate=spec.method == "gptq", order=spec.order)
-    res.update(bits=KNAME[k], block=block, lr_a=None, lr_b=None)
+    res.update(bits=KNAME[k], block=block, lr_a=None, lr_b=None, shape=list(W.shape))
     wq = res.pop("wq")
     if spec.rank and H is not None and groups is None and plain_forward(m):
         A, B = lowrank_correction(W, wq, H, spec.rank, spec.percdamp)

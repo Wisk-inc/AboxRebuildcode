@@ -797,7 +797,10 @@ The manifest `bantam_compress.json` in the output records every quantized module
 block, rank, output error on the calibration set), the measured bits per weight, the
 bytes on disk, the time and the peak RSS, how many expert layers were streamed one
 expert at a time and, with `--remote 1`, the bytes and requests it took to read the
-source.
+source. For a mixture-of-experts model it also records the calibration tokens each
+expert received (`expert_calibration`), and the command prints a note with a suggested
+`--nsamples` when experts received fewer tokens than their input width: such experts
+are fitted mostly on their layer's shared statistics.
 
 ---
 

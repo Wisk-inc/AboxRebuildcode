@@ -1,0 +1,73 @@
+{
+ "model": "ibm-granite/granite-3.1-1b-a400m-base",
+ "bits": 4,
+ "calibration": [
+  16,
+  256
+ ],
+ "runs": {
+  "eager": {
+   "seconds": 1197.1206378936768,
+   "peak_rss_gb": 2.5477638244628906,
+   "bits_per_weight": 4.126365910947713,
+   "quantized_weights": 1283457024,
+   "bytes": 717069888,
+   "lazy_expert_modules": 0,
+   "remote": null,
+   "shards": 25,
+   "perplexity": 12.641570831449561,
+   "eval_tokens": 4080,
+   "tensors": 4971,
+   "tensors_identical_to_eager": 4971
+  },
+  "lazy_remote": {
+   "seconds": 2749.5157673358917,
+   "peak_rss_gb": 1.9746246337890625,
+   "bits_per_weight": 4.126365910947713,
+   "quantized_weights": 1283457024,
+   "bytes": 717070200,
+   "lazy_expert_modules": 24,
+   "remote": {
+    "requests": 1563,
+    "bytes_read": 2669250560
+   },
+   "shards": 49,
+   "perplexity": 12.579711075847596,
+   "eval_tokens": 4080,
+   "tensors": 4971,
+   "tensors_identical_to_eager": 279
+  }
+ },
+ "expert_calibration": {
+  "experts": 768,
+  "min_tokens": 8,
+  "median_tokens": 934,
+  "max_tokens": 4096,
+  "width": 1024,
+  "underdetermined": 440
+ },
+ "code_bytes_that_differ": {
+  "eager_vs_lazy_remote": {
+   "layer_0": {
+    "attention": 0.0,
+    "experts": 0.0
+   },
+   "layer_1": {
+    "attention": 0.0012722015380859375,
+    "experts": 0.2744611104329427
+   },
+   "layer_2": {
+    "attention": 0.34388478597005206,
+    "experts": 0.3673311471939087
+   },
+   "layer_12": {
+    "attention": 0.32634735107421875,
+    "experts": 0.36199406782786053
+   },
+   "layer_23": {
+    "attention": 0.31248219807942706,
+    "experts": 0.3646748463312785
+   }
+  }
+ }
+}
