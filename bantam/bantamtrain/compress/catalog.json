@@ -1,0 +1,48 @@
+[
+ {
+  "id": "deepseek-ai/DeepSeek-V4-Pro",
+  "gated": false,
+  "model_type": "deepseek_v4",
+  "text_model_type": "deepseek_v4",
+  "remote_code": false,
+  "format": "fp8-block",
+  "describe": {
+   "name": "deepseek-ai/DeepSeek-V4-Pro",
+   "params": 861608274846,
+   "trunk_params": 861608274846,
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0,
+   "top_k": 6,
+   "active_params": 861608274846,
+   "stored_bytes": 1012155597944,
+   "routed_stored_bits": null,
+   "trunk_stored_bits": 9.397826158295967,
+   "tensors": 145116
+  }
+ },
+ {
+  "id": "deepseek-ai/DeepSeek-V4-Flash",
+  "gated": false,
+  "model_type": "deepseek_v4",
+  "text_model_type": "deepseek_v4",
+  "remote_code": false,
+  "format": "fp8-block",
+  "describe": {
+   "name": "deepseek-ai/DeepSeek-V4-Flash",
+   "params": 158069433298,
+   "trunk_params": 158069433298,
+   "routed_params": 0,
+   "moe_layers": 0,
+   "experts_per_layer": 0,
+   "expert_params": 0,
+   "top_k": 6,
+   "active_params": 158069433298,
+   "stored_bytes": 186185698888,
+   "routed_stored_bits": null,
+   "trunk_stored_bits": 9.422983052618093,
+   "tensors": 69187
+  }
+ }
+]

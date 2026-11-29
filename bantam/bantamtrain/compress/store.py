@@ -365,8 +365,9 @@ def load_compressed(path, dtype=torch.float32, device=None, expert_budget=None, 
                     raise ValueError(f"{ename}: no router found next to the experts for cache_bias")
                 setattr(parent, attr, CacheAwareRouter(getattr(parent, attr), qe, cache_bias))
         model.expert_pager = pager
-    if hasattr(model, "tie_weights"):
-        model.tie_weights()
+    emb = model.get_input_embeddings() if hasattr(model, "get_input_embeddings") else None
+    if hasattr(model, "tie_weights") and not isinstance(emb, Q.QBase):
+        model.tie_weights()                # a quantized table is tied through QTiedHead already
     left = [k for k, t in model.state_dict().items() if t.is_meta and not k.startswith(paged or ("\0",))]
     if left:
         raise RuntimeError(f"{path}: tensors missing from the shards: {left[:6]}")

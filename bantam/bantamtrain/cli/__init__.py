@@ -12,6 +12,7 @@
     bantam chat          chat with a (fine-tuned or compressed) Hugging Face model
     bantam quantize      calibrated 2/3/4-bit quantization, one block in memory at a time
     bantam fit           what a model needs on one GPU, from its checkpoint headers
+    bantam models        choose a model: which released models fit your GPU, and how
     bantam doctor        environment report for bug reports (--json)
 
 `bantam <command> --help` lists a command's options.
@@ -34,6 +35,7 @@ COMMANDS = {
     "chat": "bantamtrain.cli.chat",
     "quantize": "bantamtrain.cli.quantize",
     "fit": "bantamtrain.cli.fit",
+    "models": "bantamtrain.cli.models",
     "doctor": "bantamtrain.cli.doctor",
 }
 # optional dependency (top-level module) -> the pip extra that installs it (None: pip install it)
