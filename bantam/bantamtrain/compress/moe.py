@@ -151,7 +151,8 @@ def quantize_experts(mod, name, stats, k, spec):
             else:
                 hd = torch.diagonal(H).float().clamp_min(0)
                 cb = fit_codebook(W, k, block, weight=hd) if spec.fit_cb else None
-                res = gptq(W, H, k, block, cb=cb, percdamp=spec.percdamp, compensate=spec.method == "gptq")
+                res = gptq(W, H, k, block, cb=cb, percdamp=spec.percdamp,
+                           compensate=spec.method == "gptq", order=spec.order)
                 wq = res.pop("wq")
             res.update(bits=KNAME[k], block=block, lr_a=None, lr_b=None, tokens=int(stats.count[e]))
             W3.data[e].copy_(wq.to(W3.dtype))
