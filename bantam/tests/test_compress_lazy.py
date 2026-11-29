@@ -967,7 +967,7 @@ def test_a_catalog_model_too_large_to_load_whole_is_refused_with_what_to_run(tmp
     assert "--vram_gb 16 --ram_gb 0" in str(e.value) and "GPU," not in str(e.value)
     with pytest.raises(SystemExit) as e:                    # nothing Bantam can run
         catalog.pick("kimi-k3", "finetune", 16, (128 * G, 96 * G))
-    assert "cannot run this model" in str(e.value) and "bantam quantize" not in str(e.value)
+    assert "cannot run it compressed" in str(e.value) and "bantam quantize" not in str(e.value)
     with pytest.raises(SystemExit, match="even at 2 bits"):  # too small a machine for one token's weights
         catalog.pick("deepseek-v4-pro", "chat", 16, (8 * G, None))
     ram, vram = catalog.machine()
@@ -989,6 +989,75 @@ def test_a_catalog_model_too_large_to_load_whole_is_refused_with_what_to_run(tmp
         assert f"bantam {argv[0]}: " in err and "cannot be loaded whole" in err
         assert f"bantam {argv[0]} --model DIR" in err
     assert not os.path.exists(tmp_path / "run")
+
+
+def test_what_needs_transformers_5_says_so(moe_cli_dirs, tmp_path, monkeypatch, capsys):
+    """transformers before 5 builds a mixture-of-experts layer as one module per expert:
+    such a model compresses as ordinary layers, but the catalog does not call it fully
+    supported, a compressed directory records the version it was written with, and the
+    two situations a user can run into are named instead of failing somewhere inside."""
+    from bantamtrain.compress import catalog
+    d, text = moe_cli_dirs
+    assert catalog.transformers_version() == (int(T.__version__.split(".")[0]), T.__version__)
+    by_id = {e["id"]: e for e in catalog.load()}
+    v3, dense = by_id["deepseek-ai/DeepSeek-V3"], by_id["Qwen/Qwen3-32B"]
+    assert catalog.support(v3)[0] == catalog.support(dense)[0] == "full"
+    assert catalog._native("kimi_k2", S.ALIASES) and not catalog._native("kimi_k2", {"kimi_k2": "no_such_type"})
+    monkeypatch.setattr(catalog, "transformers_version", lambda: (4, "4.57.6"))
+    level, why = catalog.support(v3)
+    assert level == "plan only" and "transformers 5 or later (installed 4.57.6)" in why
+    assert catalog.support(dense)[0] == "full"                      # dense models are not affected
+    with pytest.raises(SystemExit, match="cannot run it compressed with this installation"):
+        catalog.pick("deepseek-v3", "chat", 16, (128 * plan.GIB, 96 * plan.GIB))
+    monkeypatch.setattr(catalog, "_native", lambda mt, aliases: False)   # a class this transformers lacks
+    level, why = catalog.support(by_id["deepseek-ai/DeepSeek-V4-Flash"])
+    assert level == "plan only" and "needs a newer transformers (deepseek_v4 is not in the installed 4.57.6)" == why
+    assert catalog.support(by_id["moonshotai/Kimi-K3"])[1] == "custom architecture (kimi_k3)"
+    monkeypatch.undo()
+
+    man = json.load(open(d / "q4" / "bantam_compress.json"))
+    assert man["transformers"] == T.__version__
+    # a mixture-of-experts directory under a transformers that builds its experts differently
+    monkeypatch.setattr(moe, "is_experts", lambda m: False)
+    with pytest.raises(RuntimeError, match="builds its expert layers differently"):
+        S.load_compressed(str(d / "q4"))
+    monkeypatch.undo()
+    # ... and a directory whose module names this transformers does not build
+    import shutil
+    shutil.copytree(d / "q4", tmp_path / "other")
+    names = json.load(open(tmp_path / "other" / "bantam_compress.json"))
+    key = next(n for n in names["modules"] if ".items." not in n)
+    names["modules"][key.replace(".", ".old_layout.", 1)] = names["modules"].pop(key)
+    names["transformers"] = "4.57.6"
+    json.dump(names, open(tmp_path / "other" / "bantam_compress.json", "w"))
+    with pytest.raises(RuntimeError, match="compressed with transformers 4.57.6.*other module names"):
+        S.load_compressed(str(tmp_path / "other"))
+    capsys.readouterr()                                    # one line from the command, exit code 2
+    assert bantam(["eval", "--model", str(tmp_path / "other"), "--data", text, "--seq", "32", "--windows", "2"]) == 2
+    err = capsys.readouterr().err
+    assert err.startswith("bantam eval: error: ") and "Traceback" not in err and len(err.strip().splitlines()) == 1
+    # asking for one expert at a time where the experts are separate modules
+    monkeypatch.setattr(catalog, "transformers_version", lambda: (4, "4.57.6"))
+    monkeypatch.setattr(moe, "find_experts", lambda module, prefix="": {})
+    with pytest.raises(ValueError, match="needs transformers 5 or later"):
+        S.stream_compress(str(d / "src"), str(tmp_path / "o"), P.Spec(bits=4, min_numel=1024),
+                          [torch.randint(3, 50, (2, 16))], log=None, lazy_experts=True)
+    monkeypatch.undo()
+    # the command reports such a conflict as a usage error, not a traceback
+    capsys.readouterr()
+    assert bantam(["quantize", "--model", str(d / "src"), "--out", str(tmp_path / "rec"), "--calib", text,
+                   "--nsamples", "4", "--seq", "32", "--min_numel", "1024", "--threads", "1",
+                   "--lazy_experts", "on", "--recover", "2"]) == 2
+    err = capsys.readouterr().err
+    assert "bantam quantize: error: block-wise recovery" in err and "Traceback" not in err
+    # a budget with nothing to page: said, not silently ignored
+    m, _ = build("llama")
+    m.save_pretrained(tmp_path / "dense")
+    S.stream_compress(str(tmp_path / "dense"), str(tmp_path / "dq"), P.Spec(bits=4, min_numel=1024),
+                      [torch.randint(3, V, (2, 16))], log=None)
+    with pytest.warns(UserWarning, match="no routed experts to page"):
+        q = S.load_compressed(str(tmp_path / "dq"), expert_budget=1 << 20)
+    assert not hasattr(q, "expert_pager") or q.expert_pager is None
 
 
 def test_the_architecture_s_expert_split_overrides_tensor_names(tmp_path):

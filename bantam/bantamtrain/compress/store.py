@@ -23,7 +23,7 @@ import torch
 import torch.nn as nn
 
 from .. import qweights as Q
-from .pipeline import Spec, compress, find_blocks, realize, say, state_bits
+from .pipeline import OptionError, Spec, compress, find_blocks, realize, say, state_bits
 
 MANIFEST = "bantam_compress.json"
 FORMAT = 1
@@ -65,6 +65,12 @@ class LocalCheckpoint:
         dtype = torch.uint8 if raw else Q._ST_DTYPES[dt]
         t = torch.frombuffer(buf, dtype=dtype) if b > a else torch.empty(0, dtype=dtype)
         return t.reshape(shape)
+
+
+class LayoutError(RuntimeError):
+    """A compressed directory written under another transformers major version, whose
+    module tree the installed one does not build."""
+    bantam_usage = True                 # bantamtrain.cli.main prints such an error in one line
 
 
 def _stacked_mxfp4(blocks, scales):
@@ -541,11 +547,23 @@ def stream_compress(src, out_dir, spec, batches, dtype=torch.float32, embed_bits
     shards are never on this machine's disk). device: where the block being quantized,
     its statistics and the calibration activations live (default: the CPU); the codes
     are written from the CPU either way. Returns the manifest."""
+    from .catalog import MOE_TRANSFORMERS, transformers_version
     from .moe import LazyExperts, find_experts, layout
     path, ck = _open_source(src, remote, hub_kw)
     os.makedirs(out_dir, exist_ok=True)
     model = skeleton(load_config(path), dtype)
     bname, blocks = find_blocks(model)
+    major, version = transformers_version()
+    if major < MOE_TRANSFORMERS and not find_experts(model) and any(
+            "experts" in n.split(".") for n, _ in model.named_modules()):
+        # one module per expert (transformers 4): quantized like any other layer
+        if lazy_experts is True:
+            raise OptionError(f"reading the routed experts one at a time needs transformers {MOE_TRANSFORMERS} or "
+                             f"later (installed {version}), which builds them as one module of stacked tensors")
+        if log:
+            log(f"  note: transformers {version} builds this model's routed experts as separate modules. They are "
+                f"quantized as ordinary layers, a block at a time; reading them one at a time and paging them "
+                f"(--expert_budget_gb) need transformers {MOE_TRANSFORMERS} or later, for this step and for loading")
     source = _Source(model, ck, dtype, device)
     # everything outside the blocks is needed to reach the first block: embeddings, norms
     source.load(lambda name: not name.startswith(bname + "."))
@@ -654,7 +672,7 @@ def stream_compress(src, out_dir, spec, batches, dtype=torch.float32, embed_bits
                 "bits_per_weight": bits_n[0] / max(bits_n[1], 1), "quantized_weights": bits_n[1],
                 "bytes": sum(os.path.getsize(os.path.join(out_dir, f)) for f in shards + ["rest.safetensors"]),
                 "tied_head": bool(rest_report and rest_report.get("tied_head")),
-                "lazy_expert_modules": lazy_count[0]}
+                "lazy_expert_modules": lazy_count[0], "transformers": version}
     if getattr(ck, "requests", None) is not None:      # a remote source: what it cost to read
         manifest["remote"] = {"requests": ck.requests, "bytes_read": ck.bytes_read}
     json.dump(manifest, open(os.path.join(out_dir, MANIFEST), "w"), indent=1)
@@ -706,13 +724,26 @@ def load_compressed(path, dtype=torch.float32, device=None, expert_budget=None, 
 
     Q.quantize_model(model, bits=8, embed_bits=8, min_numel=0, bits_for=bits_for)
     named = dict(model.named_modules())
+    from .catalog import MOE_TRANSFORMERS, transformers_version
+    from .moe import is_experts
+    major, version = transformers_version()
+    wrote = str(man.get("transformers") or f"{MOE_TRANSFORMERS} or later")
+    stray = [n for n in mods if ".items." not in n and n not in named]
+    if stray:                                          # e.g. one module per expert, written by transformers 4
+        raise LayoutError(f"{path} was compressed with transformers {wrote}; the installed transformers "
+                          f"({version}) builds this architecture with other module names (it has no {stray[0]}). "
+                          "Load it with the version that compressed it")
     experts = {}
     for name in mods:                                  # quantized Experts modules
         if ".items." in name:
             experts.setdefault(name.split(".items.")[0], None)
     for ename in experts:
-        parent = named[ename.rsplit(".", 1)[0]]
-        mod = getattr(parent, ename.rsplit(".", 1)[1])
+        parent = named.get(ename.rsplit(".", 1)[0])
+        mod = getattr(parent, ename.rsplit(".", 1)[1], None)
+        if mod is None or not is_experts(mod):
+            raise LayoutError(f"{path} holds a mixture-of-experts model compressed with transformers {wrote}; the "
+                              f"installed transformers ({version}) builds its expert layers differently. Load it "
+                              f"with transformers {MOE_TRANSFORMERS} or later")
         g, d = mods[f"{ename}.items.0.gate_up"], mods[f"{ename}.items.0.down"]
         qe = QExperts.like(mod, (g["bits"], d["bits"]), (g["block"], d["block"]))
         setattr(parent, ename.rsplit(".", 1)[1], qe)
@@ -726,6 +757,14 @@ def load_compressed(path, dtype=torch.float32, device=None, expert_budget=None, 
             q.lr_a = torch.empty(q.q.shape[0], r, dtype=torch.float16, device="meta")
             q.lr_b = torch.empty(r, q.cols, dtype=torch.float16, device="meta")
     ck = LocalCheckpoint(path)
+    if expert_budget is not None and not experts:
+        import warnings
+        old = wrote.split(".")[0].isdigit() and int(wrote.split(".")[0]) < MOE_TRANSFORMERS and any(
+            "experts" in n.split(".") for n in mods)
+        warnings.warn(f"{path}: the expert budget is ignored, the directory has no routed experts to page"
+                      + (f" (it was compressed with transformers {wrote}, which builds one module per expert: "
+                         f"compress it again with transformers {MOE_TRANSFORMERS} or later to page them)" if old else ""),
+                      stacklevel=3)                    # the caller of this function, past torch.no_grad
     pager = Pager(expert_budget, device or "cpu") if (expert_budget is not None and experts) else None
     paged = tuple(e + ".items." for e in experts) if pager is not None else ()
 

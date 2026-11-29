@@ -65,6 +65,12 @@ class Spec:
         return self.bits
 
 
+class OptionError(ValueError):
+    """Options that cannot be combined for this model or this installation: the command
+    line reports it as a usage error, without a traceback."""
+    bantam_usage = True                 # bantamtrain.cli.main prints such an error in one line
+
+
 class _Stop(Exception):
     pass
 
@@ -315,7 +321,7 @@ def compress(model, batches, spec, log=say, load_block=None, drop_block=None, re
         targets = block_targets(blk, prefix, spec)
         lazy = {f"{prefix}.{n}": m for n, m in blk.named_modules() if isinstance(m, LazyExperts)}
         if lazy and need_fp:
-            raise ValueError("block-wise recovery (--recover) needs a block's float output and cannot be "
+            raise OptionError("block-wise recovery (--recover) needs a block's float output and cannot be "
                              "combined with experts streamed one at a time (--lazy_experts off, or --recover 0)")
         fp_out = run_block(blk, fp_calls) if need_fp else None      # the float teacher
         hess = collect_hessians(blk, calls, targets) if spec.method != "rtn" else {}

@@ -122,11 +122,15 @@ def main(argv=None):
           + (f", rules {args.rules}" if rules else "")
           + f", {args.nsamples} x {args.seq} calibration tokens", flush=True)
     device = torch.device(("cuda" if torch.cuda.is_available() else "cpu") if args.device == "auto" else args.device)
-    man = stream_compress(args.model, args.out, spec, batches,
-                          embed_bits={"8": 8, "c4": "c4", "none": None}[args.embed_bits],
-                          recover_fn=recover_block, remote=bool(args.remote),
-                          device=None if device.type == "cpu" else device,
-                          lazy_experts={"auto": "auto", "on": True, "off": False}[args.lazy_experts])
+    from ..compress.pipeline import OptionError
+    try:
+        man = stream_compress(args.model, args.out, spec, batches,
+                              embed_bits={"8": 8, "c4": "c4", "none": None}[args.embed_bits],
+                              recover_fn=recover_block, remote=bool(args.remote),
+                              device=None if device.type == "cpu" else device,
+                              lazy_experts={"auto": "auto", "on": True, "off": False}[args.lazy_experts])
+    except OptionError as e:                            # options that do not go together here
+        ap.error(str(e))
     tok.save_pretrained(args.out)
     peak = resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1024 ** 2
     if device.type == "cuda":

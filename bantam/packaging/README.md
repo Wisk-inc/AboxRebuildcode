@@ -69,6 +69,11 @@ bantam finetune --model q3 --dataset databricks/databricks-dolly-15k --out runs/
   quantize, load, generate, paging and a LoRA step as tiny random models in the test
   suite, and the release formats FP8, FP4, MXFP4 and int4 are decoded as they are
   read. Catalog models can be named without their organization (`--model deepseek-v3`).
+- **transformers 5 for mixture-of-experts models.** The compression commands are
+  developed on transformers 5.24. With a 4.x release (4.57.6 was tried) dense models
+  work the same way;
+  expert paging, reading one expert at a time and the architectures added since need
+  transformers 5 or later, and `bantam models` says so per model.
 
 WikiText-2 perplexity (lower is better; one seed; `--recover` measured on the smaller
 model only):

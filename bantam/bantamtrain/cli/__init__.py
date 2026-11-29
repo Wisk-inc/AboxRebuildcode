@@ -109,6 +109,11 @@ def main(argv=None):
         return 2
     except SystemExit as e:                         # argparse --help / usage errors, sys.exit()
         rc = e.code
+    except Exception as e:                          # noqa: BLE001 - only errors marked as the user's to fix
+        if not getattr(e, "bantam_usage", False):
+            raise
+        print(f"bantam {cmd}: error: {e}", file=sys.stderr)
+        return 2
     finally:
         sys.argv = old_argv
     if rc is None or isinstance(rc, bool):

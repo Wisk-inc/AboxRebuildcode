@@ -10,7 +10,7 @@ any command is `bantam <command> --help`. Task-oriented recipes are in
 ```bash
 pip install bantamtrain                  # core: torch, numpy, zstandard
 pip install 'bantamtrain[data]'          # prepare-text, generate (tokenizers, pyarrow, huggingface_hub)
-pip install 'bantamtrain[finetune]'      # finetune, chat (transformers>=4.56, safetensors, datasets, sentencepiece)
+pip install 'bantamtrain[finetune]'      # finetune, chat, quantize, fit, models, eval (transformers>=4.56, safetensors, datasets, sentencepiece)
 pip install 'bantamtrain[weather]'       # prepare-era5 (xarray, zarr, fsspec, aiohttp)
 ```
 

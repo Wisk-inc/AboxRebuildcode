@@ -580,6 +580,12 @@ bantam finetune --model q3 --dataset databricks/databricks-dolly-15k --out runs/
   Qwen 2/3/3.5/Next, Mistral, Mixtral, Gemma 1/2/3, Phi, DeepSeek V2/V3/V3.2/V4, gpt-oss,
   GLM 4/4.5/5, Kimi-Linear, MiniMax, Hunyuan, ERNIE 4.5, Granite, Nemotron-H, OLMo, Llama 4,
   Mamba and Jamba hybrids and others, 47 of them mixture-of-experts families.
+  That is with transformers 5.24, which the compression commands are developed on. With
+  a transformers 4 release (4.57.6 was tried), dense models compress, run and fine-tune
+  the same way, but a mixture-of-experts model is compressed as ordinary layers: expert paging,
+  reading one expert at a time and the architectures added since (DeepSeek-V4,
+  Kimi-Linear, MiniMax-M2 and others) need transformers 5 or later. `bantam models`
+  shows what your installation supports.
 - **Release formats are read as they are.** Block-scaled FP8 (DeepSeek-V3, Kimi K2,
   MiniMax-M2), FP8 with power-of-two scales and packed FP4 (DeepSeek-V4), MXFP4 (gpt-oss,
   Kimi K3's experts) and int4 pack-quantized (llm-compressor models, Kimi-K2-Thinking)

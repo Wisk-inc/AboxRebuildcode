@@ -100,6 +100,13 @@ PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
     2/3/3.5/Next, GLM 4/4.5/5, Kimi-Linear, MiniMax, Hunyuan, ERNIE 4.5, Granite,
     Nemotron-H, Mixtral, Phi-MoE and Mamba/Jamba hybrids. `kimi_k2` is read into the
     DeepSeek-V3 class it is an alias of (`store.ALIASES`); no remote code is run.
+  - **transformers 5 for mixture-of-experts models.** The above is with transformers
+    5.24. With a 4.x release (one module per expert; 4.57.6 was tried) dense models are unaffected and a
+    mixture-of-experts model is compressed as ordinary layers; expert paging, reading
+    one expert at a time and the classes added in transformers 5 need 5 or later.
+    `bantam models` reports such models as plan-only with that reason, `bantam quantize`
+    prints a note, `--lazy_experts on` is a usage error there, and a compressed directory
+    records the transformers version that wrote it.
   - **Skeletons cost nothing.** Building a model on the meta device no longer creates
     its large tensors even for a moment (the experts tensor of one DeepSeek-V4-Flash
     layer is a 16 GiB allocation, which a 16 GB machine refuses): DeepSeek-V4-Pro's

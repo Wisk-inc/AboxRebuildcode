@@ -2989,6 +2989,19 @@ Bantam does not run remote code and has no class for it.
   with their own projections and norms, attention residual blocks and output gates.
   Bantam reads K3's tensors, counts them and decodes its MXFP4 experts (verified on real
   weights); it does not run the model.
+- **transformers 5 for mixture-of-experts models.** Everything in this section was
+  developed and measured on transformers 5.24, which builds a mixture-of-experts layer
+  as one module of stacked expert tensors: that is what `QExperts`, the pager and the
+  one-expert-at-a-time reader work on. transformers 4 builds one module per
+  expert. There a mixture-of-experts model still compresses and runs, its experts
+  quantized as ordinary layers, but `--expert_budget_gb` and `--lazy_experts` do not
+  apply, the classes added in transformers 5 are missing, and `bantam models` reports
+  such models as plan-only. A compressed directory records the version that wrote it,
+  and a mixture-of-experts directory is refused under the other layout (a directory
+  written under transformers 5 cannot be used under 4 at all: its tokenizer files do
+  not load there). On 4.57.6 the
+  core tests and the eight dense families of the family tests pass and a tiny Mixtral
+  was quantized and scored; nothing else was run there.
 - **Blocks must be called alike.** The calibration records the first block's call and
   replays it for the others with the hidden states replaced. Stacks whose layers take
   different arguments (LFM3) are not supported; hybrid stacks whose layers share a

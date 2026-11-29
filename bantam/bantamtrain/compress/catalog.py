@@ -136,7 +136,7 @@ def pick(name, command, bits=16.0, memory=None):
             + ", so it cannot be loaded whole.")
     level, why = support(e)
     if level != "full":
-        raise SystemExit(f"{head}\nBantam cannot run this model either way ({why}): "
+        raise SystemExit(f"{head}\nBantam cannot run it compressed with this installation either ({why}): "
                          f"`bantam fit --model {name}` counts and plans it.")
     # the machine as the planner sees it: the GPU, or the RAM of a machine without one
     dev_gb, ram_gb = (vram / P.GIB, ram / P.GIB) if vram else (ram / P.GIB, 0.0)
@@ -211,7 +211,23 @@ def _native(model_type, aliases):
         from transformers import CONFIG_MAPPING
     except Exception:                               # noqa: BLE001 - transformers missing
         return False
-    return model_type in CONFIG_MAPPING or model_type in aliases
+    return model_type in CONFIG_MAPPING or aliases.get(model_type) in CONFIG_MAPPING
+
+
+def transformers_version():
+    """(major version, version string) of the installed transformers; (0, "") without it."""
+    try:
+        import transformers
+        return int(transformers.__version__.split(".")[0]), transformers.__version__
+    except Exception:                               # noqa: BLE001 - missing, or an odd version string
+        return 0, ""
+
+
+# transformers 5 builds a mixture-of-experts layer as one module with stacked expert
+# tensors, which is what moe.QExperts, the pager and the one-expert-at-a-time reader
+# work on. Earlier versions build one module per expert: such a model still compresses
+# and runs (its experts are quantized as ordinary layers), without paging or streaming.
+MOE_TRANSFORMERS = 5
 
 
 def support(e):
@@ -224,8 +240,15 @@ def support(e):
     except Exception:                               # noqa: BLE001 - transformers missing
         return "plan only", "transformers is not installed"
     mt = e.get("model_type")
+    family = ALIASES.get(mt, mt)
+    major, version = transformers_version()
     if not _native(mt, ALIASES):
+        if family in TESTED:                        # a class of the transformers the tests ran on
+            return "plan only", f"needs a newer transformers ({family} is not in the installed {version})"
         return "plan only", f"custom architecture ({mt})"
+    if e["describe"].get("routed_params") and major < MOE_TRANSFORMERS:
+        return "plan only", (f"paging and streaming of routed experts need transformers {MOE_TRANSFORMERS} or "
+                             f"later (installed {version})")
     if e.get("format") not in READABLE:
         return "plan only", f"weights stored as {e.get('format')}"
     c = e.get("check")
@@ -233,7 +256,6 @@ def support(e):
         why = c.get("error") or f"{c.get('missing', 0)} parameters without a stored tensor, " \
                                 f"{c.get('mismatched', 0)} of another size"
         return "plan only", f"checkpoint does not load into {c.get('model_class', 'the class')}: {why}"[:110]
-    family = ALIASES.get(mt, mt)
     why = ("tested family" if family in TESTED else "native class") + (f" (as {family})" if family != mt else "")
     return "full", why + (", checkpoint checked" if c else "")
 

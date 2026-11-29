@@ -882,6 +882,12 @@ pip install 'bantamtrain[finetune]'
 bantam quantize --model Qwen/Qwen2.5-0.5B --out qwen-3bit --bits 3
 ```
 
+Use transformers 5 or later for a mixture-of-experts model (`pip install -U
+transformers`). With a 4.x release (4.57.6 was tried) dense models work the same way,
+but the routed experts are compressed as ordinary layers and cannot be paged or read
+one at a time. Load a compressed directory with the transformers major version that
+wrote it (a dense directory written under 4.x also loads under 5).
+
 The model is read one decoder block at a time; the float model is never built. Expect
 a peak memory of roughly one float block, its statistics and the calibration
 activations. The command prints the measured bits per weight, the size on disk, the
