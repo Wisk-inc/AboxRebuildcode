@@ -1079,7 +1079,20 @@ def main(argv=None):
     report = {}
     eq = {"same": "same", "8": 8, "none": None}[args.embed_quant]
     load_quantized = getattr(_qw, "load_quantized", None)
-    if quant and args.low_ram and load_quantized is not None:
+    from .compress.store import is_compressed, load_compressed
+    if is_compressed(args.model):                 # a `bantam quantize` directory: already low-bit
+        if quant and is_main:
+            print("[finetune] note: --model is a compressed directory; --quant is ignored", flush=True)
+        model = load_compressed(args.model, dtype=dtype)
+        man = model.compress_manifest
+        quant = "compressed"
+        report["quant"] = {"compressed": True, "bits_per_weight": man["bits_per_weight"],
+                           "bytes_after": model_bytes(model), "source": man.get("source")}
+        base_bytes_fp = (model_bytes(model) - sum(m.q.numel() * m.q.element_size()
+                                                  + m.s.numel() * m.s.element_size()
+                                                  for m in _quantized_storage(model))
+                         + _quantized_params(model) * dtype.itemsize)
+    elif quant and args.low_ram and load_quantized is not None:
         res = load_quantized(args.model, quant, embed_bits=eq, dtype=dtype)
         model, rq = res if isinstance(res, tuple) else (res, getattr(res, "quant_report", None))
         report["quant"] = rq or {"bits": quant, "low_ram": True, "bytes_after": model_bytes(model)}

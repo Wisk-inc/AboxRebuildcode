@@ -72,6 +72,12 @@ class _Source:
         self.prefix = getattr(model, "base_model_prefix", "")
         meta = model.state_dict()
         self.mapping, self.target = [], {}
+        # MXFP4-packed weights (compressed-tensors "mxfp4-pack-quantized", e.g. Kimi K3's
+        # routed experts) are read as the float weights they encode
+        self.packed = {k[:-len("_packed")]: (k, k[:-len("_packed")] + "_scale") for k in ck.where
+                       if k.endswith(".weight_packed") and k[:-len("_packed")] + "_scale" in ck.where}
+        side = {x for pair in self.packed.values() for x in pair}
+        keys = [k for k in ck.where if k not in side] + list(self.packed)
         try:
             from transformers.conversion_mapping import get_checkpoint_conversion_mapping
             from transformers.core_model_loading import (WeightConverter, WeightRenaming,
@@ -79,7 +85,7 @@ class _Source:
             self.mapping = get_checkpoint_conversion_mapping(model.config.model_type) or []
             ren = [m for m in self.mapping if isinstance(m, WeightRenaming)]
             conv = [m for m in self.mapping if isinstance(m, WeightConverter)]
-            for k in ck.where:
+            for k in keys:
                 rk, _ = rename_source_key(k, ren, conv, self.prefix, meta)
                 if rk not in meta and k in meta:
                     rk, _ = rename_source_key(k, [], [], self.prefix, meta)
@@ -87,16 +93,23 @@ class _Source:
             self.hf = True
         except ImportError:                       # older transformers: names match directly
             self.hf = False
-            for k in ck.where:
+            for k in keys:
                 alt = k[len(self.prefix) + 1:] if k.startswith(self.prefix + ".") else f"{self.prefix}.{k}"
                 self.target[k] = k if k in meta else alt
+
+    def _read(self, key):
+        if key not in self.packed:
+            return self.ck.tensor(key)
+        from .mxfp4 import decode
+        packed, scale = (self.ck.tensor(k) for k in self.packed[key])
+        return decode(packed, scale, group=2 * packed.shape[1] // scale.shape[1])
 
     def load(self, want):
         """Materialize every parameter whose name satisfies want(name)."""
         keys = [k for k, t in self.target.items() if want(t)]
         if not keys:
             return
-        sd = {k: self.ck.tensor(k) for k in keys}
+        sd = {k: self._read(k) for k in keys}
         if self.hf:
             from transformers.core_model_loading import convert_and_load_state_dict_in_model
             from transformers.modeling_utils import LoadStateDictConfig

@@ -229,3 +229,60 @@ def test_quantize_fit_and_chat_commands(tmp_path, capsys):
     assert bantam(["chat", "--model", out, "--prompt", "hello fox", "--max_new", "4", "--temperature", "0"]) == 0
     m = S.load_compressed(out)
     assert any(isinstance(c, Q.QLinear) and c.bits == "c3" for c in m.modules())
+
+
+def test_finetune_lora_on_a_compressed_base(tmp_path):
+    """A `bantam quantize` directory is a base model for `bantam finetune`."""
+    from test_finetune_fixtures import rows, run_args, save_model_dir, write_jsonl
+    from bantamtrain import finetune as ft
+    src = save_model_dir(tmp_path / "src")
+    text = tmp_path / "calib.txt"
+    text.write_text(" ".join(f"the quick brown fox {i} jumps over the lazy dog." for i in range(400)))
+    q = str(tmp_path / "q3")
+    assert bantam(["quantize", "--model", src, "--out", q, "--bits", "3", "--calib", str(text),
+                   "--nsamples", "8", "--seq", "32", "--min_numel", "1024", "--threads", "1"]) == 0
+    data = write_jsonl(tmp_path / "d.jsonl", rows(24))
+    out = tmp_path / "run"
+    ft.main(run_args(q, data, out, "--max_steps", "3", "--lora", "4", "--lr", "1e-2"))
+    log = json.load(open(out / "log.json"))
+    assert log["report"]["quant"]["compressed"] and log["quantized_base_params"] > 0
+    assert log["trainable_params"] > 0 and os.path.exists(out / "adapter.pt")
+    assert log["evals"][-1]["eval_loss"] == log["evals"][-1]["eval_loss"]      # finite
+
+
+def test_mxfp4_packed_checkpoints_are_read_as_their_weights(tmp_path, batches):
+    """A checkpoint whose expert weights are stored like Kimi K3's (weight_packed +
+    weight_scale, MXFP4) compresses exactly like the float checkpoint of the same values."""
+    from safetensors.torch import load_file, save_file
+    from bantamtrain.compress import mxfp4
+    from transformers import MixtralConfig, MixtralForCausalLM
+    torch.manual_seed(0)
+    m = MixtralForCausalLM(MixtralConfig(
+        vocab_size=V, hidden_size=64, intermediate_size=96, num_hidden_layers=2, num_attention_heads=4,
+        num_key_value_heads=2, num_local_experts=4, num_experts_per_tok=2, max_position_embeddings=64))
+    m.save_pretrained(tmp_path / "a")
+    sd = load_file(tmp_path / "a" / "model.safetensors")
+    expert = [k for k in sd if ".experts." in k and k.endswith(".weight")]
+    assert expert and all(".block_sparse_moe.experts." in k for k in expert)   # K3's key scheme
+    packed_sd, float_sd = {}, {}
+    for k, t in sd.items():
+        if k in expert:
+            p, sc = mxfp4.encode(t.float())
+            packed_sd[k + "_packed"], packed_sd[k + "_scale"] = p, sc
+            float_sd[k] = mxfp4.decode(p, sc)
+        else:
+            packed_sd[k] = float_sd[k] = t
+    for name, d in (("packed", packed_sd), ("float", float_sd)):
+        os.makedirs(tmp_path / name)
+        save_file(d, tmp_path / name / "model.safetensors", metadata={"format": "pt"})
+        m.config.save_pretrained(tmp_path / name)
+    outs = {}
+    for name in ("packed", "float"):
+        S.stream_compress(str(tmp_path / name), str(tmp_path / (name + "_q")),
+                          P.Spec(bits=3, min_numel=1024), batches, log=None, embed_bits=None)
+        x = torch.randint(0, V, (2, 16), generator=torch.Generator().manual_seed(5))
+        outs[name] = S.load_compressed(str(tmp_path / (name + "_q")))(input_ids=x).logits
+    assert torch.equal(outs["packed"], outs["float"])
+    d = plan.describe(str(tmp_path / "packed"))
+    assert d["routed_stored_bits"] == pytest.approx(4.25) and d["experts_per_layer"] == 4
+    assert d["expert_params"] == 3 * 64 * 96
