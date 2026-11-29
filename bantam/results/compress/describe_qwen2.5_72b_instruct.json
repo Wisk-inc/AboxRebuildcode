@@ -1,0 +1,15 @@
+{
+ "name": "Qwen/Qwen2.5-72B-Instruct",
+ "params": 72706203648,
+ "trunk_params": 72706203648,
+ "routed_params": 0,
+ "moe_layers": 0,
+ "experts_per_layer": 0,
+ "expert_params": 0,
+ "top_k": 0,
+ "active_params": 72706203648,
+ "stored_bytes": 145412407296,
+ "routed_stored_bits": null,
+ "trunk_stored_bits": 16.0,
+ "tensors": 963
+}

@@ -1,0 +1,15 @@
+{
+ "name": "Qwen/Qwen3-235B-A22B",
+ "params": 235093634560,
+ "trunk_params": 7997238784,
+ "routed_params": 227096395776,
+ "moe_layers": 94,
+ "experts_per_layer": 128,
+ "expert_params": 18874368.0,
+ "top_k": 8,
+ "active_params": 22190763520.0,
+ "stored_bytes": 470187269120,
+ "routed_stored_bits": 16.0,
+ "trunk_stored_bits": 16.0,
+ "tensors": 36945
+}

@@ -1,0 +1,15 @@
+{
+ "name": "deepseek-ai/DeepSeek-V3",
+ "params": 684531386000,
+ "trunk_params": 19307726480,
+ "routed_params": 665223659520,
+ "moe_layers": 59,
+ "experts_per_layer": 256,
+ "expert_params": 44042880.0,
+ "top_k": 8,
+ "active_params": 40095965840.0,
+ "stored_bytes": 688574839360,
+ "routed_stored_bits": 8.00146475434849,
+ "trunk_stored_bits": 9.62490584608696,
+ "tensors": 91991
+}
