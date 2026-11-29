@@ -351,3 +351,18 @@ def test_other_moe_families_compress_page_and_route(family, tmp_path, batches):
     biased(input_ids=x[:, :8])
     y = biased(input_ids=x).logits
     assert torch.isfinite(y).all() and biased.expert_pager.summary()["hits"] > 0
+
+
+def test_planner_counts_stacked_mxfp4_experts():
+    """gpt-oss layout: experts stacked in one tensor, MXFP4 blocks + scales."""
+    shapes = {}
+    for lay in range(3):
+        shapes[f"model.layers.{lay}.mlp.experts.gate_up_proj_blocks"] = ("U8", (8, 40, 5, 16))
+        shapes[f"model.layers.{lay}.mlp.experts.gate_up_proj_scales"] = ("U8", (8, 40, 5))
+        shapes[f"model.layers.{lay}.mlp.experts.gate_up_proj_bias"] = ("BF16", (8, 40))
+        shapes[f"model.layers.{lay}.attn.q_proj.weight"] = ("BF16", (160, 160))
+    d = plan.describe_shapes(shapes, {"experts_per_token": 2}, "stacked")
+    assert d["experts_per_layer"] == 8 and d["moe_layers"] == 3 and d["top_k"] == 2
+    assert d["expert_params"] == 40 * 160 + 40                 # 160 weights per row + the bias
+    assert d["trunk_params"] == 3 * 160 * 160
+    assert 4.0 < d["routed_stored_bits"] < 4.4

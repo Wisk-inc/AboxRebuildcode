@@ -837,3 +837,81 @@ has not been raced itself.
 cd bantam && python -m pytest tests -q                 # full suite, several minutes on 4 cores
 python -m pytest tests -q -m "not slow and not network and not gpu"   # what CI runs
 ```
+
+---
+
+## 8. Compress a large model and plan where it runs (experimental)
+
+New in 0.4. The method, the measurements and the limits are in
+[METHOD.md §22](METHOD.md#22-compressing-large-models-bantam-quantize-bantam-fit-experimental).
+
+### Quantize to 2, 3 or 4 bits
+
+```bash
+pip install 'bantamtrain[finetune]'
+bantam quantize --model Qwen/Qwen2.5-0.5B --out qwen-3bit --bits 3
+```
+
+The model is read one decoder block at a time; the float model is never built. Expect
+a peak memory of roughly one float block, its statistics and the calibration
+activations. The command prints the measured bits per weight, the size on disk, the
+time and the peak RSS, and writes them to `qwen-3bit/bantam_compress.json`.
+
+Choosing the options:
+
+- `--bits 4` is the safe default; `--bits 3` costs quality on small models and less on
+  large ones; `--bits 2` is a baseline (see the limits in METHOD §22.8).
+- `--recover 60` trains each block's scales, codebook and norm gains against the float
+  block for 60 steps after quantizing it. It adds nothing to the size and several times
+  the run time.
+- `--rank 8` stores a rank-8 correction with every layer (more bits, less error).
+- `--rules` mixes widths: `--rules 'self_attn=4' --bits 3` keeps attention at 4 bits.
+  For a mixture-of-experts model, `--rules 'experts=2' --bits 4` puts the routed
+  experts, where nearly all the weights are, at 2 bits and everything else at 4.
+- `--calib my_text.txt` calibrates on your own text (or a `.jsonl` with a `text` field).
+  Use text like the text the model will see.
+- Many experts per layer: add `--expert_stats shared` to keep the calibration
+  statistics small.
+
+### Use the result
+
+```bash
+bantam chat --model qwen-3bit --prompt "Explain entropy in one sentence."
+bantam finetune --model qwen-3bit --dataset databricks/databricks-dolly-15k --out runs/q3
+```
+
+```python
+from bantamtrain.compress.store import load_compressed
+model = load_compressed("qwen-3bit")          # a Hugging Face model with QLinear layers
+```
+
+On a CPU `bantam chat` keeps a dequantized copy of the layers (`--dense_cache 1`), which
+is fast but uses float-size memory; `--dense_cache 0` keeps only the codes.
+`bantam finetune` on a compressed directory trains LoRA adapters over the frozen low-bit
+base: a way to win back quality on your own data.
+
+### A mixture-of-experts model that does not fit
+
+```bash
+bantam quantize --model DIR_OR_ID --out moe-q --bits 4 --rules 'experts=3'
+bantam chat --model moe-q --expert_budget_gb 8          # at most 8 GiB of routed experts in memory
+```
+
+With `--expert_budget_gb` the routed experts are read from the directory when a token is
+routed to them and the least recently used ones of each layer are dropped. The outputs
+are the same as with everything in memory. `--cache_bias 1.0` lets the router prefer
+experts that are already in memory when it is nearly indifferent: fewer reads, slightly
+different outputs. From Python, `model.expert_pager.summary()` gives the hit rate and the
+bytes read.
+
+### Plan before you download
+
+```bash
+bantam fit --model moonshotai/Kimi-K3 --vram_gb 96 --ram_gb 128 --sweep
+bantam fit --model Qwen/Qwen2.5-72B-Instruct --bits 4.125
+```
+
+`bantam fit` reads only the checkpoint headers. It says whether the model fits at a
+given width, and for a mixture-of-experts model how much of it one token uses, how much
+a GPU and RAM cache can hold, and the speed that paging alone would allow under two
+stated assumptions. Treat the speed lines as a range, not a prediction.

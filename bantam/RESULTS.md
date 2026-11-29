@@ -1114,3 +1114,60 @@ Then regenerate the tables and plots:
 ```bash
 python3 experiments/summarize.py --plots
 ```
+
+---
+
+## 19. Experimental techniques added in 0.4
+
+Ten techniques, all off by default, each built in its own branch and measured on the
+same machine (4 CPU cores, 16 GB RAM, PyTorch 2.15 CPU). Eight were re-measured by an
+independent reviewer; token dropping and depth growth were reviewed by the integrator
+(tests, FLOP accounting, result files). Every number below has a result file in
+`results/upgrades04/`; the method and limits of each are in `docs/METHOD.md`.
+
+### 19.1 Storage
+
+| technique | what was measured | before | after | cost |
+|---|---|---|---|---|
+| TokPack v3 (`pack-text --format 3`) | TinyStories tok4k train, 116.8M tokens, exact round trip | 5.974 bits/token | 5.045 (15.6 % smaller); validation 6.040 against 6.522 | isolated chunk reads 8.4M tokens/s against 26.7M; batched reads about 20M; reader holds about 50 MB of tables |
+| floatzip (`--ckpt_codec floatzip`, `weightpack.save(codec="floatzip")`) | size / raw bytes, lossless | zstd -3: 0.782 (SmolLM2-135M bf16), 0.926 (ZoomGPT fp32) | 0.683 and 0.845 (Huffman coder: 0.667 and 0.834); resumable checkpoints 0.78-0.87 | 200-530 MB/s (Huffman coder 50-130 MB/s) |
+| GridPack v2 (`pack-era5 --format 2`) | ERA5 2010-2018 at the same error bound (5 % of each channel's 6-hour-change std) | 123.4 MB (5.24x smaller than float32) | 81.1 MB (7.97x); 0.67-0.68x of v1 at a matched zstd level | decoding 3.4x slower (64 MB/s of float32) |
+
+For reference, the TinyStories token stream's empirical conditional entropies are 5.19
+(order 1) and 3.89 bits/token (order 2); an adaptive order-2 model without random access
+reaches 4.65 on a 16M-token slice. TokPack v3 keeps random access by chunk and decoding
+in plain numpy, which is why it stops at 5.05.
+
+### 19.2 Memory during training
+
+| technique | measured | result |
+|---|---|---|
+| `--fused_step 1` (optimizer step inside backward) | peak RSS, 102M ZoomGPT, batch 1, `--grad_ckpt 1`, 8-bit AdamW | 1,155 to 793 MiB (-31 %); gradients alive at the peak 390 to 12 MiB. Other optimizers: -18 to -35 %. Batch 4 without checkpointing: no saving (activations dominate). Weights bit-identical to the normal step with `--fused_clip global` |
+| `--mlp_chunk N` (mini-sequence MLP) | bytes kept for backward per layer, token and width | 80.2 to 40.2 (fp32 ZoomGPT); longest sequence in 1 GiB of activations 34.8K to 54.9K tokens with `--grad_ckpt` and `--ce_chunk`; loss identical (2.73647 against 2.73648); step time 0.99x |
+| `--act_bits 8` (8-bit saved activations) | bytes kept for backward; peak RSS; loss | 1.46-1.58x fewer bytes, -16 % peak RSS, loss 2.7351 against 2.7365 (same seed). `--grad_ckpt` alone gives -42 to -44 % on this machine and the two do not combine: neutral here |
+| `--state_bits 4` (4-bit optimizer state) | state bytes; loss | 0.63 B/param against 1.20 (Muon, 8-bit). Muon at the full budget: 2.785 against 2.737, worse by about 4 seed standard deviations. AdamW at 1.5e13 FLOPs: 4.454 / 4.389 against 4.483 / 4.391 (8-bit), no loss |
+
+### 19.3 Compute to a given loss
+
+Same protocol as section 3 (5.8M-parameter ZoomGPT, TinyStories, 6.8e13 model FLOPs,
+Muon). "Compute to match" is the plain baseline's FLOPs needed to reach the run's
+final loss, read off the baseline's larger-budget runs as in section 6.
+
+| run | seeds | final validation loss | compute to match |
+|---|---|---|---|
+| plain Muon baseline | 3 | 2.737 +- 0.012 | 1.00x |
+| `--seq_warmup 64:0.3` | 2 | 2.708 +- 0.004 | 1.07x |
+| `--tokdrop 0.0625:0.7` | 2 | 2.665 +- 0.006 | 1.17x (1.12x with the optimizer's FLOPs charged; it reads 1.30x the tokens) |
+| `--grow 3:0.25,6:0.75` | 2 | 2.664 +- 0.010 | 1.18x |
+| `--recipe best` (0.3) | 2 | 2.589 +- 0.006 | 1.41x |
+| `--recipe best --tokdrop 0.0625:0.7` | 1 | 2.587 | 1.42x (no gain) |
+| `--recipe best --seq_warmup 64:0.3` | 2 | 2.572 +- 0.001 | 1.47x |
+| `--recipe best --grow 3:0.25,6:0.75` | 2 | 2.551 +- 0.007 | 1.55x |
+<!-- COMBO_ROW -->
+
+Token dropping substitutes for Zoom rather than adding to it: with QK-norm but without
+Zoom it reaches 2.593 (1 seed), about the same as `--recipe best`. Depth growth copies
+the trained 3-block model into a 6-block one at 25 % of the budget; the loss jumps by
+about 0.25 at that step and is back below its pre-growth value 23 steps later. All of
+this is one small model on a CPU; the papers these techniques come from report their
+gains at 100M parameters and more, and the gains here may not carry over.

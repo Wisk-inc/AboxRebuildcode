@@ -45,10 +45,11 @@ def describe_shapes(shapes, config=None, name="", bantam_modules=None):
         nbytes = n * _DTYPE_BYTES.get(dt, 4)
         stored += nbytes
         mod, _, leaf = key.rpartition(".")
-        if key.endswith(("weight_scale", "weight_zero_point", "weight_global_scale", "weight_shape")):
+        if key.endswith(("weight_scale", "weight_zero_point", "weight_global_scale", "weight_shape")) \
+                or (key.endswith("_scales") and dt == "U8"):
             params = 0                             # side tensors of a packed weight
-        elif key.endswith("weight_packed"):
-            params = 2 * n                         # two 4-bit codes per byte
+        elif key.endswith("weight_packed") or (key.endswith("_blocks") and dt == "U8"):
+            params = 2 * n                         # two 4-bit codes per byte (MXFP4 layouts)
         elif mod in bm:                            # Bantam layout: one scale per block of weights
             params = n * bm[mod]["block"] if leaf == "s" else 0
         else:
@@ -60,7 +61,7 @@ def describe_shapes(shapes, config=None, name="", bantam_modules=None):
                 (int(lay.group(1)), int(ex.group(1))), 0) + params
             routed += params
             routed_stored += nbytes
-        elif ".experts." in key and len(shape) == 3 and lay:      # stacked (E, out, in) layout
+        elif ".experts." in key and len(shape) >= 2 and lay:      # stacked (E, ...) layout
             for e in range(shape[0]):
                 experts[(int(lay.group(1)), e)] = experts.get((int(lay.group(1)), e), 0) + params // shape[0]
             routed += params
@@ -69,8 +70,8 @@ def describe_shapes(shapes, config=None, name="", bantam_modules=None):
             trunk += params
     cfg = config or {}
     text = cfg.get("text_config", cfg)
-    top_k = text.get("num_experts_per_token") or text.get("num_experts_per_tok") or text.get(
-        "num_experts_per_topk") or 0
+    top_k = next((text[k] for k in ("num_experts_per_token", "num_experts_per_tok", "experts_per_token",
+                                    "num_experts_per_topk", "moe_topk") if text.get(k)), 0)
     layers = sorted({k[0] for k in experts})
     per_layer = max((sum(1 for k in experts if k[0] == lay) for lay in layers), default=0)
     return {"name": name, "params": trunk + routed, "trunk_params": trunk, "routed_params": routed,
