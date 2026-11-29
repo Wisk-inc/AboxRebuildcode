@@ -647,6 +647,11 @@ only": Bantam counts and plans the model but cannot run it. The `unsloth/` rows 
 ungated copies of gated repositories. The full list is `bantam models`; `--add org/name`
 counts any other repository, and `--vram_gb 24` shows what a smaller card can do.
 
+Every command takes a catalog model by its short name (`--model deepseek-v3`). `chat`,
+`eval` and `finetune` load a model whole, so for one that is larger than your machine's
+memory they stop before downloading anything and print the `bantam quantize` command to
+run first.
+
 How to read it: DeepSeek-V4-Flash fits on one card entirely once its routed experts
 are at 2 bits (72 of 90 GiB), or keeps 86 % of them on the GPU at 3 bits. DeepSeek-V3
 and R1 do not fit at any width: a third of their experts stays on the GPU at 3 bits,

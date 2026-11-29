@@ -1070,12 +1070,17 @@ def main(argv=None):
     if not args.jsonl:
         import datasets  # noqa: F401
 
+    pdt = auto_param_dtype(rt.device, args.lora) if args.param_dtype == "auto" else args.param_dtype
+    dtype = torch.bfloat16 if pdt == "bf16" else torch.float32
+    # a catalog short name (deepseek-v3) becomes its hub id; a catalog model too large to
+    # load whole on this machine exits here with what to run instead (bantam quantize)
+    from .compress.catalog import pick
+    args.model = pick(args.model, "finetune", {8: 8.0, 4: 4.0, "nf4": 4.25}[quant]
+                      if quant and args.low_ram else dtype.itemsize * 8.0)
     tok = AutoTokenizer.from_pretrained(args.model)
     template = resolve_template(tok)
     if tok.pad_token_id is None:
         tok.pad_token = tok.eos_token
-    pdt = auto_param_dtype(rt.device, args.lora) if args.param_dtype == "auto" else args.param_dtype
-    dtype = torch.bfloat16 if pdt == "bf16" else torch.float32
     if quant and not args.grad_ckpt and is_main:
         print("[finetune] note: --grad_ckpt 1 is recommended with --quant (activations dominate "
               "the memory of a quantized base)", flush=True)

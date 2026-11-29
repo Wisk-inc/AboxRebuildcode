@@ -156,15 +156,30 @@ def generate(model, tok, ids, max_new=256, temperature=0.7, top_p=0.95, stream=T
     return tok.decode(out[0, len(ids):], skip_special_tokens=True)
 
 
+def placement(args):
+    """(device, dtype) the model is loaded with."""
+    dev = torch.device("cuda" if args.device == "auto" and torch.cuda.is_available() else
+                       ("cpu" if args.device == "auto" else args.device))
+    dtype = {"fp32": torch.float32, "bf16": torch.bfloat16}.get(
+        args.dtype, torch.bfloat16 if dev.type == "cuda" else torch.float32)
+    return dev, dtype
+
+
+def pick_model(args, command="chat"):
+    """args.model as this command loads it: a catalog short name becomes its hub id, and a
+    catalog model too large to load whole on this machine exits with what to run instead
+    (compress.catalog.pick). A compressed directory or any other path is left alone."""
+    from ..compress.catalog import pick
+    args.model = pick(args.model, command, placement(args)[1].itemsize * 8)
+    return args.model
+
+
 def load_model(args):
     from transformers import AutoModelForCausalLM
 
     from ..finetune import _match_embedding_dtype
     from ..qweights import quantize_model
-    dev = torch.device("cuda" if args.device == "auto" and torch.cuda.is_available() else
-                       ("cpu" if args.device == "auto" else args.device))
-    dtype = {"fp32": torch.float32, "bf16": torch.bfloat16}.get(
-        args.dtype, torch.bfloat16 if dev.type == "cuda" else torch.float32)
+    dev, dtype = placement(args)
     from ..compress.store import is_compressed, load_compressed
     if is_compressed(args.model):                      # a `bantam quantize` directory
         budget = None if args.expert_budget_gb is None else int(args.expert_budget_gb * 2 ** 30)
@@ -228,6 +243,7 @@ def main(argv=None):
     args = ap.parse_args(argv)
     torch.set_flush_denormal(bool(args.ftz))
     torch.manual_seed(args.seed)
+    pick_model(args)                                   # deepseek-v3 -> its hub id; too large -> what to do
     tok = load_tokenizer(args.model, args.adapter)
     model = load_model(args)
     msgs = [{"role": "system", "content": args.system}] if args.system else []

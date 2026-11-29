@@ -74,6 +74,88 @@ def resolve(name, quiet=False):
     return name
 
 
+def lookup(name):
+    """The catalog entry of a hub id (any case), or None."""
+    try:
+        return next((e for e in load() if e["id"].lower() == str(name).lower()), None)
+    except (OSError, ValueError):
+        return None
+
+
+def machine():
+    """(bytes of RAM and swap, bytes of the largest GPU) of this machine; None for what
+    the system does not report or does not have."""
+    ram = None
+    try:
+        info = {}
+        with open("/proc/meminfo") as f:
+            for line in f:
+                k, v = line.split(":", 1)
+                info[k] = int(v.split()[0]) * 1024
+        ram = info["MemTotal"] + info.get("SwapTotal", 0)
+    except (OSError, KeyError, ValueError, IndexError):
+        try:
+            ram = os.sysconf("SC_PHYS_PAGES") * os.sysconf("SC_PAGE_SIZE")
+        except (AttributeError, OSError, ValueError):
+            pass
+    vram = None
+    try:
+        import torch
+        if torch.cuda.is_available():
+            vram = max(torch.cuda.get_device_properties(i).total_memory
+                       for i in range(torch.cuda.device_count()))
+    except Exception:                               # noqa: BLE001 - no torch, or a broken driver
+        pass
+    return ram, vram
+
+
+def pick(name, command, bits=16.0, memory=None):
+    """`--model NAME` of a command that loads the model whole (chat, eval, finetune).
+
+    A catalog short name is returned as its hub id; a local path, or a hub id the
+    catalog does not hold, as given. A catalog model whose weights at `bits` per weight
+    are larger than this machine's RAM and swap cannot be loaded that way: the attempt
+    would download hundreds of gigabytes and then be killed. The catalog knows the size
+    without a request, so this exits at once with the commands that do work (compress
+    it one block at a time with `bantam quantize`, then pass the directory), or says
+    that Bantam cannot run the model at all. memory: (ram, vram) bytes instead of this
+    machine's (tests)."""
+    name = resolve(name)
+    e = None if os.path.exists(str(name)) else lookup(name)
+    d = e and e.get("describe")
+    ram, vram = memory or machine()
+    if not d or not ram:
+        return name
+    params = d["trunk_params"] + d["routed_params"]     # what the model class holds (no MTP modules)
+    need = params * bits / 8
+    if need <= ram:
+        return name
+    gb = lambda b: f"{b / P.GIB:,.0f} GiB"          # noqa: E731
+    head = (f"bantam {command}: {name} has {params / 1e9:,.1f}B parameters, {gb(need)} at {bits:g} bits per "
+            f"weight. This machine has {gb(ram)} of RAM and swap" + (f" and a {gb(vram)} GPU" if vram else "")
+            + ", so it cannot be loaded whole.")
+    level, why = support(e)
+    if level != "full":
+        raise SystemExit(f"{head}\nBantam cannot run this model either way ({why}): "
+                         f"`bantam fit --model {name}` counts and plans it.")
+    # the machine as the planner sees it: the GPU, or the RAM of a machine without one
+    dev_gb, ram_gb = (vram / P.GIB, ram / P.GIB) if vram else (ram / P.GIB, 0.0)
+    sg = P.suggest({**d, "name": name}, dev_gb, ram_gb)
+    fit = f"bantam fit --model {name} --vram_gb {dev_gb:.0f} --ram_gb {ram_gb:.0f}"
+    if sg["kind"] == "none":
+        raise SystemExit(f"{head}\nIt does not fit this machine compressed either: what one token needs is "
+                         f"larger than its memory even at 2 bits per weight.\n  {fit}     # the numbers")
+    how = sg["how"] if sg["how"].startswith("bantam quantize") else f"bantam quantize --model {name} --out DIR --bits 4"
+    how, _, after = how.partition("; then ")
+    budget = after.split(" to ")[0] if after else ""
+    return_to = f"bantam {command} --model DIR" + (f" {budget}" if budget else "")
+    raise SystemExit(f"{head}\nCompress it one block at a time (the float model is never built; --remote 1 "
+                     "reads it from the hub without downloading it), then pass the result:\n"
+                     f"  {fit}     # what fits, and at which width\n"
+                     f"  {how} --remote 1\n"
+                     f"  {return_to}")
+
+
 def weight_format(config, desc):
     """How the weights are stored, from config.quantization_config and the stored bits."""
     text = config.get("text_config", config)

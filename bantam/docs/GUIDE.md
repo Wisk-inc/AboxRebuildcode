@@ -867,7 +867,10 @@ model. The last column says how Bantam supports it:
 
 A model that is not in the catalog: `bantam models --add org/name`, or
 `bantam fit --model org/name --check 1` for the details. Both read headers only.
-Catalog models can be named without their organization: `bantam fit --model deepseek-v3`.
+Catalog models can be named without their organization in every command:
+`bantam fit --model deepseek-v3`. If you hand `chat`, `eval` or `finetune` a catalog
+model that is too large to load whole on your machine, it tells you so before
+downloading anything and prints the `quantize` command to run first.
 
 Nothing in that table has been run: Bantam's own measurements are on small models
 (METHOD §22.6). Start with a model that fits whole at 4 bits before you try paging.

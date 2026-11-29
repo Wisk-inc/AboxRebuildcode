@@ -941,6 +941,56 @@ def test_catalog_short_names_resolve_to_hub_ids(tmp_path, capsys, monkeypatch):
     assert capsys.readouterr().out.strip() == "Qwen/Qwen3-235B-A22B"
 
 
+def test_a_catalog_model_too_large_to_load_whole_is_refused_with_what_to_run(tmp_path, monkeypatch, capsys):
+    """chat, eval and finetune load a model whole. For a catalog model larger than the
+    machine's memory they say so at once (the catalog holds the size: no request, no
+    download) and name the commands that work."""
+    from bantamtrain.compress import catalog
+    G = plan.GIB
+    assert catalog.pick("gpt-oss-20b", "chat", 16, (64 * G, 24 * G)) == "openai/gpt-oss-20b"     # it fits
+    assert catalog.pick("some-org/some-model", "chat", 16, (1, None)) == "some-org/some-model"    # not in the catalog
+    assert catalog.pick(str(tmp_path), "chat", 16, (1, None)) == str(tmp_path)                     # a directory
+    assert catalog.pick("deepseek-v3", "chat", 16, (None, None)) == "deepseek-ai/DeepSeek-V3"     # memory unknown
+    with pytest.raises(SystemExit) as e:
+        catalog.pick("deepseek-v3", "chat", 16, (128 * G, 96 * G))
+    msg = str(e.value)
+    assert "deepseek-ai/DeepSeek-V3 has 671.0B parameters, 1,250 GiB at 16 bits" in msg       # without the MTP module
+    assert "128 GiB of RAM and swap and a 96 GiB GPU" in msg
+    assert "bantam fit --model deepseek-ai/DeepSeek-V3 --vram_gb 96 --ram_gb 128" in msg
+    assert "bantam quantize --model deepseek-ai/DeepSeek-V3 --out DIR --bits 4 --rules 'experts=3' --remote 1" in msg
+    assert "bantam chat --model DIR --expert_budget_gb" in msg                                  # its experts are paged
+    with pytest.raises(SystemExit) as e:                    # fits whole once compressed: no paging flag
+        catalog.pick("deepseek-v4-flash", "eval", 16, (128 * G, 96 * G))
+    assert str(e.value).rstrip().endswith("bantam eval --model DIR")
+    with pytest.raises(SystemExit) as e:                    # a machine without a GPU: its RAM is the device
+        catalog.pick("gpt-oss-20b", "finetune", 32, (16 * G, None))
+    assert "--vram_gb 16 --ram_gb 0" in str(e.value) and "GPU," not in str(e.value)
+    with pytest.raises(SystemExit) as e:                    # nothing Bantam can run
+        catalog.pick("kimi-k3", "finetune", 16, (128 * G, 96 * G))
+    assert "cannot run this model" in str(e.value) and "bantam quantize" not in str(e.value)
+    with pytest.raises(SystemExit, match="even at 2 bits"):  # too small a machine for one token's weights
+        catalog.pick("deepseek-v4-pro", "chat", 16, (8 * G, None))
+    ram, vram = catalog.machine()
+    assert ram > 2 ** 30 and (vram is None or vram > 0)
+
+    # the three commands: refused before a tokenizer or a weight is asked of the hub
+    def no_hub(*a, **k):
+        raise AssertionError("the hub was asked for something")
+    monkeypatch.setattr(T.AutoTokenizer, "from_pretrained", no_hub)
+    monkeypatch.setattr(T.AutoModelForCausalLM, "from_pretrained", no_hub)
+    monkeypatch.setattr(catalog, "machine", lambda: (128 * G, 96 * G))
+    capsys.readouterr()
+    for argv in (["chat", "--model", "deepseek-v3", "--prompt", "hi"],
+                 ["eval", "--model", "kimi-k2-thinking"],
+                 ["finetune", "--model", "qwen3-235b-a22b", "--jsonl", str(tmp_path / "x.jsonl"),
+                  "--out", str(tmp_path / "run"), "--device", "cpu"]):
+        assert bantam(argv) == 1
+        err = capsys.readouterr().err
+        assert f"bantam {argv[0]}: " in err and "cannot be loaded whole" in err
+        assert f"bantam {argv[0]} --model DIR" in err
+    assert not os.path.exists(tmp_path / "run")
+
+
 def test_the_architecture_s_expert_split_overrides_tensor_names(tmp_path):
     """Granite-MoE stores its experts under names that do not say so; the class knows."""
     m, _ = build("granitemoe")

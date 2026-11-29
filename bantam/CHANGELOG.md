@@ -73,6 +73,11 @@ PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
     checkpoint's headers (10.2 trillion parameters), among them DeepSeek-V3 / R1 / V3.2
     / V4, Kimi K2, Qwen3-235B, GLM 4.5 / 4.6 / 5.3, gpt-oss, MiniMax-M2, ERNIE 4.5,
     Nemotron 3. Kimi K3 is plan-only: its architecture is remote code.
+  - **Choosing a model by name.** A catalog model can be named without its organization
+    in every command (`--model deepseek-v3`). `chat`, `eval` and `finetune` load a model
+    whole: given a catalog model larger than the machine's RAM and swap they stop before
+    anything is downloaded and print the `bantam quantize` command to run first, or say
+    that Bantam cannot run the model (`catalog.pick`).
   - **`bantam eval`**: perplexity of one or several models (float, quantized on load,
     compressed directories, with or without expert paging) on WikiText-2 or your text,
     side by side with the size of their weights.

@@ -51,8 +51,9 @@ def perplexity(model, ids, seq, windows, batch=4, device=None):
 
 def evaluate(name, args):
     from ..qweights import model_bytes
-    from .chat import load_model, load_tokenizer
+    from .chat import load_model, load_tokenizer, pick_model
     one = argparse.Namespace(**{**vars(args), "model": name})
+    name = pick_model(one, "eval")
     tok = load_tokenizer(name, args.adapter)
     t0 = time.time()
     model = load_model(one)
@@ -105,15 +106,14 @@ def main(argv=None):
         ap.error("--seq must be >= 2, --windows and --batch >= 1")
     if args.threads:
         torch.set_num_threads(args.threads)
-    from ..compress.catalog import resolve
     rows = []
-    for name in map(resolve, args.model):
+    for name in args.model:
         try:
             rows.append(evaluate(name, args))
         except ValueError as e:
             ap.error(str(e))
         r = rows[-1]
-        print(f"[eval] {name}: perplexity {r['perplexity']:.3f} ({r['nats_per_token']:.4f} nats/token over "
+        print(f"[eval] {r['model']}: perplexity {r['perplexity']:.3f} ({r['nats_per_token']:.4f} nats/token over "
               f"{r['tokens']:,} tokens), {r['format']}, weights {r['weight_bytes'] / 2 ** 20:,.1f} MiB, "
               f"{r['tokens_per_s']:,.0f} tokens/s"
               + (f", expert hit rate {100 * r['paging']['hit_rate']:.0f}%" if "paging" in r else ""), flush=True)

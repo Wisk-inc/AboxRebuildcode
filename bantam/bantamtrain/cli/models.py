@@ -5,8 +5,11 @@
     bantam models --add some-org/some-model --vram_gb 96
     bantam models --json
 
-Catalog models can be named without their organization in `bantam fit`, `quantize` and
-`eval`: `bantam fit --model deepseek-v3`, `bantam quantize --model qwen3-8b --out q`.
+Catalog models can be named without their organization in `bantam fit`, `quantize`,
+`eval`, `chat` and `finetune`: `bantam fit --model deepseek-v3`,
+`bantam quantize --model qwen3-8b --out q`. The last three load a model whole: given a
+catalog model larger than this machine's memory they say so before downloading
+anything and print the `bantam quantize` command to run first.
 
 Lists released models with their exact parameter counts (from checkpoint headers), the
 format they are released in, what one 96 GiB GPU (or yours) can do with each (fit whole

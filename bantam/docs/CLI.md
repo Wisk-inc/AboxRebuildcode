@@ -886,9 +886,28 @@ bantam models --add some-org/some-model
 ```
 
 Catalog models can be named without their organization wherever `bantam fit`,
-`bantam quantize` and `bantam eval` take `--model`: `deepseek-v3`, `kimi-k2-thinking`,
-`qwen3-235b-a22b` (any case; a local directory of that name wins; an ambiguous fragment
-is refused).
+`quantize`, `eval`, `chat` and `finetune` take `--model`: `deepseek-v3`,
+`kimi-k2-thinking`, `qwen3-235b-a22b` (any case; a local directory of that name wins; an
+ambiguous fragment is refused).
+
+`chat`, `eval` and `finetune` load a model whole. Given a catalog model whose weights
+are larger than this machine's RAM and swap, they stop at once, before anything is
+downloaded, and print the commands that work instead (the catalog already holds the
+size):
+
+```text
+$ bantam chat --model deepseek-v3
+bantam chat: deepseek-ai/DeepSeek-V3 has 671.0B parameters, 1,250 GiB at 16 bits per weight. This machine
+has 128 GiB of RAM and swap and a 96 GiB GPU, so it cannot be loaded whole.
+Compress it one block at a time (the float model is never built; --remote 1 reads it from the hub
+without downloading it), then pass the result:
+  bantam fit --model deepseek-ai/DeepSeek-V3 --vram_gb 96 --ram_gb 128     # what fits, and at which width
+  bantam quantize --model deepseek-ai/DeepSeek-V3 --out DIR --bits 4 --rules 'experts=3' --remote 1
+  bantam chat --model DIR --expert_budget_gb 81
+```
+
+For a model Bantam cannot run (`plan only`) the message says that instead. A hub model
+that is not in the catalog is loaded as before, with no check.
 
 Nothing in the table was measured on those models: the sizes are exact, the placement
 is arithmetic, and the paged speeds are the bracket described under `bantam fit`.
