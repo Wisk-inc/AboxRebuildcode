@@ -51,13 +51,15 @@ class LocalCheckpoint:
                     a, b = v["data_offsets"]
                     self.where[name] = (fn, v["dtype"], tuple(v["shape"]), 8 + n + a, 8 + n + b)
 
-    def tensor(self, name):
+    def tensor(self, name, raw=False):
+        """raw=True returns the tensor's bytes as uint8 in its shape (for 1-byte formats)."""
         fn, dt, shape, a, b = self.where[name]
         with open(os.path.join(self.path, fn), "rb") as f:
             f.seek(a)
             buf = bytearray(b - a)
             f.readinto(buf)
-        t = torch.frombuffer(buf, dtype=Q._ST_DTYPES[dt]) if b > a else torch.empty(0, dtype=Q._ST_DTYPES[dt])
+        dtype = torch.uint8 if raw else Q._ST_DTYPES[dt]
+        t = torch.frombuffer(buf, dtype=dtype) if b > a else torch.empty(0, dtype=dtype)
         return t.reshape(shape)
 
 
@@ -77,6 +79,10 @@ class _Source:
         self.packed = {k[:-len("_packed")]: (k, k[:-len("_packed")] + "_scale") for k in ck.where
                        if k.endswith(".weight_packed") and k[:-len("_packed")] + "_scale" in ck.where}
         side = {x for pair in self.packed.values() for x in pair}
+        # block-scaled FP8 (DeepSeek-V3): an F8_E4M3 weight next to its weight_scale_inv
+        self.fp8 = {k: k + "_scale_inv" for k, v in ck.where.items()
+                    if v[1] == "F8_E4M3" and k + "_scale_inv" in ck.where}
+        side |= set(self.fp8.values())
         keys = [k for k in ck.where if k not in side] + list(self.packed)
         try:
             from transformers.conversion_mapping import get_checkpoint_conversion_mapping
@@ -98,6 +104,9 @@ class _Source:
                 self.target[k] = k if k in meta else alt
 
     def _read(self, key):
+        if key in self.fp8:
+            from .fp8 import decode as fp8_decode
+            return fp8_decode(self.ck.tensor(key, raw=True), self.ck.tensor(self.fp8[key]))
         if key not in self.packed:
             return self.ck.tensor(key)
         from .mxfp4 import decode

@@ -1,0 +1,15 @@
+{
+ "name": "moonshotai/Kimi-K2-Instruct",
+ "params": 1026470731056,
+ "trunk_params": 11722775856,
+ "routed_params": 1014747955200,
+ "moe_layers": 60,
+ "experts_per_layer": 384,
+ "expert_params": 44042880.0,
+ "top_k": 8,
+ "active_params": 32863358256.0,
+ "stored_bytes": 1029173256720,
+ "routed_stored_bits": 8.00146475434849,
+ "trunk_stored_bits": 9.71749840475667,
+ "tensors": 139644
+}

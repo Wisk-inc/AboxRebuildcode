@@ -366,3 +366,44 @@ def test_planner_counts_stacked_mxfp4_experts():
     assert d["expert_params"] == 40 * 160 + 40                 # 160 weights per row + the bias
     assert d["trunk_params"] == 3 * 160 * 160
     assert 4.0 < d["routed_stored_bits"] < 4.4
+
+
+def test_fp8_block_scaled_checkpoints_are_read_as_their_weights(tmp_path, batches):
+    """DeepSeek-V3's release format: F8_E4M3 weights with a scale per 128 x 128 block."""
+    from safetensors.torch import load_file, save_file
+    from bantamtrain.compress import fp8
+    import transformers as T
+    table = fp8.e4m3_table()
+    assert torch.equal(table[:8], torch.arange(8) / 8 * 2.0 ** -6) and table[0x38] == 1.0 and table[0x7E] == 448.0
+    assert torch.isnan(table[127]) and table[0xB8] == -1.0
+    torch.manual_seed(0)
+    m = T.LlamaForCausalLM(T.LlamaConfig(vocab_size=V, hidden_size=64, intermediate_size=160, num_hidden_layers=2,
+                                         num_attention_heads=4, num_key_value_heads=2, max_position_embeddings=64))
+    m.save_pretrained(tmp_path / "a")
+    sd = load_file(tmp_path / "a" / "model.safetensors")
+    fp8_sd, float_sd = {}, {}
+    finite = torch.isfinite(table)
+    for k, t in sd.items():
+        if k.endswith("proj.weight") and t.dim() == 2:
+            M, N = t.shape
+            scale = t.float().abs().view(-1).max().expand(-(-M // 128), -(-N // 128)).clone() / 448.0
+            codes = (t.float() / scale[0, 0])[..., None].sub(table[finite]).abs().argmin(-1)
+            raw = torch.arange(256)[finite][codes].to(torch.uint8)
+            fp8_sd[k] = raw.view(torch.float8_e4m3fn)
+            fp8_sd[k + "_scale_inv"] = scale
+            float_sd[k] = fp8.decode(raw, scale)
+            assert float((float_sd[k] - t.float()).abs().max()) < 0.07 * float(t.abs().max())
+        else:
+            fp8_sd[k] = float_sd[k] = t
+    outs = {}
+    for name, d in (("fp8", fp8_sd), ("float", float_sd)):
+        os.makedirs(tmp_path / name)
+        save_file(d, tmp_path / name / "model.safetensors", metadata={"format": "pt"})
+        m.config.save_pretrained(tmp_path / name)
+        S.stream_compress(str(tmp_path / name), str(tmp_path / (name + "_q")),
+                          P.Spec(bits=4, min_numel=1024), batches, log=None, embed_bits=None)
+        x = torch.randint(0, V, (2, 16), generator=torch.Generator().manual_seed(5))
+        outs[name] = S.load_compressed(str(tmp_path / (name + "_q")))(input_ids=x).logits
+    assert torch.equal(outs["fp8"], outs["float"])
+    d = plan.describe(str(tmp_path / "fp8"))
+    assert d["params"] == sum(p.numel() for p in m.parameters())      # the scales are not weights

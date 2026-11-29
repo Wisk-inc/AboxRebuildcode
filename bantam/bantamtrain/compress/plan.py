@@ -45,7 +45,8 @@ def describe_shapes(shapes, config=None, name="", bantam_modules=None):
         nbytes = n * _DTYPE_BYTES.get(dt, 4)
         stored += nbytes
         mod, _, leaf = key.rpartition(".")
-        if key.endswith(("weight_scale", "weight_zero_point", "weight_global_scale", "weight_shape")) \
+        if key.endswith(("weight_scale", "weight_scale_inv", "weight_zero_point", "weight_global_scale",
+                         "weight_shape")) \
                 or (key.endswith("_scales") and dt == "U8"):
             params = 0                             # side tensors of a packed weight
         elif key.endswith("weight_packed") or (key.endswith("_blocks") and dt == "U8"):

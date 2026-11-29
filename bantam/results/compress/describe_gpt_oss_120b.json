@@ -1,0 +1,15 @@
+{
+ "name": "openai/gpt-oss-120b",
+ "params": 116829156672,
+ "trunk_params": 2127557952,
+ "routed_params": 114701598720,
+ "moe_layers": 36,
+ "experts_per_layer": 128,
+ "expert_params": 24891840.0,
+ "top_k": 4,
+ "active_params": 5711982912.0,
+ "stored_bytes": 65248815744,
+ "routed_stored_bits": 4.254078444984381,
+ "trunk_stored_bits": 16.0,
+ "tensors": 687
+}
