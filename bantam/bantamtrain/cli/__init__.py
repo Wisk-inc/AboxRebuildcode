@@ -9,7 +9,9 @@
     bantam pack-era5     ERA5 fields -> error-bounded GridPack
     bantam memory        single-GPU memory / time scoreboard
     bantam generate      sample text from a trained ZoomGPT
-    bantam chat          chat with a (fine-tuned) Hugging Face model
+    bantam chat          chat with a (fine-tuned or compressed) Hugging Face model
+    bantam quantize      calibrated 2/3/4-bit quantization, one block in memory at a time
+    bantam fit           what a model needs on one GPU, from its checkpoint headers
     bantam doctor        environment report for bug reports (--json)
 
 `bantam <command> --help` lists a command's options.
@@ -30,6 +32,8 @@ COMMANDS = {
     "memory": "bantamtrain.memory",
     "generate": "bantamtrain.cli.generate",
     "chat": "bantamtrain.cli.chat",
+    "quantize": "bantamtrain.cli.quantize",
+    "fit": "bantamtrain.cli.fit",
     "doctor": "bantamtrain.cli.doctor",
 }
 # optional dependency (top-level module) -> the pip extra that installs it (None: pip install it)

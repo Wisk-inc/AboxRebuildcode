@@ -88,10 +88,14 @@ def _chol_inv_upper(H, percdamp):
 
 
 @torch.no_grad()
-def gptq(W, H, k, block, cb=None, percdamp=0.01, compensate=True):
+def gptq(W, H, k, block, cb=None, percdamp=0.01, compensate=True, order="natural"):
     """Quantize W (out, in) to k-bit codes with one scale per (row, `block` columns).
     H: (in, in) sum of x x^T (any positive multiple). compensate=False keeps the fitted,
     error-weighted scales but skips the error feedback (activation-aware rounding).
+    order="act" quantizes the columns in order of decreasing input energy (GPTQ's
+    act_order: the most important columns first, while the most columns are left to
+    absorb their error); the block scales are then fitted beforehand on the original
+    weights, because a storage block no longer is a contiguous run of the processing order.
     Returns {"q": packed uint8 codes, "s": scales, "cb", "pad", "wq": the quantized
     weight (float32), "err": out_error, "damp": the damping fraction used}."""
     R, C = W.shape
@@ -103,11 +107,51 @@ def gptq(W, H, k, block, cb=None, percdamp=0.01, compensate=True):
     dead = torch.diagonal(H) <= 0
     H[dead, dead] = 1.0                      # inputs never seen: plain rounding for them
     Wf = W.float()
+    codes = torch.zeros(R, C + pad, dtype=torch.uint8, device=dev)
+    Wq = torch.empty_like(Wf)
+
+    def stored(s):                           # codes are chosen against the stored scale
+        nz = s[s > 0]
+        if nz.numel() and (float(nz.min()) < FP16_MIN or float(nz.max()) > FP16_MAX):
+            return s, False
+        return s.half().float(), True
+
+    if order == "act":
+        hd = torch.diagonal(H).float()
+        x = F.pad(Wf, (0, pad)).view(R, nb, block)
+        S, fp16 = stored(fit_scales(x, cb, F.pad(hd, (0, pad)).view(1, nb, block))[0])
+        scol = S.repeat_interleave(block, dim=1)[:, :C]
+        perm = torch.argsort(hd, descending=True)
+        U, damp = _chol_inv_upper(H[perm][:, perm], percdamp)
+        U = U.float()
+        Wc = Wf[:, perm].clone()
+        sp = scol[:, perm]
+        inv = sp.reciprocal().nan_to_num_(0.0, 0.0, 0.0)
+        step = 128
+        for b0 in range(0, C, step):
+            b1 = min(b0 + step, C)
+            Wb = Wc[:, b0:b1].clone()
+            Ub = U[b0:b1, b0:b1]
+            d = torch.diagonal(Ub)
+            Err = torch.zeros_like(Wb)
+            for j in range(b1 - b0):
+                w = Wb[:, j]
+                c = nearest_code(w * inv[:, b0 + j], cb)
+                qv = cb[c.long()] * sp[:, b0 + j]
+                codes[:, perm[b0 + j]] = c.to(torch.uint8)
+                Wq[:, perm[b0 + j]] = qv
+                if compensate:
+                    e = (w - qv) / d[j]
+                    Wb[:, j + 1:] -= e[:, None] * Ub[j, j + 1:][None, :]
+                    Err[:, j] = e
+            if compensate and b1 < C:
+                Wc[:, b1:] -= Err @ U[b0:b1, b1:]
+        return {"q": pack_codes(codes, k), "s": S.half() if fp16 else S, "cb": cb, "pad": pad,
+                "wq": Wq, "err": out_error(Wf, Wq, H), "damp": damp}
+
     Wc = Wf.clone()
     U, damp = _chol_inv_upper(H, percdamp)
     U = U.float()
-    codes = torch.zeros(R, C + pad, dtype=torch.uint8, device=dev)
-    Wq = torch.empty_like(Wc)
     S = torch.zeros(R, nb, dtype=torch.float32, device=dev)
     fp16 = True
     for bi in range(nb):
@@ -115,12 +159,8 @@ def gptq(W, H, k, block, cb=None, percdamp=0.01, compensate=True):
         Wb = Wc[:, b0:b1].clone()
         Ub = U[b0:b1, b0:b1]
         d = torch.diagonal(Ub)
-        s = fit_scales(Wb.unsqueeze(1), cb, (1.0 / (d * d)).view(1, 1, -1))[0][:, 0]
-        nz = s[s > 0]
-        if nz.numel() and (float(nz.min()) < FP16_MIN or float(nz.max()) > FP16_MAX):
-            fp16 = False
-        else:
-            s = s.half().float()             # codes are chosen against the stored scale
+        s, ok = stored(fit_scales(Wb.unsqueeze(1), cb, (1.0 / (d * d)).view(1, 1, -1))[0][:, 0])
+        fp16 = fp16 and ok
         S[:, bi] = s
         inv = s.reciprocal().nan_to_num_(0.0, 0.0, 0.0)
         Err = torch.zeros_like(Wb)
@@ -136,6 +176,8 @@ def gptq(W, H, k, block, cb=None, percdamp=0.01, compensate=True):
                 Err[:, j] = e
         if compensate and b1 < C:
             Wc[:, b1:] -= Err @ U[b0:b1, b1:]
+    if not fp16:
+        pass                                  # scales outside the fp16 range stay fp32
     return {"q": pack_codes(codes, k), "s": S.half() if fp16 else S, "cb": cb, "pad": pad,
             "wq": Wq, "err": out_error(Wf, Wq, H), "damp": damp}
 

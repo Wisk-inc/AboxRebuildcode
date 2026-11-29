@@ -46,6 +46,7 @@ class Spec:
     percdamp: float = 0.01
     fit_cb: bool = True
     rank: int = 0
+    order: str = "natural"
     expert_stats: str = "full"
     recover: int = 0
     recover_lr: float = 1e-3
@@ -197,7 +198,7 @@ def quantize_layer(m, H, k, spec):
         hd = torch.diagonal(H).float().clamp_min(0)
         cb = fit_codebook(W, k, block, weight=hd) if spec.fit_cb else None
         res = gptq(W, H, k, block, cb=cb, percdamp=spec.percdamp,
-                   compensate=spec.method == "gptq")
+                   compensate=spec.method == "gptq", order=spec.order)
     res.update(bits=KNAME[k], block=block, lr_a=None, lr_b=None)
     wq = res.pop("wq")
     if spec.rank and H is not None:

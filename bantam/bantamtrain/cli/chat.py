@@ -165,6 +165,14 @@ def load_model(args):
                        ("cpu" if args.device == "auto" else args.device))
     dtype = {"fp32": torch.float32, "bf16": torch.bfloat16}.get(
         args.dtype, torch.bfloat16 if dev.type == "cuda" else torch.float32)
+    from ..compress.store import is_compressed, load_compressed
+    if is_compressed(args.model):                      # a `bantam quantize` directory
+        budget = None if args.expert_budget_gb is None else int(args.expert_budget_gb * 2 ** 30)
+        model = load_compressed(args.model, dtype=dtype, device=dev, expert_budget=budget,
+                                cache_bias=args.cache_bias)
+        if args.adapter:
+            attach_adapter(model, args.adapter, args.lora_alpha, None if args.rslora < 0 else args.rslora)
+        return model.eval()
     model = AutoModelForCausalLM.from_pretrained(args.model, dtype=dtype)
     tq, teq = trained_quant(args.adapter)              # the CLI flags override the training run's
     quant = args.quant if args.quant is not None else (tq or "0")
@@ -194,6 +202,11 @@ def main(argv=None):
                     help="quantize the base (default: as the adapter's training run, else 0)")
     ap.add_argument("--embed_quant", default=None, choices=EMBED_QUANTS,
                     help="embeddings / output head with --quant (default: as in training, else 8)")
+    ap.add_argument("--expert_budget_gb", type=float, default=None,
+                    help="compressed MoE model: keep at most this many GiB of routed experts in "
+                         "memory and read the rest from the directory on demand")
+    ap.add_argument("--cache_bias", type=float, default=0.0,
+                    help="with --expert_budget_gb: router logit bonus for experts already in memory")
     ap.add_argument("--prompt", default="", help="answer this and exit (default: interactive)")
     ap.add_argument("--system", default="", help="system message")
     ap.add_argument("--max_new", type=int, default=256)

@@ -21,10 +21,13 @@ from ..qweights import _ST_DTYPES
 
 
 class RemoteCheckpoint:
-    def __init__(self, repo, revision=None, token=None, files=None):
-        from huggingface_hub import HfFileSystem
+    def __init__(self, repo, revision=None, token=None, files=None, fs=None):
+        """fs: any fsspec filesystem holding `repo` as a directory (default: the hub)."""
         self.repo, self.revision = repo, revision
-        self.fs = HfFileSystem(token=token)
+        if fs is None:
+            from huggingface_hub import HfFileSystem
+            fs = HfFileSystem(token=token)
+        self.fs = fs
         root = repo if revision is None else f"{repo}@{revision}"
         self.root = root
         if files is None:

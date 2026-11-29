@@ -1,0 +1,15 @@
+{
+ "name": "moonshotai/Kimi-K3",
+ "params": 2779931837184,
+ "trunk_params": 57191006976,
+ "routed_params": 2722740830208,
+ "moe_layers": 92,
+ "experts_per_layer": 896,
+ "expert_params": 33030144.0,
+ "top_k": 16,
+ "active_params": 105811378944.0,
+ "stored_bytes": 1560860324864,
+ "routed_stored_bits": 4.25,
+ "trunk_stored_bits": 16.003111659007416,
+ "tensors": 497220
+}

@@ -65,9 +65,19 @@ def recover_block(block, layers, calls, fp_out, spec, log=None):
     params = [p for t in tuned.values() for p in t.parameters()]
     opt = torch.optim.Adam(params, lr=spec.recover_lr)
     scale = sum(float((f ** 2).mean()) for f in fp_out) / len(fp_out)
-    first = last = None
     was_training = block.training
     block.train(False)
+
+    def block_error():                         # relative squared error over every call
+        with torch.no_grad():
+            num = 0.0
+            for (a, kw), f in zip(calls, fp_out):
+                o = block(*a, **kw)
+                num += float(F.mse_loss(o[0] if isinstance(o, (tuple, list)) else o, f))
+            return num / len(calls) / scale
+
+    first = block_error()
+    start = {n: {k: v.detach().clone() for k, v in t.state_dict().items()} for n, t in tuned.items()}
     with torch.enable_grad():
         for step in range(spec.recover):
             a, kw = calls[step % len(calls)]
@@ -84,9 +94,11 @@ def recover_block(block, layers, calls, fp_out, spec, log=None):
             opt.zero_grad(set_to_none=True)
             loss.backward()
             opt.step()
-            if first is None:
-                first = float(loss)
-            last = float(loss)
+    last = block_error()
+    if not last < first:                       # never keep a result worse than GPTQ's
+        for n, t in tuned.items():
+            t.load_state_dict(start[n])
+        last = first
     with torch.no_grad():
         for name, t in tuned.items():
             mod, cname, m = parents[name]

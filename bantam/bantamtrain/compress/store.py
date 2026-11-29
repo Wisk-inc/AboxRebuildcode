@@ -163,6 +163,14 @@ def _manifest_modules(state):
             for n, e in state.items()}
 
 
+def _rest_modules(model, bname):
+    """Manifest entries for the quantized modules outside the decoder blocks."""
+    return {n: {"bits": m.bits, "block": m.block, "conv1d": bool(getattr(m, "_from_conv1d", False)),
+                "rank": 0, "err": None}
+            for n, m in model.named_modules()
+            if isinstance(m, Q.QBase) and not n.startswith(bname + ".")}
+
+
 def _copy_side_files(src, out_dir):
     for fn in os.listdir(src):
         if fn.endswith((".json", ".model", ".txt", ".jinja", ".py")) and fn != "model.safetensors.index.json" \
@@ -214,8 +222,9 @@ def stream_compress(src, out_dir, spec, batches, dtype=torch.float32, embed_bits
     rest_report = None
     if embed_bits is not None:
         rest_report = Q.quantize_model(
-            model, bits=embed_bits, embed_bits=embed_bits, min_numel=1 << 16,
+            model, bits=embed_bits, embed_bits=embed_bits, min_numel=spec.min_numel,
             bits_for=lambda name, kind, w: None if (w.is_meta or kind != "embedding") else embed_bits)
+    state_meta.update(_rest_modules(model, bname))
     rest = {}
     for name, t in model.state_dict().items():
         if not t.is_meta:
@@ -263,14 +272,11 @@ def load_compressed(path, dtype=torch.float32, device=None, expert_budget=None, 
         model = AutoModelForCausalLM.from_config(config, dtype=dtype, **model_kw)
     mods = man["modules"]
 
-    def bits_for(name, kind, w):
-        if kind == "embedding":
-            return man["embed_bits"]
+    def bits_for(name, kind, w):                       # exactly what the manifest lists
         m = mods.get(name)
         return None if m is None else (m["bits"], m["block"])
 
-    Q.quantize_model(model, bits=8, embed_bits=man["embed_bits"] or None, min_numel=0,
-                     bits_for=bits_for)
+    Q.quantize_model(model, bits=8, embed_bits=8, min_numel=0, bits_for=bits_for)
     named = dict(model.named_modules())
     experts = {}
     for name in mods:                                  # quantized Experts modules
@@ -355,8 +361,9 @@ def save_compressed(model, state, out_dir, spec, source="", embed_bits=None):
         _save({f"{bname}.{i}.{k}": v for k, v in blk.state_dict().items()}, os.path.join(out_dir, fn))
         shards.append(fn)
     if embed_bits is not None:
-        Q.quantize_model(model, bits=embed_bits, embed_bits=embed_bits, min_numel=1 << 16,
+        Q.quantize_model(model, bits=embed_bits, embed_bits=embed_bits, min_numel=spec.min_numel,
                          bits_for=lambda name, kind, w: embed_bits if kind == "embedding" else None)
+    rest_mods = _rest_modules(model, bname)
     rest, seen = {}, set()
     for name, t in model.state_dict().items():
         if name.startswith(bname + "."):
@@ -371,7 +378,7 @@ def save_compressed(model, state, out_dir, spec, source="", embed_bits=None):
     b, n = state_bits(state)
     manifest = {"format": FORMAT, "source": source, "spec": dict(vars(spec)), "embed_bits": embed_bits,
                 "blocks": bname, "shards": shards + ["rest.safetensors"],
-                "modules": _manifest_modules(state), "bits_per_weight": b / max(n, 1),
+                "modules": {**_manifest_modules(state), **rest_mods}, "bits_per_weight": b / max(n, 1),
                 "quantized_weights": n,
                 "bytes": sum(os.path.getsize(os.path.join(out_dir, f)) for f in shards + ["rest.safetensors"])}
     json.dump(manifest, open(os.path.join(out_dir, MANIFEST), "w"), indent=1)

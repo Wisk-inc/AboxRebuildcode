@@ -82,6 +82,10 @@ CONFIGS = {  # name -> Spec kwargs (bits, method, ...)
     "gptq3_b64": dict(bits=3, block=64), "gptq2_b64": dict(bits=2, block=64),
     "gptq3_d10": dict(bits=3, percdamp=0.1), "gptq3_d003": dict(bits=3, percdamp=0.003),
     "gptq4_d10": dict(bits=4, percdamp=0.1),
+    "gptq4_act": dict(bits=4, order="act"), "gptq3_act": dict(bits=3, order="act"),
+    "gptq2_act": dict(bits=2, order="act"),
+    "gptq3_rec200": dict(bits=3, recover=200), "gptq3_act_rec": dict(bits=3, order="act", recover=60),
+    "gptq3_r8_rec": dict(bits=3, rank=8, recover=60),
 }
 
 

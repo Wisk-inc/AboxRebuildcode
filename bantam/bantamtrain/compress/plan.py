@@ -1,0 +1,201 @@
+"""What fits where: sizes, placement and paging estimates for a model on one GPU.
+
+`describe` counts a checkpoint's parameters exactly from its safetensors headers (hub
+models: a few small range requests, see remote.RemoteCheckpoint) and separates the
+routed experts of a mixture-of-experts model from the trunk every token uses. `plan`
+turns that into a placement for a given GPU, RAM and disk:
+
+    desc = describe("moonshotai/Kimi-K3")
+    print(format_plan(plan(desc, vram_gb=96, ram_gb=128, expert_bits=2.125)))
+
+Everything here is arithmetic on parameter counts. The byte counts are exact; the speed
+of a paged model depends on how often a token's experts are already in memory, which
+this module cannot know. It reports a range: routing spread evenly over the experts (the
+worst case for a cache) and a Zipf-distributed popularity (hit rate of the most popular
+experts). Use a measured hit rate (moe.Pager.stats) when there is one.
+"""
+import json
+import math
+import os
+import re
+
+GIB = 1 << 30
+_DTYPE_BYTES = {"F64": 8, "F32": 4, "F16": 2, "BF16": 2, "I64": 8, "I32": 4, "I16": 2, "I8": 1,
+                "U8": 1, "BOOL": 1, "F8_E4M3": 1, "F8_E5M2": 1}
+_EXPERT = re.compile(r"\.experts\.(?:items\.)?(\d+)\.")
+_LAYER = re.compile(r"\.(?:layers|h|blocks)\.(\d+)\.")
+
+
+def _numel(shape):
+    n = 1
+    for s in shape:
+        n *= s
+    return n
+
+
+def describe_shapes(shapes, config=None, name="", bantam_modules=None):
+    """shapes: {tensor name: (safetensors dtype, shape)}. Returns the description dict.
+    bantam_modules: the "modules" of a bantam_compress.json manifest, for a directory
+    written by `bantam quantize` (its codes are counted as the weights they encode)."""
+    trunk = routed = stored = routed_stored = 0
+    experts = {}                                   # (layer, expert) -> params
+    bm = bantam_modules or {}
+    for key, (dt, shape) in shapes.items():
+        n = _numel(shape)
+        nbytes = n * _DTYPE_BYTES.get(dt, 4)
+        stored += nbytes
+        mod, _, leaf = key.rpartition(".")
+        if key.endswith(("weight_scale", "weight_zero_point", "weight_global_scale", "weight_shape")):
+            params = 0                             # side tensors of a packed weight
+        elif key.endswith("weight_packed"):
+            params = 2 * n                         # two 4-bit codes per byte
+        elif mod in bm:                            # Bantam layout: one scale per block of weights
+            params = n * bm[mod]["block"] if leaf == "s" else 0
+        else:
+            params = n
+        lay = _LAYER.search(key)
+        ex = _EXPERT.search(key)
+        if ex and lay:
+            experts[(int(lay.group(1)), int(ex.group(1)))] = experts.get(
+                (int(lay.group(1)), int(ex.group(1))), 0) + params
+            routed += params
+            routed_stored += nbytes
+        elif ".experts." in key and len(shape) == 3 and lay:      # stacked (E, out, in) layout
+            for e in range(shape[0]):
+                experts[(int(lay.group(1)), e)] = experts.get((int(lay.group(1)), e), 0) + params // shape[0]
+            routed += params
+            routed_stored += nbytes
+        else:
+            trunk += params
+    cfg = config or {}
+    text = cfg.get("text_config", cfg)
+    top_k = text.get("num_experts_per_token") or text.get("num_experts_per_tok") or text.get(
+        "num_experts_per_topk") or 0
+    layers = sorted({k[0] for k in experts})
+    per_layer = max((sum(1 for k in experts if k[0] == lay) for lay in layers), default=0)
+    return {"name": name, "params": trunk + routed, "trunk_params": trunk, "routed_params": routed,
+            "moe_layers": len(layers), "experts_per_layer": per_layer,
+            "expert_params": (routed / len(experts)) if experts else 0, "top_k": int(top_k),
+            "active_params": trunk + (routed / len(experts) * top_k * len(layers) if experts else 0),
+            "stored_bytes": stored,
+            "routed_stored_bits": 8 * routed_stored / routed if routed else None,
+            "trunk_stored_bits": 8 * (stored - routed_stored) / trunk if trunk else None,
+            "tensors": len(shapes)}
+
+
+def describe(model, token=None):
+    """Description of a hub repository or a local directory of .safetensors shards."""
+    if os.path.isdir(model):
+        from .store import LocalCheckpoint
+        ck = LocalCheckpoint(model)
+        shapes = {k: (v[1], v[2]) for k, v in ck.where.items()}
+        cfg_path = os.path.join(model, "config.json")
+        cfg = json.load(open(cfg_path)) if os.path.exists(cfg_path) else {}
+        man = os.path.join(model, "bantam_compress.json")
+        if os.path.exists(man):
+            return describe_shapes(shapes, cfg, model, json.load(open(man))["modules"])
+    else:
+        from huggingface_hub import hf_hub_download
+        from .remote import RemoteCheckpoint
+        shapes = RemoteCheckpoint(model, token=token).shapes()
+        cfg = json.load(open(hf_hub_download(model, "config.json", token=token)))
+    return describe_shapes(shapes, cfg, model)
+
+
+def zipf_hit(cached_frac, n, s=1.0):
+    """Share of accesses that go to the most popular cached_frac of n items when item
+    popularity follows Zipf's law with exponent s."""
+    m = max(0, min(n, int(round(cached_frac * n))))
+    if n <= 0 or m <= 0:
+        return 0.0
+    if s == 1.0 and n > 10000:                     # harmonic numbers, asymptotically
+        return (math.log(m) + 0.5772) / (math.log(n) + 0.5772)
+    hm = sum(1.0 / (i ** s) for i in range(1, m + 1))
+    hn = sum(1.0 / (i ** s) for i in range(1, n + 1))
+    return hm / hn
+
+
+def plan(desc, vram_gb=96.0, ram_gb=64.0, trunk_bits=4.25, expert_bits=4.25, disk_bits=None,
+         reserve_gb=6.0, ram_reserve_gb=8.0, nvme_gbps=7.0, ram_to_gpu_gbps=20.0, hit_rate=None,
+         bits=None):
+    """Placement of `desc` on one GPU. Sizes in GiB (a 96 GB card is entered as 96, as
+    nvidia-smi and `bantam memory` do). trunk_bits / expert_bits: stored bits per weight
+    in memory (codes + scales); disk_bits: bits per weight of the experts on disk when
+    they are also entropy-coded there (default: expert_bits). reserve_gb: KV cache,
+    activations, CUDA context. hit_rate: measured share of expert uses already on the GPU
+    (default: report the uniform and Zipf estimates). bits: one width for a dense model."""
+    if bits is not None:
+        trunk_bits = expert_bits = bits
+    disk_bits = disk_bits or expert_bits
+    trunk = desc["trunk_params"] * trunk_bits / 8 / GIB
+    out = {"name": desc["name"], "vram_gb": vram_gb, "ram_gb": ram_gb, "trunk_bits": trunk_bits,
+           "expert_bits": expert_bits, "trunk_gb": trunk, "reserve_gb": reserve_gb,
+           "params": desc["params"], "active_params": desc["active_params"]}
+    budget = vram_gb - reserve_gb
+    if not desc["routed_params"]:
+        out.update(kind="dense", total_gb=trunk, fits=trunk <= budget,
+                   max_bits=8 * budget * GIB / max(desc["params"], 1))
+        return out
+    n = desc["moe_layers"] * desc["experts_per_layer"]
+    expert_gb = desc["expert_params"] * expert_bits / 8 / GIB
+    routed_gb = n * expert_gb
+    uses = desc["top_k"] * desc["moe_layers"]
+    per_token_gb = uses * expert_gb
+    gpu_cache = max(0.0, budget - trunk)
+    gpu_frac = min(1.0, gpu_cache / routed_gb) if routed_gb else 1.0
+    ram_cache = max(0.0, ram_gb - ram_reserve_gb)
+    ram_frac = min(1.0 - gpu_frac, ram_cache / routed_gb)
+    out.update(kind="moe", experts=n, expert_gb=expert_gb, routed_gb=routed_gb,
+               disk_gb=n * desc["expert_params"] * disk_bits / 8 / GIB + trunk,
+               expert_uses_per_token=uses, per_token_gb=per_token_gb,
+               gpu_cache_gb=gpu_cache, gpu_frac=gpu_frac, ram_frac=ram_frac,
+               trunk_fits=trunk <= budget,
+               fits=trunk + routed_gb <= budget,
+               active_fits=trunk + per_token_gb <= budget,
+               min_gpu_frac_for_one_token=uses / n)
+
+    def speed(h_gpu, h_ram):
+        """Tokens per second allowed by paging alone (compute not counted)."""
+        from_ram = per_token_gb * max(0.0, h_ram - h_gpu)
+        from_disk = per_token_gb * max(0.0, 1.0 - h_ram) * disk_bits / expert_bits
+        t = from_ram / ram_to_gpu_gbps + from_disk / nvme_gbps
+        return {"gpu_hit": h_gpu, "ram_or_gpu_hit": h_ram, "gb_from_ram": from_ram,
+                "gb_from_disk": from_disk, "tokens_per_s": (1.0 / t) if t > 0 else float("inf")}
+
+    scen = {"uniform": speed(gpu_frac, gpu_frac + ram_frac),
+            "zipf": speed(zipf_hit(gpu_frac, n), zipf_hit(gpu_frac + ram_frac, n))}
+    if hit_rate is not None:
+        scen["measured"] = speed(hit_rate, max(hit_rate, zipf_hit(gpu_frac + ram_frac, n)))
+    out["paging"] = scen
+    return out
+
+
+def format_plan(p):
+    g = lambda x: f"{x:,.1f} GiB"                               # noqa: E731
+    lines = [f"{p['name']}: {p['params'] / 1e9:,.1f}B parameters, {p['active_params'] / 1e9:,.1f}B used per token",
+             f"  GPU {p['vram_gb']:g} GiB, {p['reserve_gb']:g} GiB kept for the KV cache, activations and CUDA"]
+    if p["kind"] == "dense":
+        lines.append(f"  whole model at {p['trunk_bits']:g} bits/weight: {g(p['total_gb'])} -> "
+                     + ("fits" if p["fits"] else "does NOT fit")
+                     + f" (the budget allows up to {p['max_bits']:.2f} bits/weight)")
+        return "\n".join(lines)
+    lines += [
+        f"  trunk (every token) at {p['trunk_bits']:g} bits/weight: {g(p['trunk_gb'])}"
+        + ("" if p["trunk_fits"] else "  <- does NOT fit: lower --trunk_bits"),
+        f"  routed experts: {p['experts']:,} x {p['expert_gb'] * 1024:,.1f} MiB at {p['expert_bits']:g} "
+        f"bits/weight = {g(p['routed_gb'])}; on disk {g(p['disk_gb'])} with the trunk",
+        f"  one token uses {p['expert_uses_per_token']:,} experts = {g(p['per_token_gb'])} of expert weights",
+        f"  GPU expert cache: {g(p['gpu_cache_gb'])} = {100 * p['gpu_frac']:.1f}% of the experts; "
+        f"RAM {p['ram_gb']:g} GiB holds another {100 * p['ram_frac']:.1f}%"]
+    if p["fits"]:
+        lines.append("  -> everything fits in VRAM: no paging")
+    else:
+        lines.append("  -> experts are paged; speed limit from paging alone (compute not counted):")
+        for name, s in p["paging"].items():
+            what = {"uniform": "routing spread evenly (worst case)",
+                    "zipf": "Zipf-distributed expert popularity (assumption)",
+                    "measured": "with the given hit rate"}[name]
+            lines.append(f"       {what}: GPU hit rate {100 * s['gpu_hit']:.0f}%, "
+                         f"{s['gb_from_ram']:.2f} GiB from RAM + {s['gb_from_disk']:.2f} GiB from disk "
+                         f"per token -> {s['tokens_per_s']:.2f} tokens/s at most")
+    return "\n".join(lines)
