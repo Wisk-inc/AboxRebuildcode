@@ -211,6 +211,7 @@ bf16-weight model is always scored as an fp32 copy.
 | `--save_every_eval` | 0 | 1: also save `<root>_f<frac><ext>` at every eval. Needs `--save`: without it the command is a usage error (exit 2) |
 | `--ckpt_every N` | 0 | write a resumable checkpoint (model, optimizer, data position, RNG) every N steps |
 | `--ckpt PATH` | `<out>/<name>.ckpt` | checkpoint path |
+| `--ckpt_codec C` | `torch` | checkpoint file format: `torch` (torch.save), or `floatzip` / `floatzip-huff`: lossless bit-plane compression (exponents entropy-coded, mantissas raw; [METHOD.md §12.4](METHOD.md#124-lossless-compression-floatzip)). `--resume` reads all three; the codec is not a run option, so resuming with another one does not warn |
 | `--resume PATH` | `''` | continue from a checkpoint. Bit-exact on CPU (tested) |
 | `--allow_arg_change` | off | allow `--resume` with different model, data-order or schedule options, or a different number of processes |
 | `--stop_step N` | 0 | stop after N steps (for tests) |
@@ -328,6 +329,8 @@ lines for chat data.
 | `--save_peft` | -1 | also write a PEFT adapter (`adapter_config.json` + `adapter_model.safetensors`); -1 = on |
 | `--save_merged` | 0 | 1: also `save_pretrained()` the merged model to `<out>/merged`. With `--quant`, the adapters are merged into a freshly loaded float base |
 | `--save_every N` | 0 | write a resumable checkpoint to `<out>/checkpoint` every N steps |
+| `--ckpt_codec C` | `torch` | format of `<out>/checkpoint/state.pt`: `torch`, `floatzip` or `floatzip-huff`, as in `pretrain`; `--resume` reads any of them |
+| `--ckpt_delta_base` | 0 | 1 (needs a floatzip `--ckpt_codec`): store the trainable tensors that match the base model's `.safetensors` (full fine-tuning, `--lora 0`) as XOR deltas against them. The base files (local dir or HF cache) must stay where they are to `--resume`; a changed base is detected and refused |
 | `--resume DIR` | `''` | continue from a checkpoint dir (or its `state.pt`); refused if training options differ |
 | `--stop_step N` | 0 | stop after N steps (for tests) |
 

@@ -1,0 +1,281 @@
+{
+ "id": "floatzip_review",
+ "what": "adversarial review of the floatzip branch: independent re-measurement of the headline numbers, bit-exact checks, real-data resume, fuzzing, mutation testing",
+ "versions": {
+  "python": "3.13.18",
+  "torch": "2.15.0+cpu",
+  "numpy": "2.5.3",
+  "zstandard": "0.25.0",
+  "machine": "x86_64"
+ },
+ "conditions": "OMP_NUM_THREADS=1, one process per measurement, shared 4-core CPU; sizes are os.path.getsize / raw tensor bytes; bit-exactness checked with an integer view + torch.equal (not floatzip._bits); exponent entropy computed independently from the raw bits; wall times are 2 repeats (enc_s / dec_s), noisy",
+ "weights": {
+  "script": "reviewer script measure.py (scratch): floatzip.save / weightpack.save of the safetensors state dict, reload, compare",
+  "smollm2_bf16": {
+   "raw_bytes": 269030016,
+   "exp_entropy_bits": 2.6602,
+   "split_bound": 0.6663,
+   "methods": {
+    "fz-zstd": {
+     "bytes": 183830086,
+     "ratio": 0.6833,
+     "bit_exact": true,
+     "enc_s": [
+      1.07,
+      1.12
+     ],
+     "dec_s": [
+      0.77,
+      0.72
+     ],
+     "enc_MBps": 250.4821,
+     "dec_MBps": 372.1307
+    },
+    "fz-huff": {
+     "bytes": 179540792,
+     "ratio": 0.6674,
+     "bit_exact": true,
+     "enc_s": [
+      2.78,
+      2.67
+     ],
+     "dec_s": [
+      4.48,
+      4.72
+     ],
+     "enc_MBps": 100.61,
+     "dec_MBps": 60.0221
+    },
+    "wp3-zstd": {
+     "bytes": 183846124,
+     "ratio": 0.6834,
+     "bit_exact": true,
+     "enc_s": [
+      1.09,
+      1.2
+     ],
+     "dec_s": [
+      0.6,
+      0.62
+     ],
+     "enc_MBps": 246.0543,
+     "dec_MBps": 450.8371
+    },
+    "wp2": {
+     "bytes": 188104491,
+     "ratio": 0.6992,
+     "bit_exact": true,
+     "enc_s": [
+      8.52,
+      8.42
+     ],
+     "dec_s": [
+      1.41,
+      1.35
+     ],
+     "enc_MBps": 31.942,
+     "dec_MBps": 199.1027
+    },
+    "zstd3": {
+     "bytes": 210439748,
+     "ratio": 0.7822,
+     "enc_s": [
+      0.59
+     ]
+    }
+   }
+  },
+  "gpt2_fp32": {
+   "raw_bytes": 548090880,
+   "exp_entropy_bits": 2.9528,
+   "split_bound": 0.8423,
+   "methods": {
+    "fz-zstd": {
+     "bytes": 418807981,
+     "ratio": 0.7641,
+     "bit_exact": true,
+     "enc_s": [
+      1.76,
+      2.08
+     ],
+     "dec_s": [
+      1.97,
+      1.98
+     ],
+     "enc_MBps": 311.7352,
+     "dec_MBps": 278.3061
+    },
+    "fz-huff": {
+     "bytes": 414797492,
+     "ratio": 0.7568,
+     "bit_exact": true,
+     "enc_s": [
+      3.47,
+      3.48
+     ],
+     "dec_s": [
+      4.08,
+      4.82
+     ],
+     "enc_MBps": 157.8713,
+     "dec_MBps": 134.1931
+    }
+   }
+  },
+  "gpt2_fp32_without_attn_bias_masks": {
+   "raw_bytes": 497648640,
+   "exp_entropy_bits": 2.6639,
+   "split_bound": 0.8332,
+   "methods": {
+    "fz-zstd": {
+     "bytes": 418682174,
+     "ratio": 0.8413,
+     "bit_exact": true,
+     "enc_s": [
+      1.57,
+      1.9
+     ],
+     "dec_s": [
+      1.95,
+      1.79
+     ],
+     "enc_MBps": 316.6666,
+     "dec_MBps": 277.3578
+    },
+    "fz-huff": {
+     "bytes": 414671685,
+     "ratio": 0.8333,
+     "bit_exact": true,
+     "enc_s": [
+      3.57,
+      3.98
+     ],
+     "dec_s": [
+      4.87,
+      4.95
+     ],
+     "enc_MBps": 139.4936,
+     "dec_MBps": 102.0897
+    }
+   }
+  }
+ },
+ "exponent_plane_smollm2_bits": {
+  "order0_entropy": 2.6602,
+  "zstd-1": 2.9275,
+  "zstd-3": 3.3222,
+  "zstd-9": 3.128,
+  "zstd-19_first_16M": 2.695,
+  "huff_4M_segments": 2.6863,
+  "note": "equal to floatzip_exponents_smollm2.json; docs/METHOD.md had quoted 2.95/3.35/3.16/2.70 and Huffman 2.70 (fixed)"
+ },
+ "peak_rss_MB_smollm2": {
+  "method": "ru_maxrss of a subprocess that only loads the safetensors (mmap) and saves, or only loads",
+  "imports_only": 222,
+  "source_loaded": 273,
+  "wp2_save": 1272,
+  "wp3_save": 512,
+  "floatzip_save": 512,
+  "wp2_load": 917,
+  "wp3_load": 491,
+  "floatzip_load": 489,
+  "wp2_save_with_the_0.3.0_module": {
+   "bits32": 1508,
+   "bits8": 1060,
+   "this_branch_bits32": 1272,
+   "this_branch_bits8": 979,
+   "files_byte_identical": true
+  }
+ },
+ "default_weightpack_bytes": {
+  "what": "weightpack.save of 93e1fcd (git archive, imported as a module) vs this branch, ZoomGPT d256 L6 state dict + a tied and a bf16 tensor, bits 32/16/8/4",
+  "byte_identical": true,
+  "new_code_reads_old_files_identically": true
+ },
+ "resume_real_data": {
+  "commands": [
+   "python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e13 --zoom 1 --threads 1 --optim muon --lr 1.6e-2 --state_bits 8 --ckpt_every 225 --stop_step 225 --ckpt <scratch>/r225.fzck --ckpt_codec floatzip --save <scratch>/zoomgpt_s8.pt --name rev_fz_s8 --out <scratch>/runs",
+   "python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e13 --zoom 1 --threads 1 --optim muon --lr 1.6e-2 --state_bits 8 --ckpt_every 225 --ckpt <scratch>/r450.ckpt --save <scratch>/zoomgpt_s8.pt --name rev_fz_s8 --out <scratch>/runs --resume <scratch>/r225.fzck"
+  ],
+  "result": "the run resumed from the CLI-written floatzip checkpoint at step 225 ends with final_val_loss 2.7351692467927933 after 450 steps, equal in every digit to the engineer's uninterrupted run A (floatzip_sources.json); step-250 train loss 3.169548749923706 as reported",
+  "final_val_loss": 2.7351692467927933
+ },
+ "checkpoints_8bit_muon_fp32_weights": {
+  "r225_keep.fzck": {
+   "raw": 30032476,
+   "torch": 1.0018,
+   "zstd-3 of torch file": 0.9348,
+   "floatzip": 0.873,
+   "floatzip-huff": 0.8628,
+   "weights fz-zstd": 0.8448,
+   "weights fz-huff": 0.8333
+  },
+  "r450.ckpt": {
+   "raw": 30032476,
+   "torch": 1.0019,
+   "zstd-3 of torch file": 0.935,
+   "floatzip": 0.8731,
+   "floatzip-huff": 0.8629,
+   "weights fz-zstd": 0.8448,
+   "weights fz-huff": 0.8335
+  }
+ },
+ "pretrain_delta_225_step_gap": {
+  "delta_over_full": 0.9999,
+  "note": "step 450 vs step 225 of the run above: neutral, as reported (1.000 at 200 steps)"
+ },
+ "finetune_delta_base": {
+  "command": "HF_HUB_OFFLINE=1 python3 -m bantamtrain finetune --model HuggingFaceTB/SmolLM2-135M --jsonl <scratch>/dolly400.jsonl --prompt_col instruction --response_col response --lora 0 --state_bits 8 --seq 128 --batch 2 --lr 2e-5 --max_steps 20 --save_every 10 --stop_step 10 --eval_every 0 --threads 1 --ckpt_codec floatzip --ckpt_delta_base 1 --save_peft 0 --out <scratch>/ftd",
+  "delta_checkpoint_bytes": 291477788,
+  "same_state_floatzip_bytes": 435007282,
+  "same_state_torch_save_bytes": 544873810,
+  "weights_plain_over_raw": 0.6833,
+  "weights_delta_over_raw": 0.1498,
+  "weights_changed_fraction": 0.2305,
+  "delta_tensors": "272 of 1633",
+  "weights_bit_exact": true
+ },
+ "fuzz": {
+  "huffman": "one symbol, two, uniform, geometric, Fibonacci (length limit hit), 3 symbols, empty: all round trip, max length 12",
+  "trees": "14 dtypes x sizes 0..300001, a tensor of SEG+12345 values, non-contiguous, storage offset, tied + view, OrderedDict._metadata, int/tuple keys, 2**130, nan/-0.0/inf, bytes, dtype, device, empty containers: bit-exact with both coders",
+  "corruption": "300 single-bit flips of a 27 MB huff file: 300 ValueError, 0 silent wrong loads, 0 other exception types",
+  "deltas": "a delta loaded against another file or a rewritten reference raises ValueError"
+ },
+ "finetune_configs": {
+  "what": "tiny Llama, 2 steps, --ckpt_codec torch vs floatzip-huff, decoded states compared bit for bit (log/times/out/ckpt_codec excluded)",
+  "configs_identical": [
+   "adamw 8-bit lora 4",
+   "adamw 32-bit lora 4",
+   "muon 8-bit lora 4",
+   "muon 32-bit lora 0",
+   "adamw 8-bit lora 0",
+   "adamw 8-bit --quant nf4",
+   "adamw 8-bit --quant 8",
+   "muon 8-bit --quant 4"
+  ]
+ },
+ "mutations": {
+  "caught": 16,
+  "missed": 0,
+  "list": [
+   "Huffman spill word dropped",
+   "sign bit lost in plane join",
+   "delta tensor CRC not checked",
+   "plane CRC not checked",
+   "tuples stored as lists",
+   "shared tensors not aliased",
+   "OrderedDict _metadata dropped",
+   "Huffman length limit off by one",
+   "reference dtype cast skipped",
+   "save_checkpoint ignores codec",
+   "load_checkpoint does not sniff floatzip",
+   "WeightPack v2 shuffle changed",
+   "WeightPack v2 default level 10->9",
+   "finetune ignores --ckpt_delta_base",
+   "pretrain ignores --ckpt_codec",
+   "Huffman lane start off by one bit"
+  ]
+ },
+ "bug_fixed": "lowmem.save_checkpoint(obj, path, 'floatzip', ref=path) wrote the delta to path.tmp (passing floatzip.save's own-reference check) and renamed it over its own reference: the call succeeded, the new file could not be decoded and the previous checkpoint was gone. Same for overwriting a file that the reference is itself a delta against. Both are now refused (floatzip.needs walks the reference chain); test_a_delta_checkpoint_cannot_replace_its_reference.",
+ "verdict": "small-win confirmed"
+}

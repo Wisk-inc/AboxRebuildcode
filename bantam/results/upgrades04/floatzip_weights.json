@@ -1,0 +1,1638 @@
+{
+ "command": "python3 experiments/floatzip_eval.py weights --src zoomgpt=/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt --src smollm2=/root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors --src gpt2=/root/.cache/huggingface/hub/models--gpt2/snapshots/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors --skip gpt2:wp2-32 --skip_reason not run: WeightPack v2 holds ~4 copies of the payload while saving (1635 MB peak RSS measured for the 270 MB SmolLM2 file), which for gpt2's 548 MB would exceed this machine's ~2 GB per-process limit --out results/upgrades04/floatzip_weights.json --tmp /tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/tmp",
+ "versions": {
+  "python": "3.13.18",
+  "torch": "2.15.0+cpu",
+  "numpy": "2.5.3",
+  "zstandard": "0.25.0",
+  "zstd_lib": "1.5.7",
+  "machine": "x86_64",
+  "cpus": 4,
+  "threads": 1
+ },
+ "conditions": "1 thread per process (OMP_NUM_THREADS=1), shared 4-core machine, one method per subprocess",
+ "sources": {
+  "zoomgpt": {
+   "path": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt",
+   "file_bytes": 23095669,
+   "methods": {
+    "source": {
+     "method": "source",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt",
+     "raw_bytes": 23081984,
+     "peak_rss_MB": 245.3125,
+     "rss": {
+      "source_loaded_MB": null,
+      "save_peak_MB": null,
+      "load_peak_MB": 245.3671875
+     }
+    },
+    "entropy": {
+     "method": "entropy",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt",
+     "raw_bytes": 23081984,
+     "values": 5770496,
+     "exp_entropy_bits": 2.5940034025294176,
+     "bound_bytes": 19182573.7822853,
+     "peak_rss_MB": 258.359375
+    },
+    "zstd-1": {
+     "method": "zstd-1",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt",
+     "input_bytes": 23095669,
+     "bytes": 21385649,
+     "ratio": 0.9259592783391553,
+     "encode": {
+      "s": [
+       0.0499,
+       0.0532,
+       0.0526
+      ],
+      "min": 0.04993835100003707,
+      "median": 0.052608737999889854,
+      "max": 0.05317580299970359,
+      "MBps": 439.00823091495477
+     },
+     "decode": {
+      "s": [
+       0.0333,
+       0.0314,
+       0.0286
+      ],
+      "min": 0.02857589299992469,
+      "median": 0.03135041199993793,
+      "max": 0.03325941299999613,
+      "MBps": 736.6942737481639
+     },
+     "peak_rss_MB": 225.05859375
+    },
+    "zstd-3": {
+     "method": "zstd-3",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt",
+     "input_bytes": 23095669,
+     "bytes": 21385848,
+     "ratio": 0.9259678946732394,
+     "encode": {
+      "s": [
+       0.0703,
+       0.0671,
+       0.0655
+      ],
+      "min": 0.06545798899969668,
+      "median": 0.06707495899991045,
+      "max": 0.07030723700017916,
+      "MBps": 344.3262484891095
+     },
+     "decode": {
+      "s": [
+       0.0411,
+       0.0372,
+       0.0368
+      ],
+      "min": 0.03680920399983734,
+      "median": 0.03718088400000852,
+      "max": 0.04113436299985551,
+      "MBps": 621.1705186997359
+     },
+     "peak_rss_MB": 227.390625
+    },
+    "zstd-9": {
+     "method": "zstd-9",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt",
+     "input_bytes": 23095669,
+     "bytes": 21382999,
+     "ratio": 0.9258445382119046,
+     "encode": {
+      "s": [
+       0.0691
+      ],
+      "min": 0.06909611899982337,
+      "median": 0.06909611899982337,
+      "max": 0.06909611899982337,
+      "MBps": 334.254214770862
+     },
+     "decode": {
+      "s": [
+       0.0299
+      ],
+      "min": 0.02986023700032092,
+      "median": 0.02986023700032092,
+      "max": 0.02986023700032092,
+      "MBps": 773.4589983244869
+     },
+     "peak_rss_MB": 238.3671875
+    },
+    "zstd-19": {
+     "method": "zstd-19",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt",
+     "input_bytes": 23095669,
+     "bytes": 21393832,
+     "ratio": 0.9263135871924731,
+     "encode": {
+      "s": [
+       6.3037
+      ],
+      "min": 6.303700113999639,
+      "median": 6.303700113999639,
+      "max": 6.303700113999639,
+      "MBps": 3.663827368422514
+     },
+     "decode": {
+      "s": [
+       0.0397
+      ],
+      "min": 0.039701762000277085,
+      "median": 0.039701762000277085,
+      "max": 0.039701762000277085,
+      "MBps": 581.7290678393268
+     },
+     "peak_rss_MB": 313.0
+    },
+    "wp2-32": {
+     "method": "wp2-32",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt",
+     "raw_bytes": 23081984,
+     "bytes": 20502267,
+     "ratio": 0.8882367737539373,
+     "encode": {
+      "s": [
+       0.333,
+       0.3014,
+       0.2967
+      ],
+      "min": 0.29665316199998415,
+      "median": 0.3013514269996449,
+      "max": 0.33297192200006975,
+      "MBps": 76.59490525666963
+     },
+     "decode": {
+      "s": [
+       0.1108,
+       0.1156,
+       0.1172
+      ],
+      "min": 0.11083794900014254,
+      "median": 0.11564910900005998,
+      "max": 0.11718902499978867,
+      "MBps": 199.58635392502705
+     },
+     "exact": true,
+     "peak_rss_MB": 352.12890625,
+     "rss": {
+      "source_loaded_MB": 245.8515625,
+      "save_peak_MB": 318.625,
+      "load_peak_MB": 287.76171875
+     }
+    },
+    "wp2-16": {
+     "method": "wp2-16",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt",
+     "raw_bytes": 23081984,
+     "bytes": 8020709,
+     "ratio": 0.347487850264518,
+     "encode": {
+      "s": [
+       0.5041
+      ],
+      "min": 0.5041284539997832,
+      "median": 0.5041284539997832,
+      "max": 0.5041284539997832,
+      "MBps": 45.785917888320434
+     },
+     "decode": {
+      "s": [
+       0.0823
+      ],
+      "min": 0.08231869400015057,
+      "median": 0.08231869400015057,
+      "max": 0.08231869400015057,
+      "MBps": 280.3978401304299
+     },
+     "peak_rss_MB": 300.43359375,
+     "rss": {
+      "source_loaded_MB": 245.8203125,
+      "save_peak_MB": 300.44140625,
+      "load_peak_MB": 266.77734375
+     }
+    },
+    "wp2-8": {
+     "method": "wp2-8",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt",
+     "raw_bytes": 23081984,
+     "bytes": 5416051,
+     "ratio": 0.23464408432134776,
+     "encode": {
+      "s": [
+       0.0686
+      ],
+      "min": 0.06858571199973085,
+      "median": 0.06858571199973085,
+      "max": 0.06858571199973085,
+      "MBps": 336.5421649350317
+     },
+     "decode": {
+      "s": [
+       0.0351
+      ],
+      "min": 0.03509766000024683,
+      "median": 0.03509766000024683,
+      "max": 0.03509766000024683,
+      "MBps": 657.6502251100976
+     },
+     "peak_rss_MB": 294.9765625,
+     "rss": {
+      "source_loaded_MB": 245.7421875,
+      "save_peak_MB": 294.9375,
+      "load_peak_MB": 259.55859375
+     }
+    },
+    "wp2-4": {
+     "method": "wp2-4",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt",
+     "raw_bytes": 23081984,
+     "bytes": 2665300,
+     "ratio": 0.11547100977108381,
+     "encode": {
+      "s": [
+       0.0699
+      ],
+      "min": 0.06993257900012395,
+      "median": 0.06993257900012395,
+      "max": 0.06993257900012395,
+      "MBps": 330.06052872666237
+     },
+     "decode": {
+      "s": [
+       0.0394
+      ],
+      "min": 0.039432714999747986,
+      "median": 0.039432714999747986,
+      "max": 0.039432714999747986,
+      "MBps": 585.3511227960721
+     },
+     "peak_rss_MB": 288.4296875,
+     "rss": {
+      "source_loaded_MB": 245.7421875,
+      "save_peak_MB": 288.40625,
+      "load_peak_MB": 261.52734375
+     }
+    },
+    "wp3-32-zstd": {
+     "method": "wp3-32-zstd",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt",
+     "raw_bytes": 23081984,
+     "bytes": 19500672,
+     "ratio": 0.8448438401135708,
+     "encode": {
+      "s": [
+       0.1007,
+       0.0801,
+       0.094
+      ],
+      "min": 0.08010841700024685,
+      "median": 0.0940406400000029,
+      "max": 0.1006981719997384,
+      "MBps": 245.4469046573831
+     },
+     "decode": {
+      "s": [
+       0.096,
+       0.0941,
+       0.0768
+      ],
+      "min": 0.07679370500000005,
+      "median": 0.09413494399996125,
+      "max": 0.09601558800022758,
+      "MBps": 245.20101695720456
+     },
+     "exact": true,
+     "peak_rss_MB": 276.78515625,
+     "rss": {
+      "source_loaded_MB": 245.75,
+      "save_peak_MB": 260.21875,
+      "load_peak_MB": 254.015625
+     }
+    },
+    "wp3-32-huff": {
+     "method": "wp3-32-huff",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt",
+     "raw_bytes": 23081984,
+     "bytes": 19240733,
+     "ratio": 0.8335822865140189,
+     "encode": {
+      "s": [
+       0.2462,
+       0.2953,
+       0.2505
+      ],
+      "min": 0.24619856799972695,
+      "median": 0.2504718939999293,
+      "max": 0.29528520700023364,
+      "MBps": 92.15398834332491
+     },
+     "decode": {
+      "s": [
+       0.3403,
+       0.2912,
+       0.3107
+      ],
+      "min": 0.2911983600001804,
+      "median": 0.3107193119999465,
+      "max": 0.34029922400031865,
+      "MBps": 74.28564337193168
+     },
+     "exact": true,
+     "peak_rss_MB": 278.97265625,
+     "rss": {
+      "source_loaded_MB": 245.75390625,
+      "save_peak_MB": 277.3828125,
+      "load_peak_MB": 254.95703125
+     }
+    },
+    "wp3-16-zstd": {
+     "method": "wp3-16-zstd",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt",
+     "raw_bytes": 23081984,
+     "bytes": 7954396,
+     "ratio": 0.34461491698460583,
+     "encode": {
+      "s": [
+       0.0956
+      ],
+      "min": 0.09562896199986426,
+      "median": 0.09562896199986426,
+      "max": 0.09562896199986426,
+      "MBps": 241.37022422174533
+     },
+     "decode": {
+      "s": [
+       0.0618
+      ],
+      "min": 0.06180684399987513,
+      "median": 0.06180684399987513,
+      "max": 0.06180684399987513,
+      "MBps": 373.453528868852
+     },
+     "peak_rss_MB": 275.52734375,
+     "rss": {
+      "source_loaded_MB": 245.75,
+      "save_peak_MB": 266.171875,
+      "load_peak_MB": 252.3125
+     }
+    },
+    "wp3-16-huff": {
+     "method": "wp3-16-huff",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt",
+     "raw_bytes": 23081984,
+     "bytes": 7694658,
+     "ratio": 0.33336207147531166,
+     "encode": {
+      "s": [
+       0.2337
+      ],
+      "min": 0.23374148299990338,
+      "median": 0.23374148299990338,
+      "max": 0.23374148299990338,
+      "MBps": 98.7500537078801
+     },
+     "decode": {
+      "s": [
+       0.359
+      ],
+      "min": 0.35902007499998945,
+      "median": 0.35902007499998945,
+      "max": 0.35902007499998945,
+      "MBps": 64.29162491819066
+     },
+     "peak_rss_MB": 287.1015625,
+     "rss": {
+      "source_loaded_MB": 245.7578125,
+      "save_peak_MB": 287.09765625,
+      "load_peak_MB": 252.546875
+     }
+    },
+    "wp3-8-zstd": {
+     "method": "wp3-8-zstd",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt",
+     "raw_bytes": 23081984,
+     "bytes": 5431962,
+     "ratio": 0.2353334098143383,
+     "encode": {
+      "s": [
+       0.0559
+      ],
+      "min": 0.05591757799993502,
+      "median": 0.05591757799993502,
+      "max": 0.05591757799993502,
+      "MBps": 412.7858327488151
+     },
+     "decode": {
+      "s": [
+       0.037
+      ],
+      "min": 0.037038820999896416,
+      "median": 0.037038820999896416,
+      "max": 0.037038820999896416,
+      "MBps": 623.1835511196361
+     },
+     "peak_rss_MB": 278.171875,
+     "rss": {
+      "source_loaded_MB": 245.81640625,
+      "save_peak_MB": 260.31640625,
+      "load_peak_MB": 250.0703125
+     }
+    },
+    "fz-zstd": {
+     "method": "fz-zstd",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt",
+     "raw_bytes": 23081984,
+     "bytes": 19499419,
+     "ratio": 0.8447895553519142,
+     "encode": {
+      "s": [
+       0.0904,
+       0.0849,
+       0.0868
+      ],
+      "min": 0.08491052799990939,
+      "median": 0.08677768500001548,
+      "max": 0.0904217620000054,
+      "MBps": 265.98985672406315
+     },
+     "decode": {
+      "s": [
+       0.0615,
+       0.0591,
+       0.0591
+      ],
+      "min": 0.059076550000099814,
+      "median": 0.059133304999704706,
+      "max": 0.061500435000198195,
+      "MBps": 390.3381351696014
+     },
+     "exact": true,
+     "planes": {
+      "zstd": [
+       5770752,
+       2169825
+      ],
+      "raw": [
+       17311232,
+       17311232
+      ]
+     },
+     "parts": {
+      "by_key": {
+       "(root)": [
+        23081984,
+        19481057
+       ]
+      },
+      "by_dtype": {
+       "float32": [
+        23081984,
+        19481057
+       ]
+      }
+     },
+     "peak_rss_MB": 275.97265625,
+     "rss": {
+      "source_loaded_MB": 245.76953125,
+      "save_peak_MB": 260.38671875,
+      "load_peak_MB": 252.3984375
+     }
+    },
+    "fz-huff": {
+     "method": "fz-huff",
+     "src": "/tmp/claude-0/-home-user-AboxRebuildcode/27e46d45-6483-5f05-a173-7a74a0f00ad2/scratchpad/fz/zoomgpt_s8.pt",
+     "raw_bytes": 23081984,
+     "bytes": 19239480,
+     "ratio": 0.8335280017523624,
+     "encode": {
+      "s": [
+       0.2539,
+       0.2606,
+       0.3737
+      ],
+      "min": 0.25393877699980294,
+      "median": 0.26063557899988155,
+      "max": 0.3736766050001279,
+      "MBps": 88.56037264202709
+     },
+     "decode": {
+      "s": [
+       0.2699,
+       0.2684,
+       0.2678
+      ],
+      "min": 0.2678090419999535,
+      "median": 0.26844368199999735,
+      "max": 0.2699334390003969,
+      "MBps": 85.98445613631625
+     },
+     "exact": true,
+     "planes": {
+      "huff": [
+       5767168,
+       1908359
+      ],
+      "raw": [
+       17311232,
+       17311232
+      ],
+      "zstd": [
+       3584,
+       1540
+      ]
+     },
+     "parts": {
+      "by_key": {
+       "(root)": [
+        23081984,
+        19221131
+       ]
+      },
+      "by_dtype": {
+       "float32": [
+        23081984,
+        19221131
+       ]
+      }
+     },
+     "peak_rss_MB": 278.265625,
+     "rss": {
+      "source_loaded_MB": 245.828125,
+      "save_peak_MB": 278.8203125,
+      "load_peak_MB": 253.078125
+     }
+    }
+   }
+  },
+  "smollm2": {
+   "path": "/root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors",
+   "file_bytes": 269060552,
+   "methods": {
+    "source": {
+     "method": "source",
+     "src": "/root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors",
+     "raw_bytes": 269030016,
+     "peak_rss_MB": 278.15234375,
+     "rss": {
+      "source_loaded_MB": null,
+      "save_peak_MB": null,
+      "load_peak_MB": 278.18359375
+     }
+    },
+    "entropy": {
+     "method": "entropy",
+     "src": "/root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors",
+     "raw_bytes": 269030016,
+     "values": 134515008,
+     "exp_entropy_bits": 2.660172099243862,
+     "bound_bytes": 179244141.90139562,
+     "peak_rss_MB": 602.45703125
+    },
+    "zstd-1": {
+     "method": "zstd-1",
+     "src": "/root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors",
+     "input_bytes": 269060552,
+     "bytes": 210456765,
+     "ratio": 0.7821910846299015,
+     "encode": {
+      "s": [
+       0.3838,
+       0.4031,
+       0.3863
+      ],
+      "min": 0.3838107290002881,
+      "median": 0.38629732999970656,
+      "max": 0.40309026200020526,
+      "MBps": 696.5115497956053
+     },
+     "decode": {
+      "s": [
+       0.4131,
+       0.4143,
+       0.4203
+      ],
+      "min": 0.41311268400022527,
+      "median": 0.4142522040001495,
+      "max": 0.42027247399983025,
+      "MBps": 649.5090415980089
+     },
+     "peak_rss_MB": 225.25390625
+    },
+    "zstd-3": {
+     "method": "zstd-3",
+     "src": "/root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors",
+     "input_bytes": 269060552,
+     "bytes": 210463216,
+     "ratio": 0.7822150606455308,
+     "encode": {
+      "s": [
+       0.662,
+       0.6163,
+       0.8505
+      ],
+      "min": 0.616343845999836,
+      "median": 0.6620036630001778,
+      "max": 0.850471206000293,
+      "MBps": 406.4336302621452
+     },
+     "decode": {
+      "s": [
+       0.4102,
+       0.4323,
+       0.444
+      ],
+      "min": 0.41018741400012004,
+      "median": 0.4322860889997173,
+      "max": 0.4440467589997752,
+      "MBps": 622.413163057338
+     },
+     "peak_rss_MB": 227.60546875
+    },
+    "zstd-9": {
+     "method": "zstd-9",
+     "src": "/root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors",
+     "input_bytes": 269060552,
+     "bytes": 208478443,
+     "ratio": 0.7748383828484824,
+     "encode": {
+      "s": [
+       6.7838
+      ],
+      "min": 6.783824613999968,
+      "median": 6.783824613999968,
+      "max": 6.783824613999968,
+      "MBps": 39.66207372825238
+     },
+     "decode": {
+      "s": [
+       0.5659
+      ],
+      "min": 0.5659288560000277,
+      "median": 0.5659288560000277,
+      "max": 0.5659288560000277,
+      "MBps": 475.43175992423124
+     },
+     "peak_rss_MB": 238.8359375
+    },
+    "zstd-19": {
+     "method": "zstd-19",
+     "src": "/root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors",
+     "prefix_bytes": 67108864,
+     "input_bytes": 67108864,
+     "bytes": 51940892,
+     "ratio": 0.7739796042442322,
+     "encode": {
+      "s": [
+       35.6238
+      ],
+      "min": 35.623768658000245,
+      "median": 35.623768658000245,
+      "max": 35.623768658000245,
+      "MBps": 1.8838226983862068
+     },
+     "peak_rss_MB": 417.23046875
+    },
+    "wp2-32": {
+     "method": "wp2-32",
+     "src": "/root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors",
+     "raw_bytes": 269030016,
+     "bytes": 188104491,
+     "ratio": 0.6991951819978333,
+     "encode": {
+      "s": [
+       8.4395,
+       8.4425,
+       8.5187
+      ],
+      "min": 8.439544435999778,
+      "median": 8.442497008999908,
+      "max": 8.518676791000416,
+      "MBps": 31.86616657526884
+     },
+     "decode": {
+      "s": [
+       1.4165,
+       1.3229,
+       1.26
+      ],
+      "min": 1.2599575300000652,
+      "median": 1.3229155349999928,
+      "max": 1.4165428920000522,
+      "MBps": 203.36144589911515
+     },
+     "exact": true,
+     "peak_rss_MB": 1378.6875,
+     "rss": {
+      "source_loaded_MB": 278.30859375,
+      "save_peak_MB": 1272.6015625,
+      "load_peak_MB": 917.46484375
+     }
+    },
+    "wp2-16": {
+     "method": "wp2-16",
+     "src": "/root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors",
+     "raw_bytes": 269030016,
+     "bytes": 188104491,
+     "ratio": 0.6991951819978333,
+     "encode": {
+      "s": [
+       8.6095
+      ],
+      "min": 8.609533920999638,
+      "median": 8.609533920999638,
+      "max": 8.609533920999638,
+      "MBps": 31.24791869903724
+     },
+     "decode": {
+      "s": [
+       1.3636
+      ],
+      "min": 1.3636457399998108,
+      "median": 1.3636457399998108,
+      "max": 1.3636457399998108,
+      "MBps": 197.28732185240233
+     },
+     "exact": true,
+     "peak_rss_MB": 1272.4921875,
+     "rss": {
+      "source_loaded_MB": 278.25390625,
+      "save_peak_MB": 1272.484375,
+      "load_peak_MB": 917.45703125
+     }
+    },
+    "wp2-8": {
+     "method": "wp2-8",
+     "src": "/root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors",
+     "raw_bytes": 269030016,
+     "bytes": 122992594,
+     "ratio": 0.45717052628060656,
+     "encode": {
+      "s": [
+       1.4188
+      ],
+      "min": 1.418753383999956,
+      "median": 1.418753383999956,
+      "max": 1.418753383999956,
+      "MBps": 189.62422858968725
+     },
+     "decode": {
+      "s": [
+       0.9617
+      ],
+      "min": 0.9616678649999812,
+      "median": 0.9616678649999812,
+      "max": 0.9616678649999812,
+      "MBps": 279.75356751679044
+     },
+     "peak_rss_MB": 1024.86328125,
+     "rss": {
+      "source_loaded_MB": 278.359375,
+      "save_peak_MB": 979.2265625,
+      "load_peak_MB": 759.27734375
+     }
+    },
+    "wp2-4": {
+     "method": "wp2-4",
+     "src": "/root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors",
+     "raw_bytes": 269030016,
+     "bytes": 60343430,
+     "ratio": 0.2242999903772819,
+     "encode": {
+      "s": [
+       1.6176
+      ],
+      "min": 1.6176445670002977,
+      "median": 1.6176445670002977,
+      "max": 1.6176445670002977,
+      "MBps": 166.30972061982666
+     },
+     "decode": {
+      "s": [
+       0.8788
+      ],
+      "min": 0.8787645509996764,
+      "median": 0.8787645509996764,
+      "max": 0.8787645509996764,
+      "MBps": 306.1457311790209
+     },
+     "peak_rss_MB": 888.3125,
+     "rss": {
+      "source_loaded_MB": 278.27734375,
+      "save_peak_MB": 763.30859375,
+      "load_peak_MB": 627.046875
+     }
+    },
+    "wp3-32-zstd": {
+     "method": "wp3-32-zstd",
+     "src": "/root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors",
+     "raw_bytes": 269030016,
+     "bytes": 183846124,
+     "ratio": 0.6833665876152645,
+     "encode": {
+      "s": [
+       1.1314,
+       1.1703,
+       1.1507
+      ],
+      "min": 1.131363427999986,
+      "median": 1.150744001000021,
+      "max": 1.1703262450000693,
+      "MBps": 233.7878935420973
+     },
+     "decode": {
+      "s": [
+       0.7584,
+       0.7465,
+       0.7032
+      ],
+      "min": 0.7032061419999991,
+      "median": 0.7464943120003227,
+      "max": 0.7584453089998533,
+      "MBps": 360.39124702651947
+     },
+     "exact": true,
+     "peak_rss_MB": 778.37890625,
+     "rss": {
+      "source_loaded_MB": 278.2890625,
+      "save_peak_MB": 512.49609375,
+      "load_peak_MB": 491.9765625
+     }
+    },
+    "wp3-32-huff": {
+     "method": "wp3-32-huff",
+     "src": "/root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors",
+     "raw_bytes": 269030016,
+     "bytes": 179556830,
+     "ratio": 0.6674230357998417,
+     "encode": {
+      "s": [
+       2.9722,
+       2.9754,
+       2.9905
+      ],
+      "min": 2.9721694750001006,
+      "median": 2.9754263390000233,
+      "max": 2.990511435999906,
+      "MBps": 90.41730002646115
+     },
+     "decode": {
+      "s": [
+       4.9189,
+       4.8118,
+       4.6056
+      ],
+      "min": 4.605609297999763,
+      "median": 4.811787238000306,
+      "max": 4.918854041000031,
+      "MBps": 55.91062170733137
+     },
+     "exact": true,
+     "peak_rss_MB": 780.6015625,
+     "rss": {
+      "source_loaded_MB": 278.296875,
+      "save_peak_MB": 526.453125,
+      "load_peak_MB": 493.078125
+     }
+    },
+    "wp3-16-zstd": {
+     "method": "wp3-16-zstd",
+     "src": "/root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors",
+     "raw_bytes": 269030016,
+     "bytes": 183846124,
+     "ratio": 0.6833665876152645,
+     "encode": {
+      "s": [
+       1.1239
+      ],
+      "min": 1.1239023130001442,
+      "median": 1.1239023130001442,
+      "max": 1.1239023130001442,
+      "MBps": 239.37135184093663
+     },
+     "decode": {
+      "s": [
+       0.7444
+      ],
+      "min": 0.7443542560004062,
+      "median": 0.7443542560004062,
+      "max": 0.7443542560004062,
+      "MBps": 361.4273900246944
+     },
+     "exact": true,
+     "peak_rss_MB": 778.09375,
+     "rss": {
+      "source_loaded_MB": 278.28125,
+      "save_peak_MB": 512.7421875,
+      "load_peak_MB": 491.83203125
+     }
+    },
+    "wp3-16-huff": {
+     "method": "wp3-16-huff",
+     "src": "/root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors",
+     "raw_bytes": 269030016,
+     "bytes": 179556830,
+     "ratio": 0.6674230357998417,
+     "encode": {
+      "s": [
+       2.7886
+      ],
+      "min": 2.788595486000304,
+      "median": 2.788595486000304,
+      "max": 2.788595486000304,
+      "MBps": 96.47509556356309
+     },
+     "decode": {
+      "s": [
+       4.9186
+      ],
+      "min": 4.918622048000088,
+      "median": 4.918622048000088,
+      "max": 4.918622048000088,
+      "MBps": 54.69621641479601
+     },
+     "exact": true,
+     "peak_rss_MB": 781.05078125,
+     "rss": {
+      "source_loaded_MB": 278.33203125,
+      "save_peak_MB": 526.56640625,
+      "load_peak_MB": 493.41015625
+     }
+    },
+    "wp3-8-zstd": {
+     "method": "wp3-8-zstd",
+     "src": "/root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors",
+     "raw_bytes": 269030016,
+     "bytes": 123037528,
+     "ratio": 0.4573375485358481,
+     "encode": {
+      "s": [
+       0.9369
+      ],
+      "min": 0.9369048679996013,
+      "median": 0.9369048679996013,
+      "max": 0.9369048679996013,
+      "MBps": 287.1476338621335
+     },
+     "decode": {
+      "s": [
+       0.5578
+      ],
+      "min": 0.5577884330000416,
+      "median": 0.5577884330000416,
+      "max": 0.5577884330000416,
+      "MBps": 482.3155162129007
+     },
+     "peak_rss_MB": 806.0703125,
+     "rss": {
+      "source_loaded_MB": 278.37109375,
+      "save_peak_MB": 628.95703125,
+      "load_peak_MB": 515.453125
+     }
+    },
+    "fz-zstd": {
+     "method": "fz-zstd",
+     "src": "/root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors",
+     "raw_bytes": 269030016,
+     "bytes": 183830086,
+     "ratio": 0.6833069734493864,
+     "encode": {
+      "s": [
+       1.1685,
+       1.1149,
+       1.1663
+      ],
+      "min": 1.1148552700001346,
+      "median": 1.1663200800003324,
+      "max": 1.1685284609998234,
+      "MBps": 230.66568141390766
+     },
+     "decode": {
+      "s": [
+       0.6222,
+       0.5088,
+       0.5042
+      ],
+      "min": 0.5041661390000627,
+      "median": 0.5087865979999151,
+      "max": 0.6221710989998428,
+      "MBps": 528.7678902266307
+     },
+     "exact": true,
+     "planes": {
+      "zstd": [
+       138743872,
+       53452257
+      ],
+      "raw": [
+       130286144,
+       130286144
+      ]
+     },
+     "parts": {
+      "by_key": {
+       "(root)": [
+        269030016,
+        183738401
+       ]
+      },
+      "by_dtype": {
+       "bfloat16": [
+        269030016,
+        183738401
+       ]
+      }
+     },
+     "peak_rss_MB": 776.39453125,
+     "rss": {
+      "source_loaded_MB": 278.33203125,
+      "save_peak_MB": 489.9765625,
+      "load_peak_MB": 489.61328125
+     }
+    },
+    "fz-huff": {
+     "method": "fz-huff",
+     "src": "/root/.cache/huggingface/hub/models--HuggingFaceTB--SmolLM2-135M/snapshots/93efa2f097d58c2a74874c7e644dbc9b0cee75a2/model.safetensors",
+     "raw_bytes": 269030016,
+     "bytes": 179540792,
+     "ratio": 0.6673634216339637,
+     "encode": {
+      "s": [
+       2.9896,
+       2.8961,
+       2.9781
+      ],
+      "min": 2.8961310809995666,
+      "median": 2.978062155999851,
+      "max": 2.989561791000142,
+      "MBps": 90.33727367240803
+     },
+     "decode": {
+      "s": [
+       4.5039,
+       4.6854,
+       4.6413
+      ],
+      "min": 4.503869637000207,
+      "median": 4.641298668999752,
+      "max": 4.685367098999905,
+      "MBps": 57.96438350259815
+     },
+     "exact": true,
+     "planes": {
+      "huff": [
+       134479872,
+       44933657
+      ],
+      "zstd": [
+       4264000,
+       4229320
+      ],
+      "raw": [
+       130286144,
+       130286144
+      ]
+     },
+     "parts": {
+      "by_key": {
+       "(root)": [
+        269030016,
+        179449121
+       ]
+      },
+      "by_dtype": {
+       "bfloat16": [
+        269030016,
+        179449121
+       ]
+      }
+     },
+     "peak_rss_MB": 778.62890625,
+     "rss": {
+      "source_loaded_MB": 278.265625,
+      "save_peak_MB": 525.86328125,
+      "load_peak_MB": 490.70703125
+     }
+    }
+   }
+  },
+  "gpt2": {
+   "path": "/root/.cache/huggingface/hub/models--gpt2/snapshots/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors",
+   "file_bytes": 548105171,
+   "methods": {
+    "source": {
+     "method": "source",
+     "src": "/root/.cache/huggingface/hub/models--gpt2/snapshots/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors",
+     "raw_bytes": 548090880,
+     "peak_rss_MB": 229.5625,
+     "rss": {
+      "source_loaded_MB": null,
+      "save_peak_MB": null,
+      "load_peak_MB": 229.53515625
+     }
+    },
+    "entropy": {
+     "method": "entropy",
+     "src": "/root/.cache/huggingface/hub/models--gpt2/snapshots/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors",
+     "raw_bytes": 548090880,
+     "values": 137022720,
+     "exp_entropy_bits": 2.9527988710888606,
+     "bound_bytes": 461643226.6161906,
+     "peak_rss_MB": 1089.75390625
+    },
+    "zstd-1": {
+     "method": "zstd-1",
+     "src": "/root/.cache/huggingface/hub/models--gpt2/snapshots/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors",
+     "input_bytes": 548105171,
+     "bytes": 461899499,
+     "ratio": 0.8427205642984164,
+     "encode": {
+      "s": [
+       0.7702,
+       0.8131,
+       0.794
+      ],
+      "min": 0.7702378730000419,
+      "median": 0.7939737550000245,
+      "max": 0.8131258789999265,
+      "MBps": 690.3315979254038
+     },
+     "decode": {
+      "s": [
+       0.6315,
+       0.618,
+       0.6142
+      ],
+      "min": 0.6141630040001473,
+      "median": 0.6179552409998905,
+      "max": 0.6314842030001273,
+      "MBps": 886.9658101986986
+     },
+     "peak_rss_MB": 225.32421875
+    },
+    "zstd-3": {
+     "method": "zstd-3",
+     "src": "/root/.cache/huggingface/hub/models--gpt2/snapshots/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors",
+     "input_bytes": 548105171,
+     "bytes": 461923127,
+     "ratio": 0.8427636728134426,
+     "encode": {
+      "s": [
+       1.0383,
+       0.9527,
+       0.9406
+      ],
+      "min": 0.9406214750001709,
+      "median": 0.9527112169998873,
+      "max": 1.038293190999866,
+      "MBps": 575.3109244646008
+     },
+     "decode": {
+      "s": [
+       0.6165,
+       0.6253,
+       0.645
+      ],
+      "min": 0.6165303130001121,
+      "median": 0.625348903000031,
+      "max": 0.6449641789999987,
+      "MBps": 876.4789837649605
+     },
+     "peak_rss_MB": 227.484375
+    },
+    "zstd-9": {
+     "method": "zstd-9",
+     "src": "/root/.cache/huggingface/hub/models--gpt2/snapshots/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors",
+     "input_bytes": 548105171,
+     "bytes": 461876507,
+     "ratio": 0.8426786161446377,
+     "encode": {
+      "s": [
+       1.1763
+      ],
+      "min": 1.1762751549999848,
+      "median": 1.1762751549999848,
+      "max": 1.1762751549999848,
+      "MBps": 465.9668009395362
+     },
+     "decode": {
+      "s": [
+       0.617
+      ],
+      "min": 0.6170293870000023,
+      "median": 0.6170293870000023,
+      "max": 0.6170293870000023,
+      "MBps": 888.2967044161187
+     },
+     "peak_rss_MB": 238.77734375
+    },
+    "zstd-19": {
+     "method": "zstd-19",
+     "src": "/root/.cache/huggingface/hub/models--gpt2/snapshots/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors",
+     "prefix_bytes": 67108864,
+     "input_bytes": 67108864,
+     "bytes": 54553766,
+     "ratio": 0.8129144608974457,
+     "encode": {
+      "s": [
+       12.7941
+      ],
+      "min": 12.794088716999795,
+      "median": 12.794088716999795,
+      "max": 12.794088716999795,
+      "MBps": 5.245302380218056
+     },
+     "peak_rss_MB": 419.72265625
+    },
+    "wp2-32": {
+     "skipped": "not run: WeightPack v2 holds ~4 copies of the payload while saving (1635 MB peak RSS measured for the 270 MB SmolLM2 file), which for gpt2's 548 MB would exceed this machine's ~2 GB per-process limit"
+    },
+    "wp2-16": {
+     "method": "wp2-16",
+     "src": "/root/.cache/huggingface/hub/models--gpt2/snapshots/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors",
+     "raw_bytes": 548090880,
+     "bytes": 174361792,
+     "ratio": 0.31812569477528985,
+     "encode": {
+      "s": [
+       8.2032
+      ],
+      "min": 8.20323069699998,
+      "median": 8.20323069699998,
+      "max": 8.20323069699998,
+      "MBps": 66.81402733199292
+     },
+     "decode": {
+      "s": [
+       1.5075
+      ],
+      "min": 1.507470060000287,
+      "median": 1.507470060000287,
+      "max": 1.507470060000287,
+      "MBps": 363.5832608177277
+     },
+     "peak_rss_MB": 1724.234375,
+     "rss": {
+      "source_loaded_MB": 229.83984375,
+      "save_peak_MB": 1536.9609375,
+      "load_peak_MB": 1183.89453125
+     }
+    },
+    "wp2-8": {
+     "method": "wp2-8",
+     "src": "/root/.cache/huggingface/hub/models--gpt2/snapshots/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors",
+     "raw_bytes": 548090880,
+     "bytes": 115258042,
+     "ratio": 0.21029001978649964,
+     "encode": {
+      "s": [
+       1.215
+      ],
+      "min": 1.2149638220002998,
+      "median": 1.2149638220002998,
+      "max": 1.2149638220002998,
+      "MBps": 451.117037458474
+     },
+     "decode": {
+      "s": [
+       0.9653
+      ],
+      "min": 0.9652842969999256,
+      "median": 0.9652842969999256,
+      "max": 0.9652842969999256,
+      "MBps": 567.8025444974604
+     },
+     "peak_rss_MB": 1527.51171875,
+     "rss": {
+      "source_loaded_MB": 229.87109375,
+      "save_peak_MB": 1245.6484375,
+      "load_peak_MB": 994.30859375
+     }
+    },
+    "wp2-4": {
+     "method": "wp2-4",
+     "src": "/root/.cache/huggingface/hub/models--gpt2/snapshots/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors",
+     "raw_bytes": 548090880,
+     "bytes": 56911211,
+     "ratio": 0.1038353548229082,
+     "encode": {
+      "s": [
+       1.3556
+      ],
+      "min": 1.355593970999962,
+      "median": 1.355593970999962,
+      "max": 1.355593970999962,
+      "MBps": 404.3178796344878
+     },
+     "decode": {
+      "s": [
+       0.9904
+      ],
+      "min": 0.9903647390001424,
+      "median": 0.9903647390001424,
+      "max": 0.9903647390001424,
+      "MBps": 553.4232575296899
+     },
+     "peak_rss_MB": 1453.99609375,
+     "rss": {
+      "source_loaded_MB": 229.78125,
+      "save_peak_MB": 1016.25,
+      "load_peak_MB": 907.75
+     }
+    },
+    "wp3-32-zstd": {
+     "method": "wp3-32-zstd",
+     "src": "/root/.cache/huggingface/hub/models--gpt2/snapshots/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors",
+     "raw_bytes": 548090880,
+     "bytes": 418820223,
+     "ratio": 0.7641437547729311,
+     "encode": {
+      "s": [
+       1.8408,
+       1.7754,
+       2.0802
+      ],
+      "min": 1.7754177780002465,
+      "median": 1.8408297360001598,
+      "max": 2.0801920650001193,
+      "MBps": 297.7412138022701
+     },
+     "decode": {
+      "s": [
+       2.2685,
+       2.2599,
+       2.3433
+      ],
+      "min": 2.2598704420001923,
+      "median": 2.2685328180000397,
+      "max": 2.3433097870001802,
+      "MBps": 241.60588537714088
+     },
+     "exact": true,
+     "peak_rss_MB": 1345.59765625,
+     "rss": {
+      "source_loaded_MB": 229.7890625,
+      "save_peak_MB": 781.77734375,
+      "load_peak_MB": 820.2890625
+     }
+    },
+    "wp3-32-huff": {
+     "method": "wp3-32-huff",
+     "src": "/root/.cache/huggingface/hub/models--gpt2/snapshots/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors",
+     "raw_bytes": 548090880,
+     "bytes": 414809734,
+     "ratio": 0.7568265576686845,
+     "encode": {
+      "s": [
+       4.197,
+       4.0336,
+       4.1587
+      ],
+      "min": 4.033578036999643,
+      "median": 4.158743360000244,
+      "max": 4.197038622000036,
+      "MBps": 131.79242683539093
+     },
+     "decode": {
+      "s": [
+       5.5183,
+       5.2355,
+       5.4032
+      ],
+      "min": 5.235511368000061,
+      "median": 5.403247946000192,
+      "max": 5.518339517000186,
+      "MBps": 101.4372994683188
+     },
+     "exact": true,
+     "peak_rss_MB": 1347.99609375,
+     "rss": {
+      "source_loaded_MB": 229.7890625,
+      "save_peak_MB": 801.9140625,
+      "load_peak_MB": 821.69921875
+     }
+    },
+    "wp3-16-zstd": {
+     "method": "wp3-16-zstd",
+     "src": "/root/.cache/huggingface/hub/models--gpt2/snapshots/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors",
+     "raw_bytes": 548090880,
+     "bytes": 169914842,
+     "ratio": 0.31001216805504955,
+     "encode": {
+      "s": [
+       1.4841
+      ],
+      "min": 1.4840685560002385,
+      "median": 1.4840685560002385,
+      "max": 1.4840685560002385,
+      "MBps": 369.31641586503093
+     },
+     "decode": {
+      "s": [
+       1.0854
+      ],
+      "min": 1.0854123200001595,
+      "median": 1.0854123200001595,
+      "max": 1.0854123200001595,
+      "MBps": 504.9609903081987
+     },
+     "peak_rss_MB": 1343.2421875,
+     "rss": {
+      "source_loaded_MB": 229.77734375,
+      "save_peak_MB": 1046.8046875,
+      "load_peak_MB": 812.0234375
+     }
+    },
+    "wp3-16-huff": {
+     "method": "wp3-16-huff",
+     "src": "/root/.cache/huggingface/hub/models--gpt2/snapshots/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors",
+     "raw_bytes": 548090880,
+     "bytes": 165903957,
+     "ratio": 0.30269424844288595,
+     "encode": {
+      "s": [
+       3.0216
+      ],
+      "min": 3.021586536999621,
+      "median": 3.021586536999621,
+      "max": 3.021586536999621,
+      "MBps": 181.39175340125922
+     },
+     "decode": {
+      "s": [
+       3.6903
+      ],
+      "min": 3.690347578000001,
+      "median": 3.690347578000001,
+      "max": 3.690347578000001,
+      "MBps": 148.52012403044165
+     },
+     "peak_rss_MB": 1351.3984375,
+     "rss": {
+      "source_loaded_MB": 229.87109375,
+      "save_peak_MB": 1106.671875,
+      "load_peak_MB": 813.87109375
+     }
+    },
+    "wp3-8-zstd": {
+     "method": "wp3-8-zstd",
+     "src": "/root/.cache/huggingface/hub/models--gpt2/snapshots/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors",
+     "raw_bytes": 548090880,
+     "bytes": 115226267,
+     "ratio": 0.21023204582422536,
+     "encode": {
+      "s": [
+       0.882
+      ],
+      "min": 0.8819668910000473,
+      "median": 0.8819668910000473,
+      "max": 0.8819668910000473,
+      "MBps": 621.4415593067547
+     },
+     "decode": {
+      "s": [
+       0.5737
+      ],
+      "min": 0.5736589879998064,
+      "median": 0.5736589879998064,
+      "max": 0.5736589879998064,
+      "MBps": 955.4297787803247
+     },
+     "peak_rss_MB": 1295.30859375,
+     "rss": {
+      "source_loaded_MB": 229.80078125,
+      "save_peak_MB": 898.125,
+      "load_peak_MB": 762.9453125
+     }
+    },
+    "fz-zstd": {
+     "method": "fz-zstd",
+     "src": "/root/.cache/huggingface/hub/models--gpt2/snapshots/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors",
+     "raw_bytes": 548090880,
+     "bytes": 418807981,
+     "ratio": 0.7641214190610142,
+     "encode": {
+      "s": [
+       2.0384,
+       1.8379,
+       2.0717
+      ],
+      "min": 1.8378876310002852,
+      "median": 2.038358331999916,
+      "max": 2.0717208329997447,
+      "MBps": 268.88838502808574
+     },
+     "decode": {
+      "s": [
+       2.0314,
+       1.8991,
+       1.9467
+      ],
+      "min": 1.8991343490001782,
+      "median": 1.9467465289999382,
+      "max": 2.031448027999886,
+      "MBps": 281.54198393848395
+     },
+     "exact": true,
+     "planes": {
+      "zstd": [
+       174827520,
+       45472404
+      ],
+      "raw": [
+       373263360,
+       373263360
+      ]
+     },
+     "parts": {
+      "by_key": {
+       "(root)": [
+        548090880,
+        418735764
+       ]
+      },
+      "by_dtype": {
+       "float32": [
+        548090880,
+        418735764
+       ]
+      }
+     },
+     "peak_rss_MB": 1314.48046875,
+     "rss": {
+      "source_loaded_MB": 229.8359375,
+      "save_peak_MB": 781.390625,
+      "load_peak_MB": 787.5625
+     }
+    },
+    "fz-huff": {
+     "method": "fz-huff",
+     "src": "/root/.cache/huggingface/hub/models--gpt2/snapshots/607a30d783dfa663caf39e06633721c8d4cfcd7e/model.safetensors",
+     "raw_bytes": 548090880,
+     "bytes": 414797492,
+     "ratio": 0.7568042219567674,
+     "encode": {
+      "s": [
+       4.184,
+       4.1876,
+       4.3187
+      ],
+      "min": 4.183981286000289,
+      "median": 4.18755365800007,
+      "max": 4.3187396080002145,
+      "MBps": 130.88569717856757
+     },
+     "decode": {
+      "s": [
+       5.4611,
+       5.1008,
+       4.988
+      ],
+      "min": 4.9880068940001365,
+      "median": 5.100792239999919,
+      "max": 5.461133096999674,
+      "MBps": 107.45210826308988
+     },
+     "exact": true,
+     "planes": {
+      "zstd": [
+       51098880,
+       359042
+      ],
+      "raw": [
+       373263360,
+       373263360
+      ],
+      "huff": [
+       123728640,
+       41102875
+      ]
+     },
+     "parts": {
+      "by_key": {
+       "(root)": [
+        548090880,
+        414725277
+       ]
+      },
+      "by_dtype": {
+       "float32": [
+        548090880,
+        414725277
+       ]
+      }
+     },
+     "peak_rss_MB": 1319.09765625,
+     "rss": {
+      "source_loaded_MB": 229.86328125,
+      "save_peak_MB": 804.66796875,
+      "load_peak_MB": 791.703125
+     }
+    }
+   }
+  }
+ }
+}

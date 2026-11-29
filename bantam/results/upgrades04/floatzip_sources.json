@@ -1,0 +1,60 @@
+{
+ "versions": {
+  "python": "3.13.18",
+  "torch": "2.15.0+cpu",
+  "numpy": "2.5.3",
+  "zstandard": "0.25.0"
+ },
+ "conditions": "OMP_NUM_THREADS=1, one process at a time per source run; <scratch> is a temporary directory (files not kept)",
+ "sources": {
+  "zoomgpt weights + muon_s8_fp32w checkpoints (run A)": {
+   "command": "python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e13 --zoom 1 --threads 1 --optim muon --lr 1.6e-2 --state_bits 8 --ckpt_every 25 --ckpt <scratch>/run_a.ckpt --save <scratch>/zoomgpt_s8.pt --name floatzip_src_s8 --out <scratch>/runs",
+   "note": "the protocol model and budget with 8-bit Muon state; a watcher copied each checkpoint as it was written (18 snapshots, steps 25..450) for the delta measurement; the step-450 one is muon_s8_fp32w",
+   "final_val_loss": 2.7351692467927933,
+   "steps": 450,
+   "params": 5770496
+  },
+  "muon_s32_fp32w (run B)": {
+   "command": "python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e13 --zoom 1 --threads 1 --optim muon --lr 1.6e-2 --ckpt_every 150 --stop_step 150 --ckpt <scratch>/ck_muon32.ckpt --name floatzip_src_s32 --out <scratch>/runs"
+  },
+  "muon_s8_bf16w (run C)": {
+   "command": "python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e13 --zoom 1 --threads 1 --optim muon --lr 1.6e-2 --state_bits 8 --param_dtype bf16 --ckpt_every 60 --stop_step 60 --ckpt <scratch>/ck_bf16_s8.ckpt --name floatzip_src_bf16 --out <scratch>/runs"
+  },
+  "adamw_s32_fp32w (run D)": {
+   "command": "python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e13 --zoom 1 --threads 1 --optim adamw --lr 1e-3 --ckpt_every 60 --stop_step 60 --ckpt <scratch>/ck_adamw32.ckpt --name floatzip_src_adamw32 --out <scratch>/runs"
+  },
+  "SmolLM2-135M full fine-tune checkpoint (run F)": {
+   "command": "HF_HUB_OFFLINE=1 python3 -m bantamtrain finetune --model HuggingFaceTB/SmolLM2-135M --jsonl <scratch>/dolly400.jsonl --prompt_col instruction --response_col response --lora 0 --state_bits 8 --seq 128 --batch 2 --lr 2e-5 --max_steps 20 --save_every 10 --stop_step 10 --eval_every 0 --threads 1 --ckpt_codec floatzip --save_peft 0 --out <scratch>/ft",
+   "note": "<scratch>/dolly400.jsonl = the first 400 lines of databricks-dolly-15k.jsonl (HF cache); peak RSS of the run 1530 MB"
+  }
+ },
+ "resume_check": {
+  "what": "run A's step-225 torch checkpoint converted to floatzip (lowmem.save_checkpoint(ck, path, 'floatzip')), resumed to step 250 with --ckpt_codec floatzip, its step-250 checkpoint compared with run A's step-250 snapshot",
+  "command": "python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e13 --zoom 1 --threads 1 --optim muon --lr 1.6e-2 --state_bits 8 --name floatzip_resume_check --out <scratch>/runs --resume <scratch>/resume225.fzck --stop_step 250 --ckpt_every 25 --ckpt <scratch>/e250.fzck --ckpt_codec floatzip",
+  "bit_identical": {
+   "model": true,
+   "stream": true,
+   "rng": true,
+   "mix_rng": true
+  },
+  "optimizer_values_identical": true,
+  "optimizer_note": "per-parameter Muon state dicts list 'step' first after any resume (optim._unpack; also with a torch.save checkpoint), so only the key order differs",
+  "train_loss_step_250": [
+   3.169548749923706,
+   3.169548749923706
+  ],
+  "progress_equal": {
+   "flops": true,
+   "model_flops": true,
+   "opt_flops": true,
+   "model_flops_exact": true,
+   "tokens": true,
+   "step": true,
+   "next_eval": true
+  },
+  "bytes": {
+   "torch.save": 30085550,
+   "floatzip": 26210922
+  }
+ }
+}

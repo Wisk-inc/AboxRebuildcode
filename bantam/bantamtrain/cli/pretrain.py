@@ -40,7 +40,7 @@ from ..data.tokpack import TokPack  # noqa: E402
 from ..device import (PRECISIONS, DutyCycleLimiter, describe,  # noqa: E402
                       find_batch_size, maybe_compile, setup_runtime)
 from ..models import ZoomGPT  # noqa: E402
-from ..lowmem import QState, load_checkpoint, state_bytes  # noqa: E402
+from ..lowmem import CKPT_CODECS, QState, load_checkpoint, save_checkpoint, state_bytes  # noqa: E402
 from ..optim import build_optimizer  # noqa: E402
 from ..zoom import ZoomSchedule, lr_at  # noqa: E402
 from .recipes import NAMES as RECIPE_NAMES, apply_recipe  # noqa: E402
@@ -140,8 +140,8 @@ MODEL_FIELDS = ("d", "layers", "heads", "zoom", "gated", "out_mode", "rope_pos",
 RESUME_FIELDS = MODEL_FIELDS + ("seq", "seed", "budget", "batch_scale", "batch_scale_k", "optim",
                                 "state_bits", "param_dtype", "lr", "sched", "warmup", "decay_frac",
                                 "lr_restart", "mix_fine", "wd", "ns", "evals", "flops_mode")
-RESUME_IGNORE = ("resume", "stop_step", "ckpt_every", "ckpt", "threads", "allow_arg_change",
-                 "auto_batch", "batch", "accum",
+RESUME_IGNORE = ("resume", "stop_step", "ckpt_every", "ckpt", "ckpt_codec", "threads",
+                 "allow_arg_change", "auto_batch", "batch", "accum",
                  "recipe_applied")       # the values --recipe set are compared as options
 
 
@@ -233,8 +233,9 @@ def load_optimizer_state(opt, saved):
                     st[key] = old[key].to(device=v.device, dtype=old[key].dtype)
 
 
-def save_ckpt(path, model, opt, stream, progress, log, mix_rng, rt=None):
-    """Atomic resumable checkpoint (plain tensors and containers: weights_only-loadable)."""
+def save_ckpt(path, model, opt, stream, progress, log, mix_rng, rt=None, codec=None):
+    """Atomic resumable checkpoint (plain tensors and containers: weights_only-loadable).
+    codec: lowmem.save_checkpoint's (default: the run's --ckpt_codec, else torch.save)."""
     ck = {"model": model.state_dict(), "opt": _encode_state(opt.state_dict()),
           "stream": {"pos": stream.pos, "epochs": stream.epochs},
           "progress": progress, "log": log, "rng": torch.get_rng_state(),
@@ -243,9 +244,7 @@ def save_ckpt(path, model, opt, stream, progress, log, mix_rng, rt=None):
         ck["cuda_rng"] = torch.cuda.get_rng_state(rt.device)   # ranks share the seed
     if rt is not None and rt.scaler is not None:
         ck["scaler"] = rt.scaler.state_dict()
-    tmp = path + ".tmp"
-    torch.save(ck, tmp)
-    os.replace(tmp, path)
+    save_checkpoint(ck, path, codec or log["args"].get("ckpt_codec", "torch"))
 
 
 def load_ckpt(path):
@@ -452,6 +451,9 @@ def build_parser():
     ap.add_argument("--ckpt_every", type=int, default=0,
                     help="write a resumable checkpoint (model+optimizer+data position) every N steps")
     ap.add_argument("--ckpt", default="", help="resumable checkpoint path (default <out>/<name>.ckpt)")
+    ap.add_argument("--ckpt_codec", default="torch", choices=CKPT_CODECS,
+                    help="checkpoint file format: torch (torch.save) or floatzip[-huff] (lossless "
+                         "bit-plane compression, ~0.8-0.87 of the size; --resume reads either)")
     ap.add_argument("--resume", default="", help="resume from this resumable checkpoint")
     ap.add_argument("--allow_arg_change", action="store_true",
                     help="--resume even if model / data-order / schedule options differ")

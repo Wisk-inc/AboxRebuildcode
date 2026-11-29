@@ -36,6 +36,7 @@ run draws the same noise as an uninterrupted one.
 """
 import contextlib
 import math
+import os
 
 import torch
 
@@ -222,12 +223,38 @@ def write_param(p, new_fp32, stochastic=True, generator=None):
         p.copy_(new_fp32.to(p.dtype))
 
 
+CKPT_CODECS = ("torch", "floatzip", "floatzip-huff")
+
+
+def save_checkpoint(obj, path, codec="torch", ref=None):
+    """Write a checkpoint atomically (a temporary file, then a rename). codec: 'torch'
+    (torch.save), or 'floatzip' / 'floatzip-huff' (bantamtrain.floatzip: lossless, smaller,
+    plain tensors and containers only; ref: a floatzip file or floatzip.SafetensorsRef to
+    store tensors as deltas against). Returns the file size."""
+    if codec not in CKPT_CODECS:
+        raise ValueError(f"checkpoint codec must be one of {CKPT_CODECS}, got {codec!r}")
+    tmp = f"{path}.tmp"
+    if codec == "torch":
+        torch.save(obj, tmp)
+    else:
+        from . import floatzip
+        if ref is not None and floatzip.needs(ref, path):     # the rename would destroy it
+            raise ValueError(f"{path}: a delta cannot replace its own reference (or a file it needs)")
+        floatzip.save(tmp, obj, ref=ref, coder="huff" if codec == "floatzip-huff" else "zstd")
+    os.replace(tmp, path)
+    return os.path.getsize(path)
+
+
 def load_checkpoint(path, map_location="cpu"):
-    """(checkpoint, legacy): torch.load(weights_only=True). Checkpoints written by
+    """(checkpoint, legacy): a floatzip checkpoint (save_checkpoint) is decoded on the CPU;
+    anything else goes through torch.load(weights_only=True). Checkpoints written by
     bantamtrain <= 0.2 pickle QState objects (before the rename as zoomtrain.lowmem.QState);
     those load with QState allow-listed (legacy=True), so no arbitrary code runs either way.
     The allow-list needs torch >= 2.4 (safe_globals, or add_safe_globals on 2.4); without
     it such a checkpoint raises a RuntimeError naming the torch version."""
+    from . import floatzip
+    if floatzip.is_floatzip(path):
+        return floatzip.load(path), False
     try:
         return torch.load(path, map_location=map_location, weights_only=True), False
     except OSError:                            # missing or unreadable: no allow-list helps
