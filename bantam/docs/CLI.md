@@ -1,6 +1,6 @@
 # Bantam command-line reference
 
-This page lists every `bantam` command in version 0.3.0: what it does, the flags that
+This page lists every `bantam` command in version 0.4.0.dev0: what it does, the flags that
 matter (grouped, with defaults), and one or two examples you can copy. The full list for
 any command is `bantam <command> --help`. Task-oriented recipes are in
 [GUIDE.md](GUIDE.md); what changed since 0.2 is in [../CHANGELOG.md](../CHANGELOG.md).
@@ -715,10 +715,12 @@ tokenizer and chat template when there is one). Needs
 
 | flag | default | meaning |
 |---|---|---|
-| `--model` | required | base model (Hugging Face id or local dir) |
+| `--model` | required | base model: a Hugging Face id, a local dir, or a `bantam quantize` directory (then `--quant` does not apply) |
 | `--adapter` | `''` | a `bantam finetune` output dir, an `adapter.pt`, or a PEFT adapter dir |
 | `--quant` | as in training | quantize the base: `0`, `8`, `4`, `nf4`. Default: the adapter's training run (`adapter_meta.json` or `log.json`), else `0` |
 | `--embed_quant` | as in training | embeddings and output head with `--quant`: `8`, `same`, `none`. Default: the training run's, else `8` |
+| `--expert_budget_gb` | none | `--model` is a `bantam quantize` directory of a mixture-of-experts model: keep at most this many GiB of routed experts in memory and read the others from the directory when a token is routed to them. Outputs are unchanged; only the speed changes |
+| `--cache_bias` | 0 | with `--expert_budget_gb`: add this to the router logit of experts already in memory for the top-k choice (fewer reads, outputs change; experimental) |
 | `--prompt` | `''` | answer this and exit |
 | `--system` | `''` | system message |
 | `--max_new` | 256 | new tokens |
@@ -735,6 +737,80 @@ tokenizer and chat template when there is one). Needs
 bantam chat --model HuggingFaceTB/SmolLM2-135M --adapter runs/dolly --prompt "Name three colours"
 bantam chat --model HuggingFaceTB/SmolLM2-135M --adapter runs/dolly        # interactive
 ```
+
+---
+
+## bantam quantize
+
+Calibrated 2-, 3- or 4-bit quantization of a Hugging Face causal LM (experimental;
+[METHOD.md §22](METHOD.md#22-compressing-large-models-bantam-quantize-bantam-fit-experimental)).
+The model is processed one decoder block at a time and the float model is never built:
+peak memory is about one float block plus the calibration activations. The output
+directory loads in `bantam chat` and `bantam finetune` and with
+`bantamtrain.compress.store.load_compressed`. Needs `pip install 'bantamtrain[finetune]'`.
+
+| flag | default | meaning |
+|---|---|---|
+| `--model` | required | hub id or local directory with `.safetensors` weights (MXFP4-packed weights are read too) |
+| `--out` | required | output directory (refused if it already holds a compressed model) |
+| `--bits` | 4 | code width of the linear layers in the decoder blocks: 2, 3 or 4 (2.125, 3.125, 4.125 bits per weight with the scales) |
+| `--rules` | `''` | per-layer widths, `REGEX=2|3|4|fp,...` on the module name, first match wins: `experts=2,self_attn=4`, `lm_head=fp` |
+| `--method` | `gptq` | `gptq` (error feedback), `aware` (error-weighted scales only), `rtn` (no calibration data) |
+| `--order` | `act` | GPTQ column order: `act` (by input energy) or `natural` |
+| `--block` | 128 | weights per scale |
+| `--rank` | 0 | rank of the low-rank correction stored with each layer (0 = off) |
+| `--recover` | 0 | block-wise distillation steps after each block (0 = off); `--recover_lr` 1e-3 |
+| `--fit_codebook` | 1 | fit the 2^bits levels to each tensor (0: Gaussian Lloyd-Max levels) |
+| `--expert_stats` | `full` | mixture-of-experts calibration: `full` (a Hessian per expert) or `shared` (one per layer plus per-expert diagonals: far less memory) |
+| `--embed_bits` | `8` | embedding table and untied output head: `8`, `c4` or `none` (float) |
+| `--calib` | `wikitext` | calibration text: `wikitext` (WikiText-2 train), a `.txt` or a `.jsonl` file (`text` field) |
+| `--nsamples`, `--seq`, `--batch`, `--seed` | 64, 512, 4, 0 | calibration windows, their length, batch and sampling seed |
+| `--percdamp` | 0.01 | Hessian damping, as a fraction of its mean diagonal |
+| `--min_numel` | 4096 | smaller layers stay in float |
+| `--threads` | 0 | CPU threads (0: torch's default) |
+
+```bash
+bantam quantize --model Qwen/Qwen2.5-0.5B --out qwen-3bit --bits 3
+bantam quantize --model DIR --out out --bits 4 --rules 'experts=2' --expert_stats shared
+bantam chat --model qwen-3bit --prompt "Hello"
+bantam finetune --model qwen-3bit --dataset databricks/databricks-dolly-15k --out runs/q3   # LoRA on the 3-bit base
+```
+
+The manifest `bantam_compress.json` in the output records every quantized module (bits,
+block, rank, output error on the calibration set), the measured bits per weight, the
+bytes on disk, the time and the peak RSS.
+
+---
+
+## bantam fit
+
+What a model needs on one GPU, from its checkpoint headers alone (experimental;
+[METHOD.md §22.7](METHOD.md#227-what-fits-on-one-gpu-bantam-fit)). Hub models are not
+downloaded: the safetensors headers are read with a few range requests per shard, so a
+multi-terabyte model is counted in a minute or two. Needs `huggingface_hub` for hub ids.
+
+| flag | default | meaning |
+|---|---|---|
+| `--model` | required | hub id, local directory, or a file saved with `--describe_out` |
+| `--vram_gb`, `--ram_gb` | 96, 64 | GPU and system memory in GiB |
+| `--bits` | none | one width (bits per weight) for the whole model |
+| `--trunk_bits`, `--expert_bits` | 4.25, 4.25 | bits per weight in memory for everything but the routed experts, and for the routed experts |
+| `--disk_bits` | `--expert_bits` | bits per weight of the experts on disk, when they are also entropy-coded there |
+| `--reserve_gb` | 6 | VRAM kept for the KV cache, activations and the CUDA context |
+| `--nvme_gbps`, `--ram_to_gpu_gbps` | 7, 20 | disk read and host-to-GPU copy speeds, GiB/s |
+| `--hit_rate` | none | measured share of expert uses already on the GPU (`moe.Pager.stats`) |
+| `--sweep` | off | also plan the experts at 3.125 and 2.125 bits |
+| `--describe_out`, `--json` | | save the parameter counts; print JSON |
+
+```bash
+bantam fit --model moonshotai/Kimi-K3 --vram_gb 96 --ram_gb 128 --sweep
+bantam fit --model Qwen/Qwen2.5-0.5B --bits 3.125 --vram_gb 8
+```
+
+The byte counts are exact. The speed lines of a paged mixture-of-experts model are
+estimates: they bracket the unknown cache hit rate between evenly spread routing (the
+worst case) and a Zipf-distributed expert popularity (an assumption), and they count
+paging only, not compute.
 
 ---
 

@@ -1602,8 +1602,7 @@ next to it, and between its checkpoints the delta saved 0-9 %.
 | Chunked cross-entropy | `bantamtrain/losses.py` |
 | Fine-tuning: data, packing, masks, training loop | `bantamtrain/finetune.py` |
 | Pretraining and weather training loops | `bantamtrain/cli/pretrain.py`, `bantamtrain/cli/weather.py` |
-| TokPack, dedup, GridPack | `bantamtrain/data/tokpack.py` (v3 transform: `bantamtrain/data/ctx_codec.py`), `bantamtrain/data/dedup.py`, `bantamtrain/data/gridpack.py` |
-| TokPack, dedup, GridPack | `bantamtrain/data/tokpack.py`, `bantamtrain/data/dedup.py`, `bantamtrain/data/gridpack.py`, `bantamtrain/data/gridpack2.py` (v2 coding) |
+| TokPack, dedup, GridPack | `bantamtrain/data/tokpack.py` (v3 transform: `bantamtrain/data/ctx_codec.py`), `bantamtrain/data/dedup.py`, `bantamtrain/data/gridpack.py`, `bantamtrain/data/gridpack2.py` (v2 coding) |
 | Runtime (FTZ, precision, batch finder, duty cycle) | `bantamtrain/device.py` |
 | Memory scoreboard | `bantamtrain/memory.py` |
 | Mini-sequence MLP, peak-memory probe | `bantamtrain/minichunk.py` |
@@ -1611,6 +1610,14 @@ next to it, and between its checkpoints the delta saved 0-9 %.
 | Lossless bit-plane compression (floatzip), checkpoint codecs | `bantamtrain/floatzip.py`, `bantamtrain/lowmem.py` |
 | Result tables, compute-to-target | `experiments/summarize.py` |
 | Optimizer step inside backward | `bantamtrain/fused_step.py`, `experiments/fused_step_bench.py` |
+| Compressed saved activations | `bantamtrain/actmem.py` |
+| Sequence-length warm-up | `bantamtrain/seqwarm.py` |
+| Random layerwise token dropping | `bantamtrain/tokdrop.py` |
+| Progressive depth growth | `bantamtrain/grow.py` |
+| Low-bit formats (c4/c3/c2), bit packing | `bantamtrain/qweights.py` |
+| Calibrated quantization, recovery, compressed directories | `bantamtrain/compress/{gptq,pipeline,recover,store}.py` |
+| MoE calibration, expert pager, cache-aware router | `bantamtrain/compress/moe.py` |
+| MXFP4, single-tensor hub reads, placement planner | `bantamtrain/compress/{mxfp4,remote,plan}.py` |
 
 ---
 

@@ -23,7 +23,7 @@ import torch
 import torch.nn as nn
 
 from .. import qweights as Q
-from .pipeline import Spec, compress, find_blocks, realize, state_bits
+from .pipeline import Spec, compress, find_blocks, realize, say, state_bits
 
 MANIFEST = "bantam_compress.json"
 FORMAT = 1
@@ -191,7 +191,7 @@ def _copy_side_files(src, out_dir):
             shutil.copyfile(os.path.join(src, fn), os.path.join(out_dir, fn))
 
 
-def stream_compress(src, out_dir, spec, batches, dtype=torch.float32, embed_bits=8, log=print,
+def stream_compress(src, out_dir, spec, batches, dtype=torch.float32, embed_bits=8, log=say,
                     recover_fn=None, **hub_kw):
     """Quantize the model at `src` (a hub id or a local directory with .safetensors
     weights) into out_dir, holding one decoder block in memory at a time. embed_bits:

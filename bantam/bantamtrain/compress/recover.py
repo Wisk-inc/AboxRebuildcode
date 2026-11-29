@@ -51,9 +51,10 @@ class TunedLinear(nn.Module):
 
 def recover_block(block, layers, calls, fp_out, spec, log=None):
     """layers: {name: (float module holding the fake-quantized weight, state entry)}.
-    Trains for spec.recover steps on batches drawn in order from `calls` (the quantized
-    prefix's activations) against `fp_out`; writes the tuned scales / codebook / low-rank
-    factors back into the entries and the float modules."""
+    Trains for spec.recover steps, one calibration batch per step in turn (`calls`: the
+    quantized prefix's activations) against `fp_out`; writes the tuned scales / codebook /
+    low-rank factors back into the entries and the float modules. Returns the block's
+    relative error on the whole calibration set (before, after)."""
     tuned, parents = {}, {}
     for pname, mod in block.named_modules():
         for cname, child in list(mod.named_children()):
@@ -79,18 +80,11 @@ def recover_block(block, layers, calls, fp_out, spec, log=None):
     first = block_error()
     start = {n: {k: v.detach().clone() for k, v in t.state_dict().items()} for n, t in tuned.items()}
     with torch.enable_grad():
-        for step in range(spec.recover):
+        for step in range(spec.recover):           # the calibration batches, in turn
             a, kw = calls[step % len(calls)]
-            target = fp_out[step % len(calls)]
-            n = min(spec.recover_batch, a[0].shape[0])
-            i0 = (step // len(calls) * n) % max(a[0].shape[0] - n + 1, 1)
-            sub = tuple(t[i0:i0 + n] if torch.is_tensor(t) and t.shape[:1] == a[0].shape[:1] else t
-                        for t in a)
-            skw = {k_: (v[i0:i0 + n] if torch.is_tensor(v) and v.dim() > 0 and v.shape[0] == a[0].shape[0]
-                        else v) for k_, v in kw.items()}
-            out = block(*sub, **skw)
+            out = block(*a, **kw)
             out = out[0] if isinstance(out, (tuple, list)) else out
-            loss = F.mse_loss(out, target[i0:i0 + n]) / scale
+            loss = F.mse_loss(out, fp_out[step % len(calls)]) / scale
             opt.zero_grad(set_to_none=True)
             loss.backward()
             opt.step()

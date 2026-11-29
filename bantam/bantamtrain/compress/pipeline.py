@@ -50,7 +50,6 @@ class Spec:
     expert_stats: str = "full"
     recover: int = 0
     recover_lr: float = 1e-3
-    recover_batch: int = 4
     min_numel: int = 4096
     rules: list = field(default_factory=list)
 
@@ -210,7 +209,11 @@ def quantize_layer(m, H, k, spec):
     return res
 
 
-def compress(model, batches, spec, log=print, load_block=None, drop_block=None, recover_fn=None):
+def say(msg):
+    print(msg, flush=True)
+
+
+def compress(model, batches, spec, log=say, load_block=None, drop_block=None, recover_fn=None):
     """Quantize every decoder block of `model` in place against the calibration batches
     (a list of (B, T) input-id tensors). Returns the state dict described in the module
     docstring. load_block(i, block) / drop_block(i, block, entries) let a caller keep one
