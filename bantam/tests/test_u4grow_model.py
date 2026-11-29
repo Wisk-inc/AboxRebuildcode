@@ -230,3 +230,25 @@ def test_grower_logs_the_growth_step():
     g2 = Grower("2:0.5,4:0.5", m, opt, log, ev)               # resume: state is in the log
     g2.start(4)
     assert m.depth == 4 and not g2.maybe_grow(0.9, 31)
+
+
+def test_weights_saved_before_the_growth_step_are_the_shallow_model(tmp_path):
+    """A model exported mid --grow (depth < n_layer) used to be saved with its idle,
+    untrained top blocks and came back as a full-depth model that ran them."""
+    import json
+    from bantamtrain.models.gpt import running_blocks
+    torch.manual_seed(0)
+    m = ZoomGPT(50, 32, 4, 2)
+    m.depth = 2
+    x = torch.randint(0, 50, (2, 16))
+    want = m.eval()(x)
+    d = m.save_pretrained(str(tmp_path / "shallow"))
+    assert json.load(open(tmp_path / "shallow" / "config.json"))["n_layer"] == 2
+    back = ZoomGPT.from_pretrained(d)
+    assert len(back.blocks) == 2 and torch.equal(back(x), want)
+    sd = running_blocks(m.state_dict(), m.depth)
+    assert not any(k.startswith(("blocks.2.", "blocks.3.")) for k in sd)
+    with pytest.raises(RuntimeError, match="Missing key"):       # a full-depth loader fails loudly
+        ZoomGPT(50, 32, 4, 2).load_state_dict(sd)
+    m.depth = 4                                                  # full depth: nothing changes
+    assert running_blocks(m.state_dict(), 4).keys() == m.state_dict().keys()

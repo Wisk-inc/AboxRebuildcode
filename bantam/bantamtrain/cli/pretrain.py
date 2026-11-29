@@ -41,6 +41,7 @@ from ..device import (PRECISIONS, DutyCycleLimiter, describe,  # noqa: E402
                       find_batch_size, maybe_compile, setup_runtime)
 from ..grow import INITS as GROW_INITS, STATES as GROW_STATES, GrowSchedule, Grower  # noqa: E402
 from ..models import ZoomGPT  # noqa: E402
+from ..models.gpt import running_blocks  # noqa: E402
 from ..lowmem import QState, load_checkpoint, state_bytes  # noqa: E402
 from ..optim import build_optimizer  # noqa: E402
 from ..zoom import ZoomSchedule, lr_at  # noqa: E402
@@ -680,7 +681,9 @@ def main(argv=None):
                 if args.save and args.save_every_eval and step > 0:
                     ck = eval_ckpt_path(args.save, frac, step, used_ckpts)
                     used_ckpts.add(ck)
-                    torch.save(model.state_dict(), ck)
+                    # before a --grow step: only the running blocks, so a loader that builds
+                    # all --layers fails on the missing keys instead of scoring untrained ones
+                    torch.save(running_blocks(model.state_dict(), model.depth), ck)
                     log["evals"][-1]["checkpoint"] = ck
                 log["in_progress"] = True
                 write_json(json_path, log)

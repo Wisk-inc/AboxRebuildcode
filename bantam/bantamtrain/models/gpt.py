@@ -116,6 +116,13 @@ class Block(nn.Module):
         return x
 
 
+def running_blocks(sd, depth):
+    """state_dict sd without the blocks at index >= depth (the idle ones of bantamtrain.grow):
+    the weights of the depth-block model that is actually running."""
+    return {n: t for n, t in sd.items()
+            if not n.startswith("blocks.") or int(n.split(".")[1]) < depth}
+
+
 class ZoomGPT(nn.Module):
     """block_size: the context length the model is trained for (generate's default
     window); it does not change the architecture or the weights."""
@@ -443,6 +450,9 @@ class ZoomGPT(nn.Module):
         os.makedirs(out_dir, exist_ok=True)
         cfg = self.config()
         sd = self.state_dict()
+        if self.depth < self.n_layer:      # mid --grow: export the running blocks as the model
+            cfg["n_layer"] = self.depth
+            sd = running_blocks(sd, self.depth)
         if strip_zoom:
             cfg["zoom_ks"] = []
             sd = {n: t for n, t in sd.items() if not n.startswith(("merge.", "unmerge."))}
