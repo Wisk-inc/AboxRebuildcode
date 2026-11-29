@@ -49,7 +49,9 @@ al.'s 34 assumes fused kernels (--act_factor 0.7). Unchunked cross-entropy keeps
 ~14 B per logit (bf16 logits, fp32 log-softmax, fp32 grad); chunked CE keeps that
 for --ce_chunk tokens at a time. Full recompute stores the block inputs, recomputes
 one layer at a time for every sequence of the micro-batch, and costs one extra
-forward (8ND instead of 6ND; Megatron measured +30-40 % wall-clock).
+forward (8ND instead of 6ND; Megatron measured +30-40 % wall-clock). --mlp_chunk N (the
+mini-sequence MLP, bantamtrain.minichunk) keeps only the MLP's input: ZOOM_ACT_MLP_CHUNK /
+HF_ACT_MLP_CHUNK, one chunk's hidden at a time, and 8d^2 FLOPs per token and layer more.
 The fine-tune table uses constants measured on HF LlamaForCausalLM (HF_ACT),
 including LoRA dropout, and charges QLoRA for what bantamtrain.qweights actually
 keeps for backward (qlora_probe()).
@@ -67,6 +69,13 @@ HF_ACT = {"amp": 56.0, "bf16": 46.0,              # HF Llama (MLP 2.69 d), full 
           "lora_fp32": 49.0, "lora_fp32_dropout": 29.0}   # same with an fp32 residual stream
 LOGIT_BYTES = 14  # per logit element: bf16 logits + fp32 log-softmax + fp32 grad
 STATE4_BYTES = 68 / 128   # lowmem.QState4: 64 B of codes + one fp32 scale per 128 elements
+# the same with the mini-sequence MLP (--mlp_chunk, bantamtrain.minichunk): the MLP keeps only
+# its input; one chunk's forward+backward then holds ~4 (ZoomGPT, 4d GELU) or ~6.5 (+2.3 with
+# LoRA dropout; HF Llama gate/up, I = 2.69d) hidden-width vectors per chunk token (measured)
+ZOOM_ACT_MLP_CHUNK = {"amp": 26.7, "bf16": 20.6}
+HF_ACT_MLP_CHUNK = {"amp": 34.2, "bf16": 24.2, "lora": 21.4, "lora_dropout": 14.0,
+                    "lora_fp32": 27.4, "lora_fp32_dropout": 16.0}
+MLP_CHUNK_TRANSIENT = {"zoom": 4.0, "hf": 6.5, "hf_dropout": 2.3}
 
 
 def default_width(params):
@@ -153,9 +162,14 @@ def qlora_probe():
 def scoreboard(params=5e9, d=0, vocab=32000, seq=2048, gpu_gb=96.0, peak_tflops=503.8,
                mfu=0.40, tokens=1e11, fp8_speedup=1.20, muon_flops=0.52, power_tput=0.95,
                overhead_gb=3.0, hidden_frac=None, act_factor=1.0, headroom=0.85, ce_chunk=2048,
-               tied=False, global_batch_tokens=524288, ns_steps=5, opt4bit=False):
+               tied=False, global_batch_tokens=524288, ns_steps=5, opt4bit=False, mlp_chunk=0):
     """opt4bit: append row 6, row 5 with 4-bit optimizer state (--state_bits 4). Its
-    days assume the loss of row 5, which the 5.8M-param runs did not reach (note)."""
+    days assume the loss of row 5, which the 5.8M-param runs did not reach (note).
+    mlp_chunk > 0: rows 2-5 also run the mini-sequence MLP (ZOOM_ACT_MLP_CHUNK, one chunk's
+    hidden held at a time, 8d^2 FLOPs per token and layer recomputed) where the micro-batch (or,
+    for max_seq, the sequence) has more than mlp_chunk tokens; below that the MLP runs unchunked,
+    as in bantamtrain.minichunk. Every row also gives the longest single sequence that fits,
+    with and without activation recompute."""
     d = d or default_width(params)
     L, N = model_dims(params, d, vocab, tied)
     if hidden_frac is None:
@@ -165,22 +179,50 @@ def scoreboard(params=5e9, d=0, vocab=32000, seq=2048, gpu_gb=96.0, peak_tflops=
     logits_chunk = ce_chunk * vocab * LOGIT_BYTES      # chunked cross-entropy, once
     ce = ce_chunk > 0                                   # 0: rows 2-5 build the full logits too
     ce_name = " + chunked CE" if ce else ""
+    if mlp_chunk > 0:
+        ce_name += " + MLP chunk"
     ns_step = muon_ns_flops(d, L, ns_steps)
 
     def row(name, w, g, state, act, chunked, tok_mult=1.0, speed=1.0, muon=False, note=""):
-        coef = ZOOM_ACT[act] * act_factor               # bytes per layer*token*d
+        mc_row = mlp_chunk > 0 and name[0] != "1"       # rows 2-5, like chunked CE
         resid = 4 if act == "amp" else 2                # checkpointed block inputs
         static = N * (w + g + state)
-        fixed = static + overhead_gb * GIB + (logits_chunk if chunked else 0)
+        head_tok = 0 if chunked else vocab * LOGIT_BYTES
+
+        def budget(mc):                                 # (B per layer*token*d, fixed bytes)
+            fixed = static + overhead_gb * GIB + (logits_chunk if chunked else 0)
+            if mc:                                      # one chunk's bf16 4d hidden at a time
+                fixed += mlp_chunk * 4 * d * 2 * MLP_CHUNK_TRANSIENT["zoom"]
+            return (ZOOM_ACT_MLP_CHUNK if mc else ZOOM_ACT)[act] * act_factor, fixed
+
+        # a micro-batch (or sequence) of at most mlp_chunk tokens runs the MLP unchunked
+        # (bantamtrain.minichunk), so each plan tries the chunked constants first
+        tries = (True, False) if mc_row else (False,)
+        max_seq = {}
+        for key, ckpt in (("ckpt", True), ("no_ckpt", False)):
+            for mc in tries:
+                coef, fixed = budget(mc)
+                per_tok = ((resid * L + coef) if ckpt else coef * L) * d + head_tok
+                max_seq[key] = int((cap - fixed) // per_tok) if cap > fixed else 0
+                if not mc or max_seq[key] > mlp_chunk:
+                    break
         for ckpt in (False, True):                      # recompute only when needed to fit
-            act_seq = (resid * L + coef) * seq * d if ckpt else coef * L * seq * d
-            per_seq = act_seq + (0 if chunked else logits_seq)
-            max_micro = int((cap - fixed) // per_seq) if cap > fixed else 0
+            for mc in tries:
+                coef, fixed = budget(mc)
+                act_seq = (resid * L + coef) * seq * d if ckpt else coef * L * seq * d
+                per_seq = act_seq + (0 if chunked else logits_seq)
+                max_micro = int((cap - fixed) // per_seq) if cap > fixed else 0
+                micro = max(1, min(max_micro, 8))
+                if not mc or micro * seq > mlp_chunk:
+                    break
             if max_micro >= 1:
                 break
         fits = max_micro >= 1
-        micro = max(1, min(max_micro, 8))
+        if mc_row and not mc:
+            note += ("; " if note else "") + f"MLP unchunked ({micro * seq} tokens per micro-batch)"
         flops = (8 if ckpt else 6) * N * tokens * tok_mult
+        if mc:                                          # fc recomputed per chunk in backward
+            flops += 8 * L * d * d * tokens * tok_mult
         if muon:
             flops += ns_step * tokens * tok_mult / global_batch_tokens
         days = flops / (peak_tflops * 1e12 * mfu * speed) / 86400 if fits else None
@@ -194,7 +236,7 @@ def scoreboard(params=5e9, d=0, vocab=32000, seq=2048, gpu_gb=96.0, peak_tflops=
                 "static_gb": static / GIB, "act_gb": micro * per_seq / GIB,
                 "total_gb": need / GIB, "fits": fits, "max_micro": max_micro,
                 "margin_gb": (cap - need) / GIB, "fixed_bytes": fixed, "per_seq_bytes": per_seq,
-                "flops": flops, "days": days, "note": note}
+                "flops": flops, "days": days, "note": note, "max_seq": max_seq}
 
     muon_state = hidden_frac * 1 + (1 - hidden_frac) * 2      # 8-bit momentum / 8-bit Adam
     rows = [
@@ -229,7 +271,7 @@ OPT4BIT_NOTE = ("days assume row 5's loss; at 5.8M params 4-bit Muon state lost 
 
 def finetune_table(N, d, L, seq, micro, gpu_gb, lora_r=16, overhead_gb=2.0, act_factor=1.0,
                    lora_dropout=0.05, vocab=32000, ce_chunk=2048, headroom=0.85, tied=False,
-                   probe=None):
+                   probe=None, mlp_chunk=0):
     """Memory for fine-tuning an N-param HF Llama-style base model on one GPU: full FT
     vs LoRA vs QLoRA, without and with activation checkpointing.
 
@@ -237,6 +279,8 @@ def finetune_table(N, d, L, seq, micro, gpu_gb, lora_r=16, overhead_gb=2.0, act_
     ~ r * L * (4*2d + 3*(d + 2.7d)) for a Llama block; adapters keep fp32 state.
     QLoRA: linears int4 (0.53 B/param), embeddings and head int8 (finetune.py's
     --embed_quant 8: 1.03 B/param), plus what qlora_probe() measures qweights keeps.
+    mlp_chunk > 0: every row with the mini-sequence MLP (HF_ACT_MLP_CHUNK, plus one chunk's
+    gate/up hidden, I = 2.7d, at a time) when the micro-batch has more than mlp_chunk tokens.
     """
     probe = probe or qlora_probe()
     cap = capacity_bytes(gpu_gb, headroom)
@@ -247,12 +291,17 @@ def finetune_table(N, d, L, seq, micro, gpu_gb, lora_r=16, overhead_gb=2.0, act_
     loss = (ce_chunk if ce_chunk else tok) * vocab * LOGIT_BYTES
     drop = lora_dropout > 0
     q_resid = probe["embed_out_bytes"]                  # 4 when QEmbedding returns fp32
-    lora_coef = HF_ACT["lora"] + drop * HF_ACT["lora_dropout"]
-    qlora_coef = lora_coef if q_resid <= 2 else HF_ACT["lora_fp32"] + drop * HF_ACT["lora_fp32_dropout"]
+    mc = 0 < mlp_chunk < tok                            # micro-batches of <= mlp_chunk tokens run unchunked
+    act = HF_ACT_MLP_CHUNK if mc else HF_ACT
+    lora_coef = act["lora"] + drop * act["lora_dropout"]
+    qlora_coef = lora_coef if q_resid <= 2 else act["lora_fp32"] + drop * act["lora_fp32_dropout"]
+    if mc:                                              # one chunk's bf16 gate/up hidden at a time
+        held = MLP_CHUNK_TRANSIENT["hf"] + drop * MLP_CHUNK_TRANSIENT["hf_dropout"]
+        loss += mlp_chunk * 2.7 * d * 2 * held
     lora_static = 16 * lora_params                      # fp32 adapters + grads + AdamW
     specs = [  # name, static bytes, act coef, checkpointed input bytes, saved weights per layer
-        ("full fine-tune: fp32 master + AdamW (standard)", (4 + 2 + 4 + 8) * N, HF_ACT["amp"], 4, 0, N),
-        ("full fine-tune: bf16 weights(SR) + 8-bit Muon", (2 + 2 + 1.1) * N, HF_ACT["bf16"], 2, 0, N),
+        ("full fine-tune: fp32 master + AdamW (standard)", (4 + 2 + 4 + 8) * N, act["amp"], 4, 0, N),
+        ("full fine-tune: bf16 weights(SR) + 8-bit Muon", (2 + 2 + 1.1) * N, act["bf16"], 2, 0, N),
         (f"LoRA r={lora_r}: bf16 base frozen + fp32 adapters/AdamW", 2 * N + lora_static,
          lora_coef, 2, 0, lora_params),
         (f"QLoRA r={lora_r}: int4 base (bantamtrain.qweights) + adapters",
@@ -342,6 +391,17 @@ def fmt(sb, tokens, markdown=False):
     return "\n".join(lines)
 
 
+def fmt_max_seq(sb):
+    """The longest single sequence (micro-batch 1) each scoreboard row fits."""
+    names = [r["config"].replace(" (+ act. ckpt to fit)", "") for r in sb["rows"]]
+    w = max([72] + [len(n) for n in names])
+    out = ["longest sequence at micro-batch 1 (tokens):",
+           f"{'configuration':{w}s} {'recompute':>10s} {'no recompute':>12s}"]
+    for name, r in zip(names, sb["rows"]):
+        out.append(f"{name:{w}s} {r['max_seq']['ckpt']:10d} {r['max_seq']['no_ckpt']:12d}")
+    return "\n".join(out)
+
+
 def main(argv=None):
     ap = argparse.ArgumentParser(description="Single-GPU memory / time scoreboard.")
     ap.add_argument("--params", type=float, default=5e9)
@@ -369,6 +429,13 @@ def main(argv=None):
     ap.add_argument("--ce_chunk", type=int, default=2048,
                     help="chunked cross-entropy tokens per chunk (0 = unchunked: the full "
                          "logits, as `bantam pretrain` without --ce_chunk)")
+    ap.add_argument("--mlp_chunk", type=int, default=0,
+                    help="mini-sequence MLP tokens per chunk (rows 2-5, and every fine-tune row): "
+                         "the MLP keeps only its input for backward (bantam pretrain/finetune "
+                         "--mlp_chunk); 0 = off")
+    ap.add_argument("--max_seq", action="store_true",
+                    help="also print the longest single sequence each row fits, with and without "
+                         "activation recompute")
     ap.add_argument("--bits_per_token", type=float, default=5.97,
                     help="TokPack size (5.97 measured on TinyStories with a 4k vocab; a 32k-vocab "
                          "web corpus needs roughly 7.3-9)")
@@ -388,15 +455,18 @@ def main(argv=None):
         oh = 2.0 if a.overhead_gb is None else a.overhead_gb
         print(fmt_finetune(finetune_table(N, d, L, a.seq, a.micro, a.gpu_gb, a.lora_r, oh,
                                           a.act_factor, a.lora_dropout, a.vocab, a.ce_chunk,
-                                          a.headroom, a.tied), N, a.gpu_gb))
+                                          a.headroom, a.tied, mlp_chunk=a.mlp_chunk), N, a.gpu_gb))
         return 0
     sb = scoreboard(a.params, a.d, a.vocab, a.seq, a.gpu_gb, a.peak_tflops, a.mfu, a.tokens,
                     a.fp8_speedup, a.muon_flops, a.power_tput,
                     overhead_gb=3.0 if a.overhead_gb is None else a.overhead_gb,
                     act_factor=a.act_factor, headroom=a.headroom, ce_chunk=a.ce_chunk,
                     tied=a.tied, global_batch_tokens=a.global_batch_tokens, ns_steps=a.ns_steps,
-                    opt4bit=a.opt4bit)
+                    opt4bit=a.opt4bit, mlp_chunk=a.mlp_chunk)
     print(fmt(sb, a.tokens, a.markdown))
+    if a.max_seq:
+        print()
+        print(fmt_max_seq(sb))
     print()
     for name, b in storage_table(sb["params"], a.tokens, a.bits_per_token):
         print(f"{name:66s} {b / GB:8.1f} GB")

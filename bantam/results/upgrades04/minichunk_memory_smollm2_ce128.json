@@ -1,0 +1,92 @@
+{
+ "what": "peak training memory vs sequence length, one sequence per micro-batch",
+ "command": "python3 experiments/minichunk_bench.py memory --model smollm2 --hf_ce 128 --hf_seqs0 none --hf_seqs1 2048,4096 --out results/upgrades04/minichunk_memory_smollm2_ce128.json",
+ "model": "smollm2",
+ "layers": null,
+ "versions": {
+  "python": "3.13.18",
+  "torch": "2.15.0+cpu",
+  "numpy": "2.5.3",
+  "cpu_count": 4,
+  "machine": "x86_64",
+  "transformers": "5.24.0"
+ },
+ "conditions": "CPU, 1 thread, fp32, batch 1; each point in a fresh subprocess; peak_bytes = torch.profiler live-tensor high-water mark of one forward+backward above the state before it (weights, grads exist)",
+ "rows": [
+  {
+   "model": "smollm2",
+   "layers": null,
+   "seq": 2048,
+   "mlp_chunk": 0,
+   "ce_chunk": 128,
+   "grad_ckpt": 1,
+   "peak_bytes": 312085248,
+   "saved_bytes": 151019540,
+   "rss_before": 927576064,
+   "rss_peak_delta": 334630912,
+   "step_seconds": 41.43430581099892
+  },
+  {
+   "model": "smollm2",
+   "layers": null,
+   "seq": 4096,
+   "mlp_chunk": 0,
+   "ce_chunk": 128,
+   "grad_ckpt": 1,
+   "peak_bytes": 624012032,
+   "saved_bytes": 302039060,
+   "rss_before": 927735808,
+   "rss_peak_delta": 647200768,
+   "step_seconds": 101.53285788799985
+  },
+  {
+   "model": "smollm2",
+   "layers": null,
+   "seq": 2048,
+   "mlp_chunk": 1024,
+   "ce_chunk": 128,
+   "grad_ckpt": 1,
+   "peak_bytes": 263047896,
+   "saved_bytes": 151019540,
+   "rss_before": 927719424,
+   "rss_peak_delta": 288444416,
+   "step_seconds": 45.031348819000414
+  },
+  {
+   "model": "smollm2",
+   "layers": null,
+   "seq": 4096,
+   "mlp_chunk": 1024,
+   "ce_chunk": 128,
+   "grad_ckpt": 1,
+   "peak_bytes": 475785672,
+   "saved_bytes": 302039060,
+   "rss_before": 927571968,
+   "rss_peak_delta": 504717312,
+   "step_seconds": 101.88995332299965
+  }
+ ],
+ "fits": {
+  "mc0_ce128_ck1": {
+   "bytes_per_token": 152308.0,
+   "intercept_bytes": 158464.0,
+   "max_rel_residual": 0.0,
+   "points": 2,
+   "max_seq": {
+    "1GiB": 7048,
+    "4GiB": 28198
+   }
+  },
+  "mc1024_ce128_ck1": {
+   "bytes_per_token": 103875.8671875,
+   "intercept_bytes": 50310120.0,
+   "max_rel_residual": 0.0,
+   "points": 2,
+   "max_seq": {
+    "1GiB": 9852,
+    "4GiB": 40862
+   }
+  }
+ },
+ "fits_note": "peak = a + b*T through the two longest sequences of each config (the marginal bytes per token at the long end; the peak is not linear where a fixed loss-chunk or one-chunk regime sets it at short T); max_seq = (budget - a) / b, an extrapolation"
+}

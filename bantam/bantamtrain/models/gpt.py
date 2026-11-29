@@ -20,6 +20,7 @@ import torch.nn.functional as F
 from torch.utils.checkpoint import checkpoint
 
 from ..losses import chunked_cross_entropy
+from ..minichunk import chunked_ffn
 from ..zoom import MODES, SlotMerge, SlotUnmerge
 
 
@@ -75,6 +76,8 @@ class KVCache:
 
 
 class Block(nn.Module):
+    mlp_chunk = 0      # > 0: the MLP runs over this many tokens at a time (bantamtrain.minichunk)
+
     def __init__(self, d, n_head, mlp_mult=4, qk_norm=False, mlp="gelu"):
         super().__init__()
         self.n_head = n_head
@@ -90,6 +93,11 @@ class Block(nn.Module):
         if qk_norm:
             self.q_norm = RMSNorm(d // n_head)
             self.k_norm = RMSNorm(d // n_head)
+
+    def ffn(self, x):
+        h = self.fc(self.ln2(x))
+        h = F.relu(h).square() if self.mlp == "relu2" else F.gelu(h)
+        return self.fc_out(h)
 
     def forward(self, x, cos, sin, kv=None, mask=None):
         """kv=(KVCache, start): decoding; x sits at cache slots start.. and attends to
@@ -110,10 +118,9 @@ class Block(nn.Module):
         y = F.scaled_dot_product_attention(q, k, v, attn_mask=mask,
                                            is_causal=mask is None and T > 1)
         x = x + self.proj(y.transpose(1, 2).reshape(B, T, D))
-        h = self.fc(self.ln2(x))
-        h = F.relu(h).square() if self.mlp == "relu2" else F.gelu(h)
-        x = x + self.fc_out(h)
-        return x
+        if self.mlp_chunk:
+            return x + chunked_ffn(self.ffn, x, self.mlp_chunk, preserve_rng_state=False)
+        return x + self.ffn(x)
 
 
 class ZoomGPT(nn.Module):
@@ -123,7 +130,7 @@ class ZoomGPT(nn.Module):
     def __init__(self, vocab, d=256, n_layer=6, n_head=4, zoom_ks=(),
                  gated=True, out_mode="slot", rope_pos="token", qk_norm=False,
                  merge_mode=None, grad_ckpt=False, mlp="gelu", softcap=0.0,
-                 zero_init_proj=False, ce_chunk=0, block_size=256):
+                 zero_init_proj=False, ce_chunk=0, block_size=256, mlp_chunk=0):
         super().__init__()
         if vocab < 1 or d < 1 or n_layer < 0 or n_head < 1:
             raise ValueError(f"bad sizes: vocab={vocab} d={d} n_layer={n_layer} n_head={n_head}")
@@ -135,9 +142,9 @@ class ZoomGPT(nn.Module):
                               ("merge_mode", merge_mode or None, (None,) + MODES)):
             if val not in ok:
                 raise ValueError(f"{name} must be one of {ok}, got {val!r}")
-        if softcap < 0 or ce_chunk < 0 or block_size < 1:
+        if softcap < 0 or ce_chunk < 0 or block_size < 1 or mlp_chunk < 0:
             raise ValueError(f"bad softcap={softcap} / ce_chunk={ce_chunk} / "
-                             f"block_size={block_size}")
+                             f"block_size={block_size} / mlp_chunk={mlp_chunk}")
         zoom_ks = list(zoom_ks)
         self._config = dict(vocab=int(vocab), d=int(d), n_layer=int(n_layer), n_head=int(n_head),
                             zoom_ks=[int(k) for k in zoom_ks], gated=bool(gated),
@@ -145,6 +152,8 @@ class ZoomGPT(nn.Module):
                             merge_mode=merge_mode or None, grad_ckpt=bool(grad_ckpt), mlp=mlp,
                             softcap=float(softcap), zero_init_proj=bool(zero_init_proj),
                             ce_chunk=int(ce_chunk), block_size=int(block_size))
+        if mlp_chunk:                       # memory only; absent (0) keeps old configs as they were
+            self._config["mlp_chunk"] = int(mlp_chunk)
         self.d, self.n_layer, self.vocab, self.n_head = d, n_layer, vocab, n_head
         self.out_mode, self.rope_pos, self.grad_ckpt = out_mode, rope_pos, grad_ckpt
         self.softcap = softcap
@@ -154,6 +163,8 @@ class ZoomGPT(nn.Module):
         self.emb = nn.Embedding(vocab, d)
         self.blocks = nn.ModuleList(Block(d, n_head, qk_norm=qk_norm, mlp=mlp)
                                     for _ in range(n_layer))
+        for b in self.blocks if mlp_chunk else ():
+            b.mlp_chunk = int(mlp_chunk)
         self.ln_f = RMSNorm(d)
         self.merge = nn.ModuleDict({str(k): SlotMerge(k, d, gated, merge_mode) for k in zoom_ks})
         self.unmerge = nn.ModuleDict(
@@ -307,6 +318,12 @@ class ZoomGPT(nn.Module):
         # before fc_out, whose output the backward pass does not need
         per_pos = (L * (3 * 24 + ck * 16) * d * d + (3.5 + ck) * L * 4 * n * d
                    + (3 + ce) * head + 3 * merge)
+        mc = max((b.mlp_chunk for b in self.blocks), default=0)
+        if mc and batch * n > mc:   # mini-sequence MLP recomputes fc per chunk (8 d^2); under
+            # grad_ckpt the block recompute runs the MLP of every chunk but the last (16 d^2)
+            # instead of stopping at fc
+            ran = (-(-batch * n // mc) - 1) * mc / (batch * n)
+            per_pos += L * (8 + ck * (16 * ran - 8)) * d * d
         return batch * n * per_pos
 
     # -- inference ---------------------------------------------------------------

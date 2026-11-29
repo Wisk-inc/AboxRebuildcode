@@ -1,0 +1,433 @@
+{
+ "what": "Adversarial review of the mini-sequence MLP (--mlp_chunk): independent re-measurement of the memory, FLOP and time claims; default-path bit identity against the 0.3.0 code; correctness probes",
+ "versions": {
+  "python": "3.13.18",
+  "torch": "2.15.0+cpu",
+  "numpy": "2.5.3",
+  "transformers": "5.24.0"
+ },
+ "machine": "shared 4-core CPU sandbox, 16 GB RAM, load average ~2 from other jobs; OMP_NUM_THREADS=1",
+ "peak_memory": {
+  "method": "independent of the engineer's code: one config per fresh process (reviewer script rss_probe.py), one warm-up step, then VmHWM after one forward+backward minus VmRSS before it, HWM reset through /proc/self/clear_refs, MALLOC_MMAP_THRESHOLD_=65536 so freed blocks >= 64 KiB leave RSS at once; two repeats agreed within 0.7 MiB, min reported",
+  "command": "OMP_NUM_THREADS=1 HF_HUB_OFFLINE=1 MALLOC_MMAP_THRESHOLD_=65536 python3 rss_probe.py <bantam dir> {zoom|smollm2} SEQ MLP_CHUNK CE_CHUNK GRAD_CKPT",
+  "models": "zoom: ZoomGPT(4096, d=256, 6 layers, 4 heads) fp32 batch 1; smollm2: HuggingFaceTB/SmolLM2-135M fp32 + LoRA r=16 alpha 32 dropout 0.05 all-linear, bantamtrain.finetune.lm_loss",
+  "rows": [
+   {
+    "model": "zoom",
+    "seq": 4096,
+    "mlp_chunk": 0,
+    "ce_chunk": 0,
+    "grad_ckpt": 0,
+    "reviewer_rss_peak_mib": 684.2,
+    "engineer_profiler_peak_mib": 684.6,
+    "engineer_rss_peak_mib": 684.3
+   },
+   {
+    "model": "zoom",
+    "seq": 4096,
+    "mlp_chunk": 1024,
+    "ce_chunk": 0,
+    "grad_ckpt": 0,
+    "reviewer_rss_peak_mib": 443.9,
+    "engineer_profiler_peak_mib": 444.5,
+    "engineer_rss_peak_mib": 444.1
+   },
+   {
+    "model": "zoom",
+    "seq": 4096,
+    "mlp_chunk": 0,
+    "ce_chunk": 1024,
+    "grad_ckpt": 0,
+    "reviewer_rss_peak_mib": 548.3,
+    "engineer_profiler_peak_mib": 548.6,
+    "engineer_rss_peak_mib": 548.3
+   },
+   {
+    "model": "zoom",
+    "seq": 4096,
+    "mlp_chunk": 1024,
+    "ce_chunk": 1024,
+    "grad_ckpt": 0,
+    "reviewer_rss_peak_mib": 308.0,
+    "engineer_profiler_peak_mib": 308.5,
+    "engineer_rss_peak_mib": 308.1
+   },
+   {
+    "model": "zoom",
+    "seq": 4096,
+    "mlp_chunk": 0,
+    "ce_chunk": 0,
+    "grad_ckpt": 1,
+    "reviewer_rss_peak_mib": 227.9,
+    "engineer_profiler_peak_mib": 228.0,
+    "engineer_rss_peak_mib": 227.9
+   },
+   {
+    "model": "zoom",
+    "seq": 4096,
+    "mlp_chunk": 1024,
+    "ce_chunk": 0,
+    "grad_ckpt": 1,
+    "reviewer_rss_peak_mib": 227.9,
+    "engineer_profiler_peak_mib": 228.0,
+    "engineer_rss_peak_mib": 227.9
+   },
+   {
+    "model": "zoom",
+    "seq": 4096,
+    "mlp_chunk": 0,
+    "ce_chunk": 1024,
+    "grad_ckpt": 1,
+    "reviewer_rss_peak_mib": 125.0,
+    "engineer_profiler_peak_mib": 125.1,
+    "engineer_rss_peak_mib": 125.0
+   },
+   {
+    "model": "zoom",
+    "seq": 4096,
+    "mlp_chunk": 1024,
+    "ce_chunk": 1024,
+    "grad_ckpt": 1,
+    "reviewer_rss_peak_mib": 91.9,
+    "engineer_profiler_peak_mib": 92.1,
+    "engineer_rss_peak_mib": 91.8
+   },
+   {
+    "model": "zoom",
+    "seq": 8192,
+    "mlp_chunk": 0,
+    "ce_chunk": 0,
+    "grad_ckpt": 0,
+    "reviewer_rss_peak_mib": 1369.0,
+    "engineer_profiler_peak_mib": 1369.2,
+    "engineer_rss_peak_mib": 1369.1
+   },
+   {
+    "model": "zoom",
+    "seq": 8192,
+    "mlp_chunk": 1024,
+    "ce_chunk": 0,
+    "grad_ckpt": 0,
+    "reviewer_rss_peak_mib": 888.4,
+    "engineer_profiler_peak_mib": 889.0,
+    "engineer_rss_peak_mib": 888.2
+   },
+   {
+    "model": "zoom",
+    "seq": 8192,
+    "mlp_chunk": 0,
+    "ce_chunk": 1024,
+    "grad_ckpt": 0,
+    "reviewer_rss_peak_mib": 1044.9,
+    "engineer_profiler_peak_mib": 1045.2,
+    "engineer_rss_peak_mib": 1044.6
+   },
+   {
+    "model": "zoom",
+    "seq": 8192,
+    "mlp_chunk": 1024,
+    "ce_chunk": 1024,
+    "grad_ckpt": 0,
+    "reviewer_rss_peak_mib": 564.3,
+    "engineer_profiler_peak_mib": 565.0,
+    "engineer_rss_peak_mib": 564.3
+   },
+   {
+    "model": "zoom",
+    "seq": 8192,
+    "mlp_chunk": 0,
+    "ce_chunk": 0,
+    "grad_ckpt": 1,
+    "reviewer_rss_peak_mib": 455.8,
+    "engineer_profiler_peak_mib": 456.1,
+    "engineer_rss_peak_mib": 455.9
+   },
+   {
+    "model": "zoom",
+    "seq": 8192,
+    "mlp_chunk": 1024,
+    "ce_chunk": 0,
+    "grad_ckpt": 1,
+    "reviewer_rss_peak_mib": 455.8,
+    "engineer_profiler_peak_mib": 456.1,
+    "engineer_rss_peak_mib": 455.9
+   },
+   {
+    "model": "zoom",
+    "seq": 8192,
+    "mlp_chunk": 0,
+    "ce_chunk": 1024,
+    "grad_ckpt": 1,
+    "reviewer_rss_peak_mib": 244.9,
+    "engineer_profiler_peak_mib": 245.2,
+    "engineer_rss_peak_mib": 245.0
+   },
+   {
+    "model": "zoom",
+    "seq": 8192,
+    "mlp_chunk": 1024,
+    "ce_chunk": 1024,
+    "grad_ckpt": 1,
+    "reviewer_rss_peak_mib": 156.8,
+    "engineer_profiler_peak_mib": 157.2,
+    "engineer_rss_peak_mib": 156.8
+   },
+   {
+    "model": "smollm2",
+    "seq": 256,
+    "mlp_chunk": 0,
+    "ce_chunk": 512,
+    "grad_ckpt": 0,
+    "reviewer_rss_peak_mib": 651.8,
+    "engineer_profiler_peak_mib": 652.9,
+    "engineer_rss_peak_mib": 672.4
+   },
+   {
+    "model": "smollm2",
+    "seq": 256,
+    "mlp_chunk": 64,
+    "ce_chunk": 512,
+    "grad_ckpt": 0,
+    "reviewer_rss_peak_mib": 375.0,
+    "engineer_profiler_peak_mib": 376.4,
+    "engineer_rss_peak_mib": 399.3
+   },
+   {
+    "model": "smollm2",
+    "seq": 4096,
+    "mlp_chunk": 0,
+    "ce_chunk": 128,
+    "grad_ckpt": 1,
+    "reviewer_rss_peak_mib": 594.8,
+    "engineer_profiler_peak_mib": 595.1,
+    "engineer_rss_peak_mib": 617.2
+   },
+   {
+    "model": "smollm2",
+    "seq": 4096,
+    "mlp_chunk": 1024,
+    "ce_chunk": 128,
+    "grad_ckpt": 1,
+    "reviewer_rss_peak_mib": 453.0,
+    "engineer_profiler_peak_mib": 453.7,
+    "engineer_rss_peak_mib": 481.3
+   }
+  ]
+ },
+ "flops_protocol_shape": {
+  "command": "torch.utils.flop_counter.FlopCounterMode over one forward+backward of ZoomGPT(4096, 256, 6, 4) on 16 x 256 tokens, mlp_chunk 0 vs 1024, grad_ckpt 0/1",
+  "no_ckpt": {
+   "counted": [
+    164282499072,
+    177167400960
+   ],
+   "analytic_exact": [
+    164282499072,
+    177167400960
+   ],
+   "overhead_pct": 7.84
+  },
+  "grad_ckpt": {
+   "counted": [
+    196494753792,
+    215822106624
+   ],
+   "analytic_exact": [
+    196494753792,
+    215822106624
+   ],
+   "overhead_pct": 9.84
+  },
+  "budget_flops_per_step_unchanged": 151397597184
+ },
+ "step_time_ab": {
+  "method": "reviewer script ab_time.py: one model, enable_mlp_chunk toggled, both arms warmed up, then A/B and B/A rounds alternating; ratio chunked/unchunked per round; default malloc settings",
+  "rows": [
+   {
+    "case": "zoom_proto",
+    "mlp_chunk": 1024,
+    "ratios": [
+     0.9861219086695069,
+     1.0657125997285983,
+     1.0125978395009947,
+     1.008324297259221,
+     1.0359835177393588,
+     0.9940411813085024
+    ],
+    "median": 1.0125978395009947,
+    "min": 0.9861219086695069,
+    "max": 1.0657125997285983,
+    "raw_seconds": [
+     {
+      "0": 2.0198188880021917,
+      "1024": 1.9917876570034423
+     },
+     {
+      "1024": 2.0251338020025287,
+      "0": 1.9002626059955219
+     },
+     {
+      "0": 1.8993711579969386,
+      "1024": 1.9232991309982026
+     },
+     {
+      "1024": 1.9132445939976606,
+      "0": 1.8974496590017225
+     },
+     {
+      "0": 1.895315252004366,
+      "1024": 1.9635153619965422
+     },
+     {
+      "1024": 2.0070497280030395,
+      "0": 2.019081065998762
+     }
+    ]
+   },
+   {
+    "case": "zoom_4k",
+    "mlp_chunk": 1024,
+    "ratios": [
+     0.9889344399938522,
+     1.0082625353205918,
+     1.0446725290107652,
+     1.0318288864052556,
+     0.9979006589492231,
+     1.0259119373662575
+    ],
+    "median": 1.0259119373662575,
+    "min": 0.9889344399938522,
+    "max": 1.0446725290107652,
+    "raw_seconds": [
+     {
+      "0": 3.7316230700016604,
+      "1024": 3.6903305710002314
+     },
+     {
+      "1024": 3.671856684006343,
+      "0": 3.641766460001236
+     },
+     {
+      "0": 3.6651274199975887,
+      "1024": 3.828857930995582
+     },
+     {
+      "1024": 3.6247199600038584,
+      "0": 3.5129080100014107
+     },
+     {
+      "0": 3.711708489994635,
+      "1024": 3.703916347993072
+     },
+     {
+      "1024": 3.7206890269953874,
+      "0": 3.6267138449984486
+     }
+    ]
+   },
+   {
+    "case": "zoom_4k_ck",
+    "mlp_chunk": 1024,
+    "ratios": [
+     1.0015322381920095,
+     0.9612659212091741,
+     1.0246348653268793,
+     1.0048216725920291
+    ],
+    "median": 1.0048216725920291,
+    "min": 0.9612659212091741,
+    "max": 1.0246348653268793,
+    "raw_seconds": [
+     {
+      "0": 4.47515929700603,
+      "1024": 4.482016306996229
+     },
+     {
+      "1024": 4.341403646001709,
+      "0": 4.516339911999239
+     },
+     {
+      "0": 4.453125785003067,
+      "1024": 4.562827939000272
+     },
+     {
+      "1024": 4.411650272995757,
+      "0": 4.390480811998714
+     }
+    ]
+   },
+   {
+    "case": "smollm2",
+    "mlp_chunk": 64,
+    "ratios": [
+     1.4339613926032209,
+     1.3710317092145758,
+     1.4574102544170071,
+     1.3849544805860021
+    ],
+    "median": 1.4339613926032209,
+    "min": 1.3710317092145758,
+    "max": 1.4574102544170071,
+    "raw_seconds": [
+     {
+      "0": 3.415153746995202,
+      "64": 4.897198622995347
+     },
+     {
+      "64": 4.842320340998413,
+      "0": 3.5318806329960353
+     },
+     {
+      "0": 3.422998458998336,
+      "64": 4.988713054997788
+     },
+     {
+      "64": 5.1238851090020034,
+      "0": 3.6996776289961417
+     }
+    ]
+   }
+  ],
+  "cases": {
+   "zoom_proto": "16 x 256, no ce_chunk",
+   "zoom_4k": "1 x 4096, ce_chunk 1024",
+   "zoom_4k_ck": "1 x 4096, ce_chunk 1024, grad_ckpt",
+   "smollm2": "1 x 384, ce_chunk 512, mlp_chunk 64, LoRA r=16 dropout 0.05"
+  }
+ },
+ "default_path_bit_identity": {
+  "method": "golden.py run under the 93e1fcd tree (git archive) and under this branch: ZoomGPT(512, 64, 3, 4, zoom_ks=[2]) with {}, grad_ckpt, ce_chunk 100, relu2+qk_norm; loss and every parameter gradient at k=1 and k=2, plus greedy generate()",
+  "result": "torch.equal on all 12 outputs: bit-identical"
+ },
+ "memory_cli_default_output": "python3 -m bantamtrain.memory with no flags, --seq 16384, --markdown, --ce_chunk 0, --params 1e9 --gpu_gb 24, --finetune --params 7e9 --gpu_gb 24 --seq 4096 --micro 4: byte-identical to 93e1fcd (also after the review fix)",
+ "correctness_probes": {
+  "future_token_and_cross_row": "ZoomGPT(96, 32, 2, 2, zoom_ks=[2], mlp_chunk=23) fp64, batch 3 x 64: perturbing token 40 of row 1 leaves row 1 positions < 40 and rows 0, 2 bit-identical at k=1 and k=2, in eval and in train mode",
+  "amp_cpu_bf16": "ce_chunk 40, mlp_chunk 16 vs 0 under CPU bf16 autocast: same loss, max grad diff 1.2e-4 at max |grad| 0.06 (bf16 summation order)",
+  "inference_mode": "chunked == unchunked logits under torch.inference_mode"
+ },
+ "mutation_tests": [
+  {
+   "mutation": "chunks run without torch.utils.checkpoint",
+   "caught_by": "8 tests (checkpoint-count, exact FLOPs, saved/peak memory, the two activation-constant tests)"
+  },
+  {
+   "mutation": "exact FLOPs drop the grad_ckpt term",
+   "caught_by": "test_exact_flops_match_flop_counter[16/48-True]"
+  },
+  {
+   "mutation": "HF wrapper calls chunked_ffn with preserve_rng_state=False (LoRA-dropout masks redrawn in recompute: wrong gradients)",
+   "caught_by": "nothing in the engineer's tests (their HF tests use dropout 0); caught by the new test_hf_lora_dropout_recompute_reuses_the_forward_masks"
+  }
+ ],
+ "bug_fixed": {
+  "what": "memory.py planned every micro-batch and every --max_seq sequence with the chunked constants, but bantamtrain.minichunk runs the MLP unchunked when the micro-batch has <= mlp_chunk tokens",
+  "example_before": "bantam memory --seq 16384 --mlp_chunk 16384: rows 2-5 'fits without recompute', micro-batch 1, row 3 104 days; the code would run that micro-batch unchunked (it needs recompute: 9 x 16K with recompute, 125 days unchunked)",
+  "example_after": "rows 2-5 need recompute; with recompute the micro-batch holds 11-12 sequences, which are chunked (row 3 134 days); finetune_table(seq=2048, micro=1, mlp_chunk=2048) equals the mlp_chunk=0 table",
+  "tests": "tests/test_u4minichunk_review.py"
+ },
+ "scripts": {
+  "rss_probe.py": "\"\"\"Reviewer's independent peak-RSS probe: one config per process; prints a JSON line.\nPeak = VmHWM after one forward+backward minus VmRSS before it (HWM reset via clear_refs),\nwith MALLOC_MMAP_THRESHOLD_=65536 set by the parent so freed big blocks leave RSS at once.\"\"\"\nimport json, sys, time\nsys.path.insert(0, sys.argv[1])\nimport torch\n\ndef status():\n    d = {}\n    for line in open(\"/proc/self/status\"):\n        k, v = line.split(\":\", 1)\n        d[k] = v\n    return int(d[\"VmRSS\"].split()[0]) * 1024, int(d[\"VmHWM\"].split()[0]) * 1024\n\nmodel, seq, mc, ce, ck = sys.argv[2], int(sys.argv[3]), int(sys.argv[4]), int(sys.argv[5]), int(sys.argv[6])\ntorch.set_num_threads(1)\ntorch.manual_seed(0)\nif model == \"zoom\":\n    from bantamtrain.models import ZoomGPT\n    m = ZoomGPT(4096, 256, 6, 4, block_size=seq, grad_ckpt=bool(ck), ce_chunk=ce)\n    from bantamtrain.minichunk import enable_mlp_chunk\n    enable_mlp_chunk(m, mc)\n    x = torch.randint(0, 4096, (1, seq + 1))\n    step = lambda: m(x[:, :seq], x[:, 1:]).backward()\nelse:\n    from transformers import AutoModelForCausalLM\n    from bantamtrain import finetune as ft\n    from bantamtrain.lora import apply_lora\n    from bantamtrain.minichunk import enable_mlp_chunk\n    m = AutoModelForCausalLM.from_pretrained(\"HuggingFaceTB/SmolLM2-135M\", dtype=torch.float32)\n    apply_lora(m, 16, 32, 0.05, \"all-linear\")\n    if ck:\n        ft.enable_grad_ckpt(m)\n    enable_mlp_chunk(m, mc)\n    m.train()\n    x = torch.randint(0, m.config.vocab_size, (1, seq + 1))\n    step = lambda: ft.lm_loss(m, x[:, :seq], x[:, 1:], ce).backward()\nstep()                      # warm-up: grads exist\nout = []\nfor _ in range(2):\n    rss0, _ = status()\n    open(\"/proc/self/clear_refs\", \"w\").write(\"5\")\n    t0 = time.perf_counter()\n    step()\n    dt = time.perf_counter() - t0\n    _, hwm = status()\n    out.append((hwm - rss0, dt))\nprint(json.dumps({\"model\": model, \"seq\": seq, \"mlp_chunk\": mc, \"ce_chunk\": ce, \"grad_ckpt\": ck,\n                  \"rss_peak_delta\": [o[0] for o in out], \"step_s\": [o[1] for o in out],\n                  \"torch\": torch.__version__}))\n",
+  "ab_time.py": "\"\"\"Reviewer's A/B step timing: one model, mlp_chunk toggled; ABBA rounds after a warm-up.\"\"\"\nimport json, sys, time\nsys.path.insert(0, \"/home/user/wt6/minichunk/bantam\")\nimport torch\nfrom bantamtrain.minichunk import enable_mlp_chunk\ntorch.set_num_threads(1)\ntorch.set_flush_denormal(True)\nwhich, rounds = sys.argv[1], int(sys.argv[2])\ntorch.manual_seed(0)\nif which.startswith(\"zoom\"):\n    from bantamtrain.models import ZoomGPT\n    B, T, ce, ck, mc = {\"zoom_proto\": (16, 256, 0, 0, 1024), \"zoom_4k\": (1, 4096, 1024, 0, 1024),\n                        \"zoom_4k_ck\": (1, 4096, 1024, 1, 1024)}[which]\n    m = ZoomGPT(4096, 256, 6, 4, block_size=T, ce_chunk=ce, grad_ckpt=bool(ck))\n    x = torch.randint(0, 4096, (B, T + 1))\n    step = lambda: m(x[:, :T], x[:, 1:]).backward()\nelse:\n    from transformers import AutoModelForCausalLM\n    from bantamtrain import finetune as ft\n    from bantamtrain.lora import apply_lora\n    m = AutoModelForCausalLM.from_pretrained(\"HuggingFaceTB/SmolLM2-135M\", dtype=torch.float32)\n    apply_lora(m, 16, 32, 0.05, \"all-linear\")\n    m.train()\n    T, mc = 384, 64\n    x = torch.randint(0, m.config.vocab_size, (1, T + 1))\n    step = lambda: ft.lm_loss(m, x[:, :T], x[:, 1:], 512).backward()\n\ndef timed(c):\n    enable_mlp_chunk(m, c)\n    t0 = time.perf_counter(); step(); return time.perf_counter() - t0\n\ntimed(0); timed(mc)                     # warm-up both arms\nratios, raw = [], []\nfor r in range(rounds):\n    order = (0, mc) if r % 2 == 0 else (mc, 0)\n    t = {c: timed(c) for c in order}\n    raw.append(t); ratios.append(t[mc] / t[0])\ns = sorted(ratios)\nprint(json.dumps({\"case\": which, \"mlp_chunk\": mc, \"ratios\": ratios, \"median\": s[len(s) // 2],\n                  \"min\": s[0], \"max\": s[-1], \"raw\": [{str(k): v for k, v in t.items()} for t in raw]}))\n",
+  "golden.py": "import sys; sys.path.insert(0, sys.argv[1])\nimport torch\nfrom bantamtrain.models import ZoomGPT\ntorch.set_num_threads(1)\nout = {}\nfor kw in ({}, {\"grad_ckpt\": True}, {\"ce_chunk\": 100}, {\"mlp\": \"relu2\", \"qk_norm\": True}):\n    torch.manual_seed(0)\n    m = ZoomGPT(512, 64, 3, 4, zoom_ks=[2], **kw)\n    x = torch.randint(0, 512, (4, 130))\n    for k in (1, 2):\n        l = m(x[:, :128], x[:, k:128 + k], k=k)\n        l.backward()\n        out[f\"{kw}{k}\"] = (l.detach(), {n: p.grad.clone() for n, p in m.named_parameters() if p.grad is not None})\n        m.zero_grad()\n    with torch.no_grad():\n        out[f\"{kw}gen\"] = m.eval().generate(x[:2, :20], 8, temperature=0)\ntorch.save(out, sys.argv[2])\n"
+ }
+}

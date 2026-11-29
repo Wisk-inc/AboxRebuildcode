@@ -1,0 +1,223 @@
+{
+ "what": "bantam --mlp_chunk (mini-sequence MLP): exactness on the pretraining protocol, measured activation constants for memory.py, and the scoreboard with and without it",
+ "versions": {
+  "python": "3.13.18",
+  "torch": "2.15.0+cpu",
+  "numpy": "2.5.3",
+  "transformers": "5.24.0",
+  "bantamtrain": "0.3.0 + u4-minichunk"
+ },
+ "machine": "CPU only, 4 cores shared with other jobs, 16 GB RAM",
+ "protocol_run": {
+  "command": "OMP_NUM_THREADS=1 python3 -m bantamtrain pretrain --data /home/user/data/tinystories/tok4k --budget 6.8e13 --zoom 1 --optim muon --lr 1.6e-2 --threads 1 --mlp_chunk 1024 --name minichunk_mc1024_s0 --out results/upgrades04",
+  "log": "results/upgrades04/minichunk_mc1024_s0.json",
+  "final_val_loss": 2.7364698350429535,
+  "reference": {
+   "run": "results/llm/up_base_s0.json (same command without --mlp_chunk, 1 thread, recorded with the code before this change)",
+   "final_val_loss": 2.7364826649427414
+  },
+  "final_val_loss_diff": -1.2829899787902832e-05,
+  "max_train_loss_diff": 0.015792369842529297,
+  "noise_reference": "main_muon_base_s0 (2 threads) vs up_base_s0 (1 thread): max train-loss diff 0.022, final diff -0.0024",
+  "model_flops": 68128918732800.0,
+  "model_flops_exact": 79725330432000.0,
+  "model_flops_exact_without_mlp_chunk": 73927124582400.0,
+  "train_time_s": 1014.2746182020455
+ },
+ "saved_bytes_per_layer_token_d": {
+  "values": {
+   "zoom": {
+    "fp32": [
+     80.1875,
+     40.15625
+    ],
+    "amp": [
+     48.6875,
+     26.65625
+    ],
+    "bf16": [
+     40.65625,
+     20.640625
+    ]
+   },
+   "hf_llama": {
+    "amp": [
+     55.6875,
+     34.1875
+    ],
+    "bf16": [
+     45.6875,
+     24.1875
+    ],
+    "lora": [
+     44.151041666666664,
+     21.354166666666668
+    ],
+    "lora_dropout": [
+     25.375000000000007,
+     13.999999999999996
+    ],
+    "lora_fp32": [
+     50.151041666666664,
+     27.354166666666668
+    ],
+    "lora_fp32_dropout": [
+     29.375000000000007,
+     15.999999999999996
+    ]
+   }
+  },
+  "format": "[without, with mlp_chunk=32]",
+  "conditions": "memory.measure_saved_bytes over the block stack (weights and weight casts excluded), difference of 4 and 2 layers, B=2 T=96 d=128; ZoomGPT vocab 512 4 heads; HF LlamaForCausalLM intermediate 344 (2.69d), LoRA r=8 all-linear; amp = bf16 autocast over fp32 weights (lora: over a bf16 base), lora_fp32 = bf16 base with an fp32 residual stream"
+ },
+ "scoreboard": {
+  "default": {
+   "command": "python3 -m bantamtrain.memory --max_seq",
+   "output": [
+    "model: 5.09B params (24 layers), reference = row 2 on 1.0e+11 tokens",
+    "GPU 96 GiB x 0.85 headroom = 81.6 GiB usable, 3 GiB overhead; FLOPs = 6*N*D (nanochat's MFU convention counts +5.3%)",
+    "configuration                                                              B/p  static  total fit  maxB   days speedup",
+    "----------------------------------------------------------------------------------------------------------------------",
+    "1. Standard: AMP bf16, fp32 master + fp32 AdamW                           18.0     85G    90G NO      0    n/a     n/a",
+    "2. + bf16 weights (stochastic rounding) + 8-bit AdamW + chunked CE         6.0     28G    78G yes     6    176   1.00x",
+    "3. + Muon (8-bit momentum)                                                 5.1     24G    81G yes     7     94   1.87x",
+    "4. + FP8 linears                                                           5.1     24G    81G yes     7     78   2.24x",
+    "5. + 450 W power cap (75 % power)                                          5.1     24G    81G yes     7     83   2.13x",
+    "",
+    "longest sequence at micro-batch 1 (tokens):",
+    "configuration                                                             recompute no recompute",
+    "1. Standard: AMP bf16, fp32 master + fp32 AdamW                                   0            0",
+    "2. + bf16 weights (stochastic rounding) + 8-bit AdamW + chunked CE           145644        13225",
+    "3. + Muon (8-bit momentum)                                                   158943        14433",
+    "4. + FP8 linears                                                             158943        14433",
+    "5. + 450 W power cap (75 % power)                                            158943        14433",
+    "",
+    "weights fp32 (RAM or disk)                                             20.4 GB",
+    "weights bf16                                                           10.2 GB",
+    "weights WeightPack 16 (bf16, rounds fp32; shuffle + zstd, ~71 %)        7.2 GB",
+    "weights int8 (qweights / WeightPack 8)                                  5.2 GB",
+    "weights int4 (qweights / WeightPack 4)                                  2.7 GB",
+    "resumable ckpt: fp32 weights + fp32 AdamW                              61.1 GB",
+    "resumable ckpt: bf16 weights + 8-bit Muon                              15.8 GB",
+    "corpus: raw UTF-8 text (~4 B/token)                                   400.0 GB",
+    "corpus: uint16 token ids                                              200.0 GB",
+    "corpus: TokPack v2 (5.97 bits/token, measured on 117M TinyStories tokens, 4k vocab)     74.6 GB"
+   ]
+  },
+  "mlp_chunk_2048": {
+   "command": "python3 -m bantamtrain.memory --mlp_chunk 2048 --max_seq",
+   "output": [
+    "model: 5.09B params (24 layers), reference = row 2 on 1.0e+11 tokens",
+    "GPU 96 GiB x 0.85 headroom = 81.6 GiB usable, 3 GiB overhead; FLOPs = 6*N*D (nanochat's MFU convention counts +5.3%)",
+    "configuration                                                                    B/p  static  total fit  maxB   days speedup",
+    "----------------------------------------------------------------------------------------------------------------------------",
+    "1. Standard: AMP bf16, fp32 master + fp32 AdamW                                 18.0     85G    90G NO      0    n/a     n/a",
+    "2. + bf16 weights (stochastic rounding) + 8-bit AdamW + chunked CE + MLP chunk   6.0     28G    63G yes    12    194   1.00x",
+    "3. + Muon (8-bit momentum)                                                       5.1     24G    59G yes    13    104   1.87x",
+    "4. + FP8 linears                                                                 5.1     24G    59G yes    13     86   2.24x",
+    "5. + 450 W power cap (75 % power)                                                5.1     24G    59G yes    13     91   2.13x",
+    "",
+    "longest sequence at micro-batch 1 (tokens):",
+    "configuration                                                                   recompute no recompute",
+    "1. Standard: AMP bf16, fp32 master + fp32 AdamW                                         0            0",
+    "2. + bf16 weights (stochastic rounding) + 8-bit AdamW + chunked CE + MLP chunk     187362        25997",
+    "3. + Muon (8-bit momentum)                                                         204558        28383",
+    "4. + FP8 linears                                                                   204558        28383",
+    "5. + 450 W power cap (75 % power)                                                  204558        28383",
+    "",
+    "weights fp32 (RAM or disk)                                             20.4 GB",
+    "weights bf16                                                           10.2 GB",
+    "weights WeightPack 16 (bf16, rounds fp32; shuffle + zstd, ~71 %)        7.2 GB",
+    "weights int8 (qweights / WeightPack 8)                                  5.2 GB",
+    "weights int4 (qweights / WeightPack 4)                                  2.7 GB",
+    "resumable ckpt: fp32 weights + fp32 AdamW                              61.1 GB",
+    "resumable ckpt: bf16 weights + 8-bit Muon                              15.8 GB",
+    "corpus: raw UTF-8 text (~4 B/token)                                   400.0 GB",
+    "corpus: uint16 token ids                                              200.0 GB",
+    "corpus: TokPack v2 (5.97 bits/token, measured on 117M TinyStories tokens, 4k vocab)     74.6 GB"
+   ]
+  },
+  "seq16384": {
+   "command": "python3 -m bantamtrain.memory --seq 16384",
+   "output": [
+    "model: 5.09B params (24 layers), reference = row 2 on 1.0e+11 tokens",
+    "GPU 96 GiB x 0.85 headroom = 81.6 GiB usable, 3 GiB overhead; FLOPs = 6*N*D (nanochat's MFU convention counts +60.7%)",
+    "configuration                                                                             B/p  static  total fit  maxB   days speedup",
+    "-------------------------------------------------------------------------------------------------------------------------------------",
+    "1. Standard: AMP bf16, fp32 master + fp32 AdamW                                          18.0     85G   104G NO      0    n/a     n/a",
+    "2. + bf16 weights (stochastic rounding) + 8-bit AdamW + chunked CE (+ act. ckpt to fit)   6.0     28G    77G yes     8    234   1.00x",
+    "3. + Muon (8-bit momentum) (+ act. ckpt to fit)                                           5.1     24G    72G yes     9    125   1.88x",
+    "4. + FP8 linears (+ act. ckpt to fit)                                                     5.1     24G    72G yes     9    104   2.26x",
+    "5. + 450 W power cap (75 % power) (+ act. ckpt to fit)                                    5.1     24G    72G yes     9    109   2.14x",
+    "",
+    "weights fp32 (RAM or disk)                                             20.4 GB",
+    "weights bf16                                                           10.2 GB",
+    "weights WeightPack 16 (bf16, rounds fp32; shuffle + zstd, ~71 %)        7.2 GB",
+    "weights int8 (qweights / WeightPack 8)                                  5.2 GB",
+    "weights int4 (qweights / WeightPack 4)                                  2.7 GB",
+    "resumable ckpt: fp32 weights + fp32 AdamW                              61.1 GB",
+    "resumable ckpt: bf16 weights + 8-bit Muon                              15.8 GB",
+    "corpus: raw UTF-8 text (~4 B/token)                                   400.0 GB",
+    "corpus: uint16 token ids                                              200.0 GB",
+    "corpus: TokPack v2 (5.97 bits/token, measured on 117M TinyStories tokens, 4k vocab)     74.6 GB"
+   ]
+  },
+  "seq16384_mlp_chunk_2048": {
+   "command": "python3 -m bantamtrain.memory --seq 16384 --mlp_chunk 2048",
+   "output": [
+    "model: 5.09B params (24 layers), reference = row 2 on 1.0e+11 tokens",
+    "GPU 96 GiB x 0.85 headroom = 81.6 GiB usable, 3 GiB overhead; FLOPs = 6*N*D (nanochat's MFU convention counts +60.7%)",
+    "configuration                                                                    B/p  static  total fit  maxB   days speedup",
+    "----------------------------------------------------------------------------------------------------------------------------",
+    "1. Standard: AMP bf16, fp32 master + fp32 AdamW                                 18.0     85G   104G NO      0    n/a     n/a",
+    "2. + bf16 weights (stochastic rounding) + 8-bit AdamW + chunked CE + MLP chunk   6.0     28G    63G yes     1    194   1.00x",
+    "3. + Muon (8-bit momentum)                                                       5.1     24G    59G yes     1    104   1.87x",
+    "4. + FP8 linears                                                                 5.1     24G    59G yes     1     86   2.24x",
+    "5. + 450 W power cap (75 % power)                                                5.1     24G    59G yes     1     91   2.13x",
+    "",
+    "weights fp32 (RAM or disk)                                             20.4 GB",
+    "weights bf16                                                           10.2 GB",
+    "weights WeightPack 16 (bf16, rounds fp32; shuffle + zstd, ~71 %)        7.2 GB",
+    "weights int8 (qweights / WeightPack 8)                                  5.2 GB",
+    "weights int4 (qweights / WeightPack 4)                                  2.7 GB",
+    "resumable ckpt: fp32 weights + fp32 AdamW                              61.1 GB",
+    "resumable ckpt: bf16 weights + 8-bit Muon                              15.8 GB",
+    "corpus: raw UTF-8 text (~4 B/token)                                   400.0 GB",
+    "corpus: uint16 token ids                                              200.0 GB",
+    "corpus: TokPack v2 (5.97 bits/token, measured on 117M TinyStories tokens, 4k vocab)     74.6 GB"
+   ]
+  },
+  "finetune_7b_24gb_seq4096": {
+   "command": "python3 -m bantamtrain.memory --finetune --params 7e9 --gpu_gb 24 --seq 4096",
+   "output": [
+    "fine-tuning a 6.9B base model on one 24 GiB GPU (20.4 GiB usable)",
+    "configuration                                                act.ckpt  trainable  static    act  total fit",
+    "----------------------------------------------------------------------------------------------------------",
+    "full fine-tune: fp32 master + AdamW (standard)                     no    6905.9M  115.8G 116.4G 234.1G NO",
+    "full fine-tune: fp32 master + AdamW (standard)                    yes    6905.9M  115.8G  12.6G 130.4G NO",
+    "full fine-tune: bf16 weights(SR) + 8-bit Muon                      no    6905.9M   32.8G  95.7G 130.5G NO",
+    "full fine-tune: bf16 weights(SR) + 8-bit Muon                     yes    6905.9M   32.8G   7.9G  42.7G NO",
+    "LoRA r=16: bf16 base frozen + fp32 adapters/AdamW                  no      41.3M   13.5G 141.1G 156.6G NO",
+    "LoRA r=16: bf16 base frozen + fp32 adapters/AdamW                 yes      41.3M   13.5G   9.2G  24.7G NO",
+    "QLoRA r=16: int4 base (bantamtrain.qweights) + adapters            no      41.3M    4.1G 141.1G 147.3G NO",
+    "QLoRA r=16: int4 base (bantamtrain.qweights) + adapters           yes      41.3M    4.1G   9.2G  15.4G yes"
+   ]
+  },
+  "finetune_7b_24gb_seq4096_mlp_chunk": {
+   "command": "python3 -m bantamtrain.memory --finetune --params 7e9 --gpu_gb 24 --seq 4096 --mlp_chunk 2048",
+   "output": [
+    "fine-tuning a 6.9B base model on one 24 GiB GPU (20.4 GiB usable)",
+    "configuration                                                act.ckpt  trainable  static    act  total fit",
+    "----------------------------------------------------------------------------------------------------------",
+    "full fine-tune: fp32 master + AdamW (standard)                     no    6905.9M  115.8G  71.8G 189.5G NO",
+    "full fine-tune: fp32 master + AdamW (standard)                    yes    6905.9M  115.8G  11.6G 129.4G NO",
+    "full fine-tune: bf16 weights(SR) + 8-bit Muon                      no    6905.9M   32.8G  51.1G  85.9G NO",
+    "full fine-tune: bf16 weights(SR) + 8-bit Muon                     yes    6905.9M   32.8G   6.9G  41.7G NO",
+    "LoRA r=16: bf16 base frozen + fp32 adapters/AdamW                  no      41.3M   13.5G  74.2G  89.7G NO",
+    "LoRA r=16: bf16 base frozen + fp32 adapters/AdamW                 yes      41.3M   13.5G   7.6G  23.0G NO",
+    "QLoRA r=16: int4 base (bantamtrain.qweights) + adapters            no      41.3M    4.1G  74.2G  80.4G NO",
+    "QLoRA r=16: int4 base (bantamtrain.qweights) + adapters           yes      41.3M    4.1G   7.6G  13.7G yes"
+   ]
+  }
+ }
+}

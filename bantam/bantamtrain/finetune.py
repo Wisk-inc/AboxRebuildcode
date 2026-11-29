@@ -49,6 +49,7 @@ from .fused_step import CLIP_MODES, FusedStep
 from .lora import apply_lora, load_lora_state_dict, lora_state_dict, merge_lora, unwrap_lora
 from .losses import chunked_cross_entropy
 from .lowmem import state_bytes
+from .minichunk import enable_mlp_chunk
 from .optim import build_optimizer
 from .qweights import dequantize_rows, model_bytes, quantize_model
 from .zoom import lr_at
@@ -992,6 +993,9 @@ def main(argv=None):
                     help="mlp_attn: MLPs + attention projection inputs; block (experimental): "
                          "whole decoder layers, norms too")
     ap.add_argument("--ce_chunk", type=int, default=2048)
+    ap.add_argument("--mlp_chunk", type=int, default=0,
+                    help="mini-sequence MLP: every decoder layer's .mlp runs over this many tokens "
+                         "at a time, recomputed in backward (bantamtrain.minichunk); 0 = off")
     ap.add_argument("--eval_every", type=int, default=50, help="0: evaluate only at step 0 and the end")
     ap.add_argument("--device", default="auto")
     ap.add_argument("--precision", default="auto")
@@ -1038,6 +1042,8 @@ def main(argv=None):
     if args.fused_step and int(os.environ.get("WORLD_SIZE", "1")) > 1:
         ap.error("--fused_step is single-process (DDP all-reduces the gradients after the "
                  "per-parameter hook would step)")
+    if args.mlp_chunk < 0:
+        ap.error(f"--mlp_chunk must be >= 0, got {args.mlp_chunk}")
 
     # ---- distributed (torchrun) ----
     world = int(os.environ.get("WORLD_SIZE", "1"))
@@ -1105,6 +1111,11 @@ def main(argv=None):
     if args.grad_ckpt and not enable_grad_ckpt(model) and is_main:
         print(f"[finetune] note: {type(model).__name__} has no activation checkpointing API; "
               "--grad_ckpt is ignored", flush=True)
+    if args.mlp_chunk:
+        report["mlp_chunk"] = {"chunk": args.mlp_chunk, "mlps": enable_mlp_chunk(model, args.mlp_chunk)}
+        if not report["mlp_chunk"]["mlps"] and is_main:
+            print(f"[finetune] note: {type(model).__name__} has no `.mlp` submodules; --mlp_chunk "
+                  "is ignored", flush=True)
     model.to(rt.device)
     model.train()
     act = None if args.eval_only else _actmem.from_args(model, args)   # --act_bits / --act_offload

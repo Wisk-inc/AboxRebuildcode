@@ -176,6 +176,7 @@ transfer to Muon runs.
 | `--act_offload` | 0 | 1: keep those saved activations in pinned CPU memory until backward (CUDA only, untested; does nothing on CPU). With `--act_bits 0` they are offloaded uncompressed |
 | `--act_scope` | mlp_attn | what `--act_bits` / `--act_offload` cover: `mlp_attn` (the MLPs and the attention-projection inputs) or `block` (experimental: whole blocks, so the norms' saved inputs too; the attention kernel's tensors stay exact) |
 | `--ce_chunk N` | 0 | chunked cross-entropy: compute the loss over N positions at a time and recompute their logits in backward, so the full (batch, seq, vocab) logits are never built (for example 2048; 0 = off). Same loss up to fp32 summation order; one extra head matmul in backward (counted in `model_flops_exact`, not in the budget). `--out_mode bag` at k > 1 is not chunked |
+| `--mlp_chunk N` | 0 | mini-sequence MLP: each block's MLP (pre-MLP norm, fc, activation, fc_out) runs over N tokens of the micro-batch at a time and is recomputed in backward, so its 4d-wide hidden is never kept for the whole micro-batch (for example 1024; 0 = off). Saved activations per layer halve (fp32: 80 -> 40 bytes per token per d); same loss up to fp32 summation order; +8 d^2 FLOPs per token and layer (counted in `model_flops_exact`, not in the budget). See [METHOD.md §16](METHOD.md#16-mini-sequence-mlp) |
 | `--auto_batch` | off | GPU only: split `batch x accum` into the largest micro-batch that fits, keeping the effective batch, schedule and data order. On CPU it prints a note and does nothing |
 | `--fused_step` | 0 | 1 (experimental): each parameter is updated by its optimizer inside backward as soon as its gradient is complete, and the gradient is freed, so the gradients of all parameters never exist at once ([METHOD.md §16](METHOD.md#16-optimizer-step-inside-backward---fused_step)). Single process only (refused under `torchrun`), no fp16 GradScaler. With `--accum` > 1 the update is the same but nothing is saved. `--auto_batch` still probes with the normal step |
 | `--fused_clip` | `param` | clipping (max norm 1.0) with `--fused_step`: `param` clips each parameter's gradient to norm 1 (the same as the default global clip on every step where the global norm is <= 1; otherwise weaker); `global` is exact global clipping with a second backward per step, charged to the budget as 2/3 of the step's model FLOPs; `none` |
@@ -304,6 +305,7 @@ lines for chat data.
 | `--act_offload` | 0 | 1: offload those saved activations to pinned CPU memory (CUDA only, untested) |
 | `--act_scope` | mlp_attn | `mlp_attn` or `block` (experimental: whole decoder layers, norms included), as in `bantam pretrain` |
 | `--ce_chunk` | 2048 | chunked cross-entropy: tokens per chunk, so the full logits are never built |
+| `--mlp_chunk` | 0 | mini-sequence MLP: every decoder layer's `.mlp` runs over N tokens at a time and is recomputed in backward (LoRA adapters inside it included; mixture-of-experts blocks are skipped); 0 = off. Same loss; with LoRA dropout the masks are drawn per chunk. The log's `report.mlp_chunk` gives how many MLPs it changed |
 
 **Optimizer and schedule**
 
@@ -622,6 +624,8 @@ assumptions, not a measurement: nothing in it has been checked on a GPU. Two tab
 | `--power_tput` | 0.95 | throughput kept under the power cap |
 | `--act_factor` | 1.0 | scale the measured activation constants (0.7 approximates fused kernels) |
 | `--ce_chunk` | 2048 | chunked cross-entropy chunk; 0 = unchunked (the full logits, as `bantam pretrain` without `--ce_chunk`), which also drops "+ chunked CE" from row 2 |
+| `--mlp_chunk` | 0 | mini-sequence MLP chunk (rows 2-5 and every `--finetune` row): measured activation constants with the MLP keeping only its input, one chunk's hidden at a time, and 8 d^2 FLOPs per token and layer recomputed; adds "+ MLP chunk" to row 2. A micro-batch (or, for `--max_seq`, a sequence) of at most N tokens is planned unchunked, as the code runs it |
+| `--max_seq` | off | also print the longest single sequence each row fits, with and without activation recompute |
 | `--bits_per_token` | 5.97 | TokPack size for the storage lines (measured on TinyStories with a 4k vocab; a 32k-vocab web corpus needs roughly 7.3-9) |
 | `--markdown` | off | print a Markdown table |
 | `--opt4bit` | off | add row 6: row 5 with 4-bit optimizer state (`--state_bits 4`; its days assume row 5's loss, which was not reached at 5.8M params) |
@@ -643,6 +647,7 @@ cross-entropy, which `bantam pretrain` turns on with `--ce_chunk 2048` (off by d
 ```bash
 bantam memory                                        # 5B model on one 96 GiB card
 bantam memory --finetune --params 7e9 --gpu_gb 24    # will a 7B fine-tune fit in 24 GB?
+bantam memory --seq 16384 --mlp_chunk 2048 --max_seq # long context with the mini-sequence MLP
 ```
 
 ---
