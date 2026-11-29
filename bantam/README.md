@@ -3,7 +3,7 @@
 **Train and fine-tune small language models and small weather models on limited
 compute, in plain PyTorch.**
 
-`pip install bantamtrain` · `import bantamtrain` · command `bantam` · version 0.3.0 ·
+`pip install bantamtrain` · `import bantamtrain` · command `bantam` · version 0.4.0 ·
 MIT license · Made by Nathan from Jamaica.
 
 Bantam is a small, readable toolkit. The core needs only PyTorch, NumPy and
@@ -13,6 +13,9 @@ zstandard. One command, `bantam`, covers the whole path:
   a fixed compute budget;
 - **fine-tune** a Hugging Face causal language model with LoRA, QLoRA (a 4-bit NF4
   base, in pure PyTorch, no bitsandbytes) or DoRA, and export a standard PEFT adapter;
+- **compress** a large Hugging Face model to 2, 3 or 4 bits per weight, then run,
+  score and fine-tune the result (`bantam models`, `fit`, `quantize`, `eval`; new in
+  0.4 and experimental: measured on models up to 1.3B parameters only);
 - **forecast weather**: train a small 6-hour ERA5 forecaster;
 - **plan**: estimate memory before you rent a GPU (`bantam memory`) and print an
   environment report (`bantam doctor`).
@@ -30,7 +33,7 @@ kernels and no GPU benchmarks.
 **Where every number comes from.** All results below were measured in one CPU-only
 sandbox: 4 cores, 16 GB RAM, PyTorch 2.15 CPU build. **Nothing has been run on a GPU
 yet.** The models are small: 5.8M parameters for pretraining, 135M for fine-tuning,
-1.26M for weather. `n` is the number of seeds, `±` is the sample standard deviation
+1.26M for weather, 135M to 1.3B for compression. `n` is the number of seeds, `±` is the sample standard deviation
 over seeds, and n = 1 means a single run. Every run's JSON log is in
 [`results/`](results/); [`RESULTS.md`](RESULTS.md) has the full tables.
 
@@ -313,7 +316,7 @@ large model has been run. See
 ```bash
 pip install bantamtrain                  # core: torch, numpy, zstandard
 pip install 'bantamtrain[data]'          # prepare-text, generate: tokenizers, pyarrow, huggingface_hub
-pip install 'bantamtrain[finetune]'      # finetune, chat: transformers, safetensors, datasets, sentencepiece
+pip install 'bantamtrain[finetune]'      # finetune, chat, quantize, fit, models, eval: transformers, safetensors, datasets, sentencepiece
 pip install 'bantamtrain[weather]'       # prepare-era5: xarray, zarr, fsspec, aiohttp
 pip install 'bantamtrain[test]'          # pytest and what the test suite imports
 ```
@@ -325,7 +328,7 @@ build (CPU-only, or a given CUDA version), install it first from
 
 ```bash
 bantam --version
-bantam --help                # lists the 11 commands
+bantam --help                # lists the 15 commands
 bantam pretrain --help       # every option of one command
 ```
 

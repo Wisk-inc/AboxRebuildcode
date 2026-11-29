@@ -1,6 +1,6 @@
 # Bantam guide
 
-Task-oriented recipes for Bantam 0.3.0 (`pip install bantamtrain`, import `bantamtrain`,
+Task-oriented recipes for Bantam 0.4.0 (`pip install bantamtrain`, import `bantamtrain`,
 command `bantam`). Every flag is described in [CLI.md](CLI.md). The full results, with
 every table, are in [../RESULTS.md](../RESULTS.md); how Zoom Training and the FLOP
 accounting work is in [METHOD.md](METHOD.md).

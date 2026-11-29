@@ -14,7 +14,17 @@ commit instead.
 Every measured number in this file comes from one CPU-only sandbox (4 cores, 16 GB RAM,
 PyTorch 2.15 for CPU) with small models. Nothing has been run on a GPU.
 
-## [Unreleased]
+## [0.4.0] - 2026-11-29
+
+### Breaking and behaviour changes
+
+- No default of an existing option changed: the techniques added in 0.4 are off unless
+  their flag is given, and the compression commands are new ones.
+- `bantam chat` and `bantam finetune` accept the short name of a catalog model
+  (`--model deepseek-v3`). Given a catalog model larger than the machine's RAM and swap
+  they now exit before anything is downloaded and print the commands to run instead;
+  before, the download started and the load failed at its end. Hub ids that are not in
+  the catalog, and local paths, load as before.
 
 ### Added
 

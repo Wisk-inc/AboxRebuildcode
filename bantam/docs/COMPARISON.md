@@ -1,6 +1,7 @@
 # How good is Bantam compared with other tools?
 
-*Status: Bantam 0.3.0, 2026-11-26.*
+*Status: Bantam 0.4.0, 2026-11-29. Sections 2 to 8 were written for 0.3.0 and still
+hold; section 9 covers the compression commands added in 0.4.*
 
 Every Bantam number here was measured on one CPU-only sandbox (4 cores, 16 GB
 RAM) with small models: a 5.8M-parameter TinyStories language model, a
@@ -41,6 +42,14 @@ behind them is in [RESEARCH.md](../RESEARCH.md). Bantam's full results are in
 - **Bantam's small language model is behind every TinyStories model** in the
   published comparison (§3). It beats only the 0.26M-parameter llama2.c
   stories260K, which is 22x smaller.
+- **Compression (new in 0.4) is a known method, carefully packaged, and unproven
+  at scale.** `bantam quantize` is GPTQ with fitted codebooks: at 4 bits it loses
+  a third to a half of what round-to-nearest NF4 loses on the two small models
+  measured, and at 2 bits it is behind the state of the art. What is its own is
+  practical: it never builds the float model, reads a Hub checkpoint without
+  downloading it, pages a mixture-of-experts model's experts with bit-identical
+  outputs, and plans 55 released models from their file headers. Nothing above
+  1.3B parameters was compressed or run, and nothing ran on a GPU (§9).
 
 ---
 
@@ -369,6 +378,45 @@ In priority order:
    uint16 + zstd, MosaicML Streaming and Megatron `.bin`, committed as a result
    file.
 
+## 9. Compression and running large models (new in 0.4)
+
+`bantam quantize`, `fit`, `models` and `eval` are described in
+[METHOD.md §22](METHOD.md#22-compressing-large-models-bantam-quantize-fit-models-eval-experimental);
+the measurements are in [RESULTS.md §20](../RESULTS.md). None of the tools below was
+run here, and this section makes no numerical claim about them: the descriptions come
+from their papers and repositories.
+
+| Tool or method | What it does | How Bantam compares |
+|---|---|---|
+| **GPTQ** ([paper](https://arxiv.org/abs/2210.17323); implementations: [GPTQModel](https://github.com/ModelCloud/GPTQModel), [llm-compressor](https://github.com/vllm-project/llm-compressor)) | Layer-wise quantization with second-order error feedback against calibration data | `bantam quantize` is this method with a codebook fitted per tensor, error-weighted block scales and columns ordered by input energy. The established implementations run on GPUs, are used on models of tens of billions of parameters and write formats that fast inference engines load. Bantam's output is loaded only by Bantam, and it has run only on a CPU, on models up to 1.3B parameters |
+| **AWQ** ([paper](https://arxiv.org/abs/2306.00978)) | Scales weight channels by activation statistics, then rounds to nearest | Not implemented in Bantam and not compared |
+| **bitsandbytes NF4** ([QLoRA paper](https://arxiv.org/abs/2305.14314), [repo](https://github.com/bitsandbytes-foundation/bitsandbytes)) | Data-free 4-bit rounding to a normal-quantile codebook when the model is loaded, with CUDA kernels | Bantam's `--quant nf4` is the same scheme in plain PyTorch. `bantam quantize --bits 4` needs calibration text and minutes to hours instead of seconds; on the two small models measured it lost a third to a half as much perplexity as Bantam's own NF4 (22.04 against 25.43 from 20.49; 17.45 against 18.63 from 16.52). bitsandbytes itself was not run |
+| **llama.cpp / GGUF** ([repo](https://github.com/ggml-org/llama.cpp)) | Quantized formats with optimized CPU and GPU inference and memory-mapped weights | The practical way to run a quantized model on limited hardware today. Bantam has no optimized inference: a quantized layer is dequantized on every call. Not compared |
+| **AQLM, QuIP#, QTIP, PV-Tuning** ([AQLM](https://arxiv.org/abs/2401.06118), [QuIP#](https://arxiv.org/abs/2402.04396), [QTIP](https://arxiv.org/abs/2406.11235), [PV-Tuning](https://arxiv.org/abs/2405.14852)) | Vector, lattice and trellis-coded quantization, and fine-tuning of the quantized weights | The state of the art at 2 to 3 bits per weight. Bantam's 2-bit models are unusable at the sizes measured (perplexity 100 to 117 against 16.5 to 20.5 in float): a baseline, not a competitor |
+
+What Bantam adds is practical rather than a better quantizer:
+
+- **The float model is never built.** One decoder block is in memory at a time, and
+  one expert at a time for a mixture-of-experts model; `--remote 1` reads a Hub
+  checkpoint by ranged requests, so it need not fit on the disk either (measured on
+  the 1.3B model: every byte read once, no shard written, 22 % lower peak memory, 2.3
+  times the run time).
+- **Expert paging with an explicit budget.** A compressed mixture-of-experts model
+  runs with part of its routed experts in memory and gives bit-identical outputs; the
+  pager reports its hit rate (70 % with half of each layer's experts in memory on the
+  1.3B model). A memory-mapped engine leaves that to the operating system's page
+  cache, which does not know the routing.
+- **A planner and a catalog.** `bantam models` and `bantam fit` count a released
+  model from its file headers and say what one GPU can hold: 55 models, 51 of them
+  matched tensor by tensor against the architecture, with readers for the FP8, FP4,
+  MXFP4 and int4 formats they are released in.
+- **The result is a base model for the rest of Bantam**: `chat`, `eval` and LoRA
+  fine-tuning work on a compressed directory unchanged.
+
+What is missing before any of this can be called competitive: a run on a GPU, a run
+on a model above 1.3B parameters, a comparison against AWQ and GGUF quantizers on the
+same models, and a kernel that does not dequantize a layer on every call.
+
 ---
 
 ## Sources
@@ -378,4 +426,5 @@ Every external claim above links to its source. The underlying research notes
 pages where possible; a few figures (torchao's optimizer table, Unsloth's
 benchmark setup, the patch-level training abstract) were re-checked for this
 file. Bantam's numbers come from the JSON files under `results/` and from
-`results/SUMMARY.md`.
+`results/SUMMARY.md`. Section 9 (added for 0.4.0) links each method to its paper or
+repository and states no number of theirs.

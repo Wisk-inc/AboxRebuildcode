@@ -3,7 +3,7 @@
 **Train and fine-tune small language models and small weather models on limited
 compute, in plain PyTorch.**
 
-Made by Nathan from Jamaica. MIT license. Version 0.3.0.
+Made by Nathan from Jamaica. MIT license. Version 0.4.0.
 
 Bantam is a small, readable toolkit. The core needs only PyTorch, NumPy and
 zstandard. One command, `bantam`, covers the whole path:
@@ -12,6 +12,9 @@ zstandard. One command, `bantam`, covers the whole path:
   a fixed compute budget;
 - **fine-tune** a Hugging Face causal language model with LoRA, QLoRA (a 4-bit NF4
   base in pure PyTorch, no bitsandbytes) or DoRA, and export a standard PEFT adapter;
+- **compress** a large Hugging Face model to 2, 3 or 4 bits per weight, then run,
+  score and fine-tune the result (new in 0.4, experimental: measured on models up to
+  1.3B parameters only);
 - **forecast weather**: train a small 6-hour ERA5 forecaster;
 - **plan**: estimate GPU memory (`bantam memory`) and print an environment report
   (`bantam doctor`).
@@ -30,14 +33,78 @@ yet.** `n` is the number of seeds; `±` is the sample standard deviation.
 ```bash
 pip install bantamtrain                  # core: torch, numpy, zstandard
 pip install 'bantamtrain[data]'          # prepare-text, generate (tokenizers, pyarrow, huggingface_hub)
-pip install 'bantamtrain[finetune]'      # finetune, chat (transformers, safetensors, datasets, sentencepiece)
+pip install 'bantamtrain[finetune]'      # finetune, chat, quantize, fit, models, eval (transformers, safetensors, datasets, sentencepiece)
 pip install 'bantamtrain[weather]'       # prepare-era5 (xarray, zarr, fsspec, aiohttp)
 pip install 'bantamtrain[test]'          # pytest and what the test suite imports
 ```
 
 The quotes keep zsh from treating the brackets as a pattern. Python 3.10+ and
-PyTorch 2.4+. `bantam --help` lists the 11 commands; `bantam <command> --help` lists
+PyTorch 2.4+. `bantam --help` lists the 15 commands; `bantam <command> --help` lists
 a command's options. `python -m bantamtrain <command>` works the same way.
+
+## New in 0.4: compress, run and fine-tune large models (experimental)
+
+```bash
+pip install 'bantamtrain[finetune]'
+bantam models --vram_gb 96 --ram_gb 128        # 55 released models: what your GPU can do with each
+bantam fit --model deepseek-v3 --check 1       # the plan for one model, from its file headers
+bantam quantize --model Qwen/Qwen2.5-0.5B --out q3 --bits 3   # calibrated 2-, 3- or 4-bit weights
+bantam eval --model Qwen/Qwen2.5-0.5B q3       # perplexity before and after
+bantam chat --model q3 --prompt "Hello"        # the result is an ordinary model
+bantam finetune --model q3 --dataset databricks/databricks-dolly-15k --out runs/q3
+```
+
+- **Calibrated low-bit weights.** GPTQ with a codebook fitted per tensor, error-weighted
+  scales and columns ordered by input energy: 4, 3 or 2 bits per weight plus one scale
+  per 128 weights. `--recover` distills each block against its float original at no
+  cost in size; `--rank` adds a low-rank correction.
+- **The float model is never built.** One decoder block is in memory at a time, and for
+  a mixture-of-experts model one expert at a time. `--remote 1` reads a Hub checkpoint
+  by ranged requests, so it never has to fit on your disk.
+- **Expert paging.** A compressed mixture-of-experts model runs with only part of its
+  routed experts in memory (`--expert_budget_gb`); the outputs are bit-identical.
+- **Many models to choose from.** `bantam models` lists 55 released models (DeepSeek,
+  Kimi, Qwen, GLM, gpt-oss, Llama, Mistral, MiniMax and others) with exact parameter
+  counts and what a given GPU can do with each. 110 architecture families go through
+  quantize, load, generate, paging and a LoRA step as tiny random models in the test
+  suite, and the release formats FP8, FP4, MXFP4 and int4 are decoded as they are
+  read. Catalog models can be named without their organization (`--model deepseek-v3`).
+
+WikiText-2 perplexity (lower is better; one seed; `--recover` measured on the smaller
+model only):
+
+| format | bits per quantized weight | SmolLM2-135M | Qwen2.5-0.5B |
+|---|---|---|---|
+| float | 16 | 20.49 | 16.52 |
+| NF4, round to nearest (Bantam 0.3) | 4.25 | 25.43 | 18.63 |
+| `bantam quantize --bits 4` | 4.16 / 4.13 | 22.04 | 17.45 |
+| ... with `--recover 60` | 4.16 | 21.60 | |
+| `bantam quantize --bits 3` | 3.16 / 3.13 | 28.08 | 21.40 |
+| ... with `--recover 60` | 3.16 | 26.86 | |
+| `bantam quantize --bits 2` | 2.16 / 2.13 | 117.4 | 99.57 |
+
+At 2 bits these small models are unusable. The largest model taken through the whole
+path is a 1.3B-parameter mixture-of-experts model (Granite 3.1): 2.67 GB as released,
+717 MB at 4 bits, and with half of each layer's experts in memory 70 % of the experts
+a token needed were already there.
+
+**No large model has been compressed or run with Bantam.** For the models of the
+catalog, the parameter counts, the weight-format readers and the loader's mapping were
+checked on the real files (51 of 55 match the architecture tensor by tensor); placement
+and paged speeds are arithmetic. `bantam quantize --device cuda` has never been
+executed. Kimi K3 is plan-only: its architecture exists only as its repository's own
+code, and its 2,780B parameters do not fit a 96 GB card at any usable width.
+
+**Also new in 0.4** (all off by default; same small CPU protocol as below, 2 seeds
+unless noted): progressive depth growth (`--grow 3:0.25,6:0.75`: the baseline needs
+1.18x the compute to match, 1.55x together with `--recipe best`), sequence-length
+warm-up (`--seq_warmup 64:0.3`: 1.07x, 1.47x with the recipe; no further gain once
+depth growth is used), token dropping (`--tokdrop`: 1.17x alone, no gain with the
+recipe in 1 seed), the optimizer step inside backward (`--fused_step 1`: 31 % lower peak memory
+at batch 1 with `--grad_ckpt`), a mini-sequence MLP (`--mlp_chunk`), and smaller
+stores (TokPack v3: 15.6 % fewer bits per token; lossless floatzip checkpoints;
+GridPack v2). Two did not pay: 8-bit saved activations (`--act_bits 8`, neutral) and
+4-bit optimizer state with Muon (`--state_bits 4`, worse loss).
 
 ## Results at a glance
 
@@ -247,13 +314,17 @@ checkpoints), `bantamtrain.losses` (chunked cross-entropy), `bantamtrain.data`
 The CUDA paths exist but have only been tested with CPU stand-ins: bf16 autocast on
 Ampere and newer (fp16 with a gradient scaler before), TF32, `--compile`,
 `bantam pretrain --auto_batch`, and multi-GPU DDP through `torchrun` for pretrain and
-finetune (tested only with 2 CPU processes). There is no
-FSDP, no FP8 and no fused kernel; packed fine-tuning uses a dense block-diagonal mask,
+finetune (tested only with 2 CPU processes), and `bantam quantize --device cuda`.
+There is no FSDP, no FP8 training and no fused kernel; packed fine-tuning uses a dense block-diagonal mask,
 so expect it to be slower than padding-free packing with FlashAttention.
 
 ## Limitations
 
 - No GPU measurements of speed or memory.
+- Compression was measured on models of 135M to 1.3B parameters on a CPU. No model of
+  the catalog was compressed or run; at 2 bits the method is a baseline, behind vector
+  and trellis quantizers (AQLM, QuIP#, QTIP); a quantized layer is dequantized on every
+  call (no fused kernel).
 - One small model per task (5.8M pretraining, 135M fine-tuning, 1.26M weather), and
   2-3 seeds at most. Gains at larger scale are not measured.
 - Comparisons are matched in model FLOPs, not wall-clock. Muon's own optimizer FLOPs
@@ -272,10 +343,12 @@ so expect it to be slower than padding-free packing with FlashAttention.
 Most of Bantam is other people's ideas, re-implemented in plain PyTorch: Muon (Keller
 Jordan et al.), Polar Express (Amsel et al.), QK-norm (Henry et al.; Dehghani et
 al.), 8-bit optimizer state (Dettmers et al.), bf16 stochastic rounding (Zamirai et
-al.), LoRA, QLoRA / NF4, DoRA, LoRA+ and rsLoRA, the PEFT adapter format, and
-progressive resizing. Zoom is a learned-gate variant of patch-level training
-([Shao et al., ICLR 2025](https://arxiv.org/abs/2407.12665)), related to Hourglass,
-Funnel-Transformer and sequence-length warm-up. Data: TinyStories (Eldan & Li),
-llama2.c models (Karpathy), WeatherBench 2 (Rasp et al.).
+al.), LoRA, QLoRA / NF4, DoRA, LoRA+ and rsLoRA, the PEFT adapter format,
+progressive resizing, GPTQ (Frantar et al.), QERA's low-rank correction (Zhang et
+al.), block-wise reconstruction (BRECQ, Li et al.; EfficientQAT, Chen et al.) and
+depth growth by stacking (Du et al.). Zoom is a learned-gate variant of patch-level
+training ([Shao et al., ICLR 2025](https://arxiv.org/abs/2407.12665)), related to
+Hourglass, Funnel-Transformer and sequence-length warm-up. Data: TinyStories (Eldan &
+Li), llama2.c models (Karpathy), WeatherBench 2 (Rasp et al.).
 
 Made by Nathan from Jamaica. MIT license.

@@ -1,6 +1,6 @@
 # Bantam command-line reference
 
-This page lists every `bantam` command in version 0.4.0.dev0: what it does, the flags that
+This page lists every `bantam` command in version 0.4.0: what it does, the flags that
 matter (grouped, with defaults), and one or two examples you can copy. The full list for
 any command is `bantam <command> --help`. Task-oriented recipes are in
 [GUIDE.md](GUIDE.md); what changed since 0.2 is in [../CHANGELOG.md](../CHANGELOG.md).

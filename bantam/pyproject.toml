@@ -5,13 +5,13 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "bantamtrain"
 dynamic = ["version"]
-description = "Train and fine-tune small language and weather models on limited hardware: Zoom training, Muon, 8-bit/bf16 low-memory training, LoRA/QLoRA/DoRA, int8/int4/NF4 weights, compressed data stores"
+description = "Train, fine-tune and compress language models on limited hardware: Zoom training, Muon, 8-bit/bf16 low-memory training, LoRA/QLoRA/DoRA, calibrated 2-4 bit quantization with expert paging, compressed data stores, small weather models"
 readme = "packaging/README.md"
 license = "MIT"
 license-files = ["packaging/LICENSE"]
 requires-python = ">=3.10"
 authors = [{ name = "Nathan" }]
-keywords = ["llm", "training", "fine-tuning", "lora", "qlora", "efficiency", "muon", "optimizer", "quantization", "weather", "era5", "pytorch"]
+keywords = ["llm", "training", "fine-tuning", "lora", "qlora", "efficiency", "muon", "optimizer", "quantization", "compression", "gptq", "mixture-of-experts", "weather", "era5", "pytorch"]
 classifiers = [
   "Development Status :: 3 - Alpha",
   "Intended Audience :: Science/Research",

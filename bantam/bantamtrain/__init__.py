@@ -12,7 +12,7 @@ Components
   cli       - the `bantam` command (`bantam doctor` for an environment report)
 """
 # the single source of the version: pyproject.toml reads it (setuptools dynamic attr)
-__version__ = "0.4.0.dev0"
+__version__ = "0.4.0"
 
 # bantamtrain.ZoomSchedule etc. are imported on first use: `import bantamtrain` (and so
 # `bantam --help` / `bantam --version`) does not import torch
